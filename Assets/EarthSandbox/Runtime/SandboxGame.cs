@@ -86,6 +86,7 @@ namespace EarthSandbox
         void Update()
         {
             double now = Time.realtimeSinceStartupAsDouble;
+            if (World.Costs!=null) World.Costs.UpdateStart=now;
             double elapsed = now - previousFrame;
             previousFrame = now;
             var k = Keyboard.current;

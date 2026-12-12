@@ -14,6 +14,7 @@ namespace EarthSandbox
         static readonly string[] Names=Enum.GetNames(typeof(Stage));
         readonly long[] ticks=new long[Names.Length];
         long then;
+        public double UpdateStart,Rendering,Rendered;
 
         public void Begin()
         {

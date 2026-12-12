@@ -58,6 +58,18 @@ namespace EarthSandbox
             game.StartCoroutine(check.Run());
         }
 
+        void BeginScene(ScriptableRenderContext context,Camera camera)
+        {
+            if (camera==game.Eye.Lens && game.World.Costs!=null)
+                game.World.Costs.Rendering=Time.realtimeSinceStartupAsDouble;
+        }
+
+        void EndScene(ScriptableRenderContext context,Camera camera)
+        {
+            if (camera==game.Eye.Lens && game.World.Costs!=null)
+                game.World.Costs.Rendered=Time.realtimeSinceStartupAsDouble;
+        }
+
         void Rendered(ScriptableRenderContext context,Camera camera)
         {
             if (camera==game.Eye.Lens) rendered++;
@@ -99,9 +111,18 @@ namespace EarthSandbox
             Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
             double initial = world.Basin.Water.Volume();
             double at = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume;
-            bool bare=mode.EndsWith("Bare",StringComparison.Ordinal);
-            if (bare) game.SetRecording(false);
-            switch (bare ? mode.Substring(0,mode.Length-4) : mode)
+            string scenario=mode;
+            if (scenario.EndsWith("Hidden",StringComparison.Ordinal))
+            {
+                game.Hud.SetVisible(false);
+                scenario=scenario.Substring(0,scenario.Length-6);
+            }
+            if (scenario.EndsWith("Bare",StringComparison.Ordinal))
+            {
+                game.SetRecording(false);
+                scenario=scenario.Substring(0,scenario.Length-4);
+            }
+            switch (scenario)
             {
                 case "basin":
                 case "works":
@@ -117,6 +138,14 @@ namespace EarthSandbox
                     world.Weather.Set(new Vector2(-12,5),.94f,.91f);
                     yield return Measure(360,1080); break;
                 case "quiet": yield return Measure(240,1200); break;
+                case "coast":
+                    var b=world.Basin;
+                    float x=81,z=-Basin.Radius+1;
+                    while (z<b.Mouth.z+45 && b.Height(x,z)<0) z+=.125f;
+                    var shore=new Vector3(x,0,z);
+                    game.Eye.SetView(shore+new Vector3(2,2.7f,3.3f),shore+new Vector3(-8,.4f,-8),50);
+                    world.Weather.Set(new Vector2(-12,5),.39f,0);
+                    yield return Measure(720,1200); break;
                 case "pines":
                     game.Eye.Visit(world,Lookout.Pines);
                     yield return Measure(240,900); break;
@@ -292,14 +321,21 @@ namespace EarthSandbox
             var durations = new List<double>(4096);
             var csv = new StringBuilder(615000);
             var costs=game.World.Costs=new FrameCosts();
-            csv.Append("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events");
+            // Coroutine samples span the previous render and this frame's
+            // Update. Keep these intervals separate from the driver counters,
+            // which may describe an earlier frame and occasionally report 0.
+            RenderPipelineManager.beginCameraRendering+=BeginScene;
+            RenderPipelineManager.endCameraRendering+=EndScene;
+            csv.Append("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events,frame,collections,probe,preCamera,camera,postCamera,update");
             costs.Header(csv);
             int before = rendered;
             begin?.Invoke();
             long start = game.World.Tick;
             double time = Time.realtimeSinceStartupAsDouble, previous = time;
             long peak = 0, ram = 0;
-            int limited = 0, valid = 0;
+            int limited = 0, valid = 0, gpuValid = 0;
+            int gc=GC.CollectionCount(0);
+            double probe=0;
             int awake=0,quads=0,burning=0,smoke=0;
             double main = 0, draw = 0, gpu = 0, wait = 0;
             while (game.World.Tick-start < ticks)
@@ -308,7 +344,12 @@ namespace EarthSandbox
                 yield return null;
                 double now = Time.realtimeSinceStartupAsDouble;
                 double dt = (now-previous)*1000;
+                double preCamera=costs.Rendering-previous;
+                double camera=costs.Rendered-costs.Rendering;
+                double postCamera=costs.UpdateStart-costs.Rendered;
+                double update=now-costs.UpdateStart;
                 previous = now;
+                int collections=GC.CollectionCount(0);
                 durations.Add(dt);
                 if (game.Clock.Limited) limited++;
                 FrameTiming ft = default;
@@ -317,7 +358,11 @@ namespace EarthSandbox
                     ft = timings[0];
                     main += ft.cpuMainThreadFrameTime;
                     draw += ft.cpuRenderThreadFrameTime;
-                    gpu += ft.gpuFrameTime;
+                    if (ft.gpuFrameTime>0)
+                    {
+                        gpu += ft.gpuFrameTime;
+                        gpuValid++;
+                    }
                     wait += ft.cpuMainThreadPresentWaitTime;
                     valid++;
                 }
@@ -331,6 +376,9 @@ namespace EarthSandbox
                     game.World.Tick,dt,ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
                     ft.gpuFrameTime,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
                     heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.Smoke.Count,w.Events.Count);
+                csv.AppendFormat(CultureInfo.InvariantCulture,",{0},{1},{2:F4},{3:F4},{4:F4},{5:F4},{6:F4}",
+                    Time.frameCount,collections-gc,probe,preCamera*1000,camera*1000,postCamera*1000,update*1000);
+                gc=collections;
                 costs.Append(csv);
                 if (durations.Count%48==1)
                 {
@@ -338,7 +386,10 @@ namespace EarthSandbox
                     peak = Math.Max(peak,process.WorkingSet64);
                     ram = Math.Max(ram,Profiler.GetTotalAllocatedMemoryLong());
                 }
+                probe=(Time.realtimeSinceStartupAsDouble-now)*1000;
             }
+            RenderPipelineManager.beginCameraRendering-=BeginScene;
+            RenderPipelineManager.endCameraRendering-=EndScene;
             game.World.Costs=null;
             double wall = previous-time;
             int count = durations.Count;
@@ -347,7 +398,7 @@ namespace EarthSandbox
             int p99 = Mathf.Clamp(Mathf.CeilToInt(.99f*count)-1,0,count-1);
             Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
             Note($"peakAwake={awake} peakQuads={quads} peakFire={burning} peakSmoke={smoke}");
-            Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/valid:F3} ms residentMiB={peak>>20} allocatedMiB={ram>>20}");
+            Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/Math.Max(1,gpuValid):F3} ms gpuSamples={gpuValid} residentMiB={peak>>20} allocatedMiB={ram>>20}");
             File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
         }
     }
