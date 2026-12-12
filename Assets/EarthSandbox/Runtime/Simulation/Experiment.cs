@@ -59,7 +59,7 @@ namespace EarthSandbox
                 Aeration = new Aeration(Basin);
                 Terrain = new Earthworks(Basin,Land);
                 Sediment = new Sediment(Basin,Terrain);
-                Surface = new WaterSurface(this, view.Lake);
+                Surface = new WaterSurface(this, view);
                 Fracture = new Fracture(this);
                 Dynamics = new Dynamics(this);
                 Thermal = new Thermal(this);
@@ -71,6 +71,8 @@ namespace EarthSandbox
             }
             catch { Dispose(); throw; }
         }
+
+        public Swell Incoming => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,Seconds);
 
         public void Step(long tick)
         {
@@ -95,7 +97,7 @@ namespace EarthSandbox
             Costs?.Mark(Stage.PhysX);
             Dynamics.After();
             Costs?.Mark(Stage.Contacts);
-            Basin.Flow(dt);
+            Basin.Flow(dt,Incoming);
             Aeration.Step(tick,Events,start);
             Gauges.Capture(this);
             Costs?.Mark(Stage.Flow);

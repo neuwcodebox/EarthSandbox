@@ -96,9 +96,15 @@ namespace EarthSandbox
                 float a=lerp(From[i],From[i+x],abs(dx.x));
                 float b=lerp(From[i+z],From[i+z+x],abs(dx.x));
                 float entrain=saturate(rate*.59f-.76f)*saturate((rate+.2f)/(1.31f+c.Depth));
+                // A shallow advancing front folds air into the water as it
+                // slows. A standing sheet and a uniform current do not break.
+                float piling=Cells[i-1].X+Cells[i-N].Z-c.X-c.Z;
+                float froude=rate*rsqrt(9.81f*max(.08f,c.Depth));
+                float surf=smoothstep(.094f,.54f,piling)*smoothstep(.19f,.58f,froude);
+                surf*=smoothstep(.034f,.145f,c.Depth);
                 float spread=(From[i-N]+From[i+N]+From[i-1]+From[i+1])*.25f;
                 float fraction=lerp(lerp(a,b,abs(dx.y)),spread,.047f);
-                To[i]=min(1.62f,max(0,fraction*.981f-.00083f)+entrain*.136f);
+                To[i]=min(1.62f,max(0,fraction*.981f-.00083f)+entrain*.136f+surf*.31f);
             }
         }
 

@@ -9,6 +9,79 @@ namespace EarthSandbox
         static readonly Color32 spray=new Color32(197,231,244,255);
         static readonly Color32 hollow=new Color32(124,189,184,255);
 
+
+        // Short whitewater follows local foam and discharge. Each metre has
+        // stable sub-cell phases, so a frozen frame can be inspected from
+        // either side of the surface without restarting a particle system.
+        void Whitewater(Experiment w)
+        {
+            const int n=Basin.Side, bound=Basin.Radius-1;
+            if (eye.y>90 || eye.y< -42) return;
+            int range=submerged ? 17 : 29;
+            int cx=Mathf.RoundToInt(eye.x),cz=Mathf.RoundToInt(eye.z);
+            int ux=Mathf.Min(cx+range,bound),uz=Mathf.Min(cz+range,bound);
+            var sea=w.Basin.Water;
+            var cells=sea.Cells;
+            var froth=w.Aeration.Foam;
+            float now=w.Seconds;
+            var wind=w.Weather.State.Background;
+            var drift=new Vector3(wind.x,0,wind.y)*.24f;
+            int end=Mathf.Min(Capacity,Quads+3200);
+            for (int z=Mathf.Max(-bound,cz-range);z<=uz;z++)
+            for (int x=Mathf.Max(-bound,cx-range);x<=ux;x++)
+            {
+                int k=(z+Basin.Radius)*n+x+Basin.Radius;
+                float air=froth[k];
+                if (air<.127f) continue;
+                var c=cells[k];
+                if (c.Depth<.056f) continue;
+                Vector3 p=new Vector3(x,sea.Surface(k),z);
+                var rel=p-eye;
+                if (Vector3.Dot(rel,forward)<-1.7f || rel.sqrMagnitude>range*range) continue;
+                Vector3 flow=new Vector3(c.X+cells[k-1].X,0,c.Z+cells[k-n].Z)*(.5f/Mathf.Max(.12f,c.Depth));
+                float speed=flow.magnitude;
+                float distance=rel.magnitude/range;
+                float opacity=Ease((air-.127f)*1.29f)*Ease(2-2*distance);
+                if (!submerged) opacity*=Ease((speed-.19f)*1.43f);
+                if (opacity<.01f) continue;
+                if (Quads>=end) return;
+                var r=new Random((uint)(k*177137+1)|1u);
+                flow=Vector3.ClampMagnitude(flow,2.2f);
+                // Break up the line of foam into spreading tongues. Thin distant
+                // cells first to keep spray visible near the observer.
+                float cluster=Mathf.Sin(2.4f*now+x*1.52f+z*.86f)+Mathf.Sin(3.35f*now-x*.61f+z*1.21f);
+                opacity*=Mathf.Clamp01(.68f+.25f*cluster);
+                float amount=(submerged ? 38 : 26)/(1+5*distance*distance);
+                int count=Mathf.CeilToInt(amount);
+                for (int j=0;j<count;j++)
+                {
+                    float a=r.NextFloat();
+                    float rate=submerged ? .64f+.6f*a : 2.36f+2.96f*a;
+                    float phase=Mathf.Repeat(now*rate+r.NextFloat(),1);
+                    var origin=p+new Vector3(r.NextFloat(-.52f,.52f),0,r.NextFloat(-.52f,.52f));
+                    float size=r.NextFloat(.003f,.015f);
+                    float tint=opacity*Ease(phase*6)*Ease(4-4*phase)*Mathf.Min(1,amount-j);
+                    if (submerged)
+                    {
+                        float height=Mathf.Min(.71f,c.Depth)*(.21f+.74f*a);
+                        var locus=origin+flow*((phase-.5f)*.61f)+Vector3.down*((1-phase)*height);
+                        locus.x+=.084f*Mathf.Sin(phase*11+origin.z);
+                        if (j%6==0) Cloud(Medium.Spray,locus,.19f+.29f*a,Alpha(foam,.42f*tint),a);
+                        else Cloud(Medium.Bubble,locus,size*.83f,Alpha(foam,.83f*tint),a);
+                    }
+                    else
+                    {
+                        float dt=phase/rate;
+                        var lateral=flow*(.57f+.48f*a)+new Vector3(r.NextFloat(-.65f,.65f),0,r.NextFloat(-.65f,.65f));
+                        float launch=.5f*Gravity/rate;
+                        Vector3 q=origin+lateral*dt+drift*(dt*dt)+Vector3.up*(dt*(launch-.5f*Gravity*dt));
+                        if (j%5==0) Cloud(Medium.Spray,q,.14f+.22f*phase,Alpha(foam,.61f*tint),a);
+                        else Streak(Medium.Droplet,q,lateral+Vector3.up*(launch-Gravity*dt),size,Alpha(spray,.79f*tint),a,.005f);
+                    }
+                }
+            }
+        }
+
         // A tilted cylinder first wets at one end. Let the source follow the line of
         // intersection, instead of emitting a circular crown at the rigid body's pivot.
         struct Front

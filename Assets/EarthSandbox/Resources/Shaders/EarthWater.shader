@@ -60,6 +60,35 @@ Shader "EarthSandbox/Inland and coastal water"
                 return h;
             }
 
+            float4 _ESSeaH,_ESSeaT,_ESSeaX,_ESSeaZ;
+            float4 SeaPhase(float2 p)
+            {
+                return _ESSeaT-_ESSeaX*p.x-_ESSeaZ*(p.y+192);
+            }
+
+            float Offshore(float2 p,out float3 waveN)
+            {
+                float4 a,b;
+                sincos(SeaPhase(p),a,b);
+                float2 join=clamp(p,-192,192);
+                float distance=length(p-join);
+                float fade=1-smoothstep(245,624,distance);
+                float level=dot(_ESSeaH,a)*fade;
+                float4 slope=_ESSeaH*b;
+                waveN=normalize(float3(dot(slope,_ESSeaX),1,dot(slope,_ESSeaZ)));
+                [branch] if (distance<24 && WaterAt(join).y>=0)
+                {
+                    float3 normal;
+                    float crest;
+                    float h=Sheet(join,normal,crest);
+                    float residual=h-dot(_ESSeaH,sin(SeaPhase(join)));
+                    float taper=1-smoothstep(0,24,distance);
+                    level+=taper*residual;
+                    waveN=normalize(lerp(waveN,normal,taper));
+                }
+                return level;
+            }
+
             Varyings Vert(float3 position : POSITION)
             {
                 Varyings o;
@@ -68,7 +97,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 p.y=0;
                 o.waveN=float3(0,1,0);
                 o.crestHeight=0;
-                if (!o.outer) p.y=Sheet(p.xz,o.waveN,o.crestHeight);
+                [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN);
+                else p.y=Sheet(p.xz,o.waveN,o.crestHeight);
                 o.rws = GetCameraRelativePositionWS(p);
                 o.pos = TransformWorldToHClip(o.rws);
                 return o;
@@ -110,8 +140,13 @@ Shader "EarthSandbox/Inland and coastal water"
                 // wind would give a visible kink at every flow-grid boundary.
                 float2 d = normalize(wind + flow*.19 + .0001);
                 float2 q = p - _ESCloud.xy*.082;
-                float2 curl = CloudNoise(q*.086 - t*.014,1.12).xy - .5;
-                float2 drift = q + curl*.23;
+                // Warp the short wind waves by a longer, oblique field.
+                // A repeated square in the normal map reads as converging
+                // stripes in a view that skims the sea.
+                float2 local=float2(.889*q.x+.457*q.y,.889*q.y-.457*q.x);
+                float2 gust=CloudNoise(local*float2(.0193,.0149)-t*.004,1.02).zy-.5;
+                float2 curl = CloudNoise(local*.086+gust*.24-t*.014,1.12).xy - .5;
+                float2 drift = q + curl*.57+gust*2.93;
                 float2 broad = CloudNoise(drift*float2(.139,.187) + t*.004,.62).xy-.5;
                 float2 cap = CloudNoise(drift*.674 - _ESCloud.xy*.021,.17).xy-.5;
                 float2 jitter = CloudNoise(p*1.732+t*.116,.42).xy-.5;
@@ -119,7 +154,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float phaseA = dot(drift,float2(6.3,4.7)) + 3*broad.x - t*.88;
                 float phaseB = dot(drift,float2(3.16,-8.1)) + 4*curl.y + t*1.84;
                 a += sin(phaseA)*float2(.31,.17)+cos(phaseB)*float2(.075,-.133);
-                return a + d*dot(a,d)*.29;
+                return a + d*dot(a,d)*.29 + curl*1.05 + gust*.91;
             }
 
             // Advect two overlapping bands of detail. A band resets only while the
@@ -137,8 +172,9 @@ Shader "EarthSandbox/Inland and coastal water"
             {
                 float3 p = GetAbsolutePositionWS(i.rws);
                 float edge = max(abs(p.x),abs(p.z)) - 192;
-                if (i.outer) clip(edge);
-                float4 column = i.outer ? float4(0,16,0,0) : WaterAt(p.xz);
+                float transition=smoothstep(0,8,edge);
+                float4 coast=WaterAt(p.xz);
+                float4 column=i.outer ? lerp(float4(0,max(.04,coast.y),coast.zw),float4(0,16,0,0),transition) : coast;
                 clip(column.y + .001);
                 float t = _ESView.x;
                 float2 uv = i.pos.xy * _ScreenSize.zw;
@@ -147,10 +183,10 @@ Shader "EarthSandbox/Inland and coastal water"
                 float z = -TransformWorldToView(i.rws).z;
                 float path = max(0,SceneDistance(uv)-z);
                 float3 waveN = normalize(i.waveN);
-                float2 wind = (i.outer ? _ESSky.zw : WindOnWater(p.xz))*.08;
+                float2 wind=lerp(WindOnWater(p.xz),_ESSky.zw,transition)*.08;
                 float rain = AirAt(p.xz).w;
-                float4 surface = i.outer ? 0 : SurfaceAt(p.xz);
-                float2 waterNoise = CloudNoise(p.xz*.073 - t*.008,.78).xz-.5;
+                float4 surface=SurfaceAt(p.xz)*(1-transition);
+                float2 waterNoise = CloudNoise(float2(.079*p.x+.036*p.z,.063*p.z-.027*p.x) - t*.008,.78).xz-.5;
                 float2 advected = p.xz + .63*waterNoise - column.zw*.23;
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
                 float4 heat = i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
@@ -245,7 +281,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 {
                     float fine = CloudNoise(advected*1.14+t*.062,.38).x;
                     float holes = .27*turbulence.x+.17*turbulence.z+.29*fine+.27*swirls.x;
-                    float white = smoothstep(.55,.95,.81*holes+.45*agitation);
+                    float cell=CloudNoise((advected+.052*turbulence.xz)*3.24+.115*t,.34).x;
+                    float white = smoothstep(.55,.95,.81*holes+.45*agitation+.153*(cell-.5));
                     foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
                     float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
                     float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);

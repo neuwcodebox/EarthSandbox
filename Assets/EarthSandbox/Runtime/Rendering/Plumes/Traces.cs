@@ -174,6 +174,7 @@ namespace EarthSandbox
                 }
                 if (before!=Quads) ActiveHits++;
             }
+            if (!Limited) Whitewater(world);
             if (submerged) Motes(now);
             bool visible=Quads>0;
             if (go.activeSelf!=visible) go.SetActive(visible);

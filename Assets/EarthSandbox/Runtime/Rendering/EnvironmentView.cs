@@ -9,6 +9,7 @@ namespace EarthSandbox
     public sealed class EnvironmentView : IDisposable
     {
         public readonly Material Land, Lake;
+        internal readonly Mesh Liquid,Ocean;
         public readonly ShapeLibrary Shapes;
         internal readonly Conifer Trees;
         readonly Sky sky;
@@ -69,6 +70,8 @@ namespace EarthSandbox
             herbs = new Understory(camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
+            Liquid=WaterSurface.Inland();
+            Ocean=WaterSurface.Offshore();
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
             {
                 Shader.SetGlobalTexture("_ES" + key, Resources.Load<Texture2D>("Surface/" + key));
@@ -87,7 +90,7 @@ namespace EarthSandbox
 
         public void Present(Experiment world, Vector3 eye)
         {
-            var water = world.Basin.Sample(eye);
+            var water = Swell.Observe(world,eye);
             Submerged = water.Depth > .01f && eye.y < water.Level;
             sky.Update(world.Weather,eye);
             world.Thermal.Upload();
@@ -112,6 +115,11 @@ namespace EarthSandbox
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
             var shape=world.Basin.Shape;
             Shader.SetGlobalVector("_ESBasin",new Vector4(shape.Level,shape.Mouth,shape.Outlet-5,0));
+            var swell=world.Incoming;
+            Shader.SetGlobalVector("_ESSeaH",swell.Amplitude);
+            Shader.SetGlobalVector("_ESSeaT",swell.Phase);
+            Shader.SetGlobalVector("_ESSeaX",swell.Across);
+            Shader.SetGlobalVector("_ESSeaZ",swell.Along);
             var options=shape.Options;
             Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,world.Forest.Cover,options.Climate,0));
             herbs.Draw(world,eye);
@@ -129,6 +137,8 @@ namespace EarthSandbox
             Shapes.Dispose();
             Object.Destroy(Land);
             Object.Destroy(Lake);
+            Object.Destroy(Liquid);
+            Object.Destroy(Ocean);
         }
     }
 }

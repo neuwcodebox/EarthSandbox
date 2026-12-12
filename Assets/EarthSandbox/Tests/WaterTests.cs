@@ -1,5 +1,7 @@
 using System;
 using NUnit.Framework;
+using Unity.Mathematics;
+using UnityEngine;
 
 namespace EarthSandbox.Tests
 {
@@ -90,6 +92,40 @@ namespace EarthSandbox.Tests
             TestContext.WriteLine($"minute max water error {maxError:P7}, suspended {soil:F6} m³");
             Assert.Less(maxError, .01);
             Assert.AreEqual(initial * .045, soil, .001);
+        }
+
+        [Test]
+        public void WindSetsWaveEnergyButOnlyAnOpenBoundaryCanDriveTheShore()
+        {
+            const int n = 120;
+            double Measure(bool open, float wind)
+            {
+                using var grid = new WaterGrid(1, n, 1) { SeaBoundary = open };
+                for (int i = 0; i < n; i++) grid.Fill(i, Math.Max(-14, (i-105)*.22f), 0);
+                double initial = grid.Volume(), error = 0;
+                float wash = 0, early = 0;
+                double energy = 0;
+                for (int tick = 1; tick <= 3600; tick++)
+                {
+                    var incoming = Swell.Offshore(new Vector2(0, wind), new float2(3, 7), tick*Dt);
+                    grid.Step(Dt, incoming);
+                    if (tick < 300) early = Math.Max(early, Math.Abs(grid.Surface(95)));
+                    wash = Math.Max(wash, grid.Cells[106].Depth);
+                    if (tick > 900) energy += grid.Surface(95)*grid.Surface(95);
+                    error = Math.Max(error, Math.Abs(grid.Volume() - grid.BoundaryVolume - initial));
+                }
+                TestContext.WriteLine($"open={open}, wind={wind}, peak wash={wash:F3}, early={early:F4}, energy={energy:F3}, drift={error:F6}");
+                Assert.Less(error/initial, .0001);
+                Assert.Less(early, .002f, "The boundary disturbance must take time to reach the shelf");
+                if (open && wind > 0) Assert.Greater(wash, .025f, "The wave must wet the initially dry bank");
+                if (!open) Assert.AreEqual(0, grid.BoundaryVolume);
+                return energy;
+            }
+            Assert.Less(Measure(false, 14), .0001);
+            double onshore = Measure(true, 14), offshore = Measure(true, -14), still = Measure(true, 0);
+            Assert.Greater(onshore, offshore);
+            Assert.Greater(offshore, still);
+            Assert.Greater(still, 0);
         }
 
         [TestCase(2f)]

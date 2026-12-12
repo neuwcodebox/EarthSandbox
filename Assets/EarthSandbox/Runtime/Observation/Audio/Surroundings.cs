@@ -12,7 +12,7 @@ namespace EarthSandbox
             float wind=weather.WindAt(ear).magnitude;
             float air=Exp(-.000091f*Max(0,ear.y));
             float rain=weather.At(ear).w;
-            float nearest=0,pan=0,flow=0,shore=0,hot=0,crackle=0,firePan=0;
+            float nearest=0,pan=0,flow=0,shore=0,breaking=0,hot=0,crackle=0,firePan=0;
             float ground=Max(0,ear.y-b.Height(ear.x,ear.z));
             if (ear.y<260)
             {
@@ -29,7 +29,9 @@ namespace EarthSandbox
                     float distance=delta.magnitude;
                     float weight=1/(1+distance*.39f);
                     float current=Min(2,Sqrt(a.X*a.X+a.Z*a.Z)/Max(.12f,a.Depth));
-                    float strength=weight*(current+.59f*w.Aeration.Foam[k]+.12f);
+                    float bubbles=w.Aeration.Foam[k];
+                    float strength=weight*(current+.59f*bubbles+.12f);
+                    breaking=Max(breaking,weight*bubbles*Min(1,.35f+current));
                     if (strength>nearest)
                     {
                         nearest=strength;
@@ -81,7 +83,7 @@ namespace EarthSandbox
                 Rain=rain*.34f*groundLevel,
                 Hearth=.88f*Clamp01(.95f*crackle+.43f*fire),
                 Wind=(.038f+.41f*gust)*air,
-                Surf=.26f*sea+.058f*shore*Min(1,wind*.133f),
+                Surf=.17f*sea+.41f*Clamp01(breaking)+.058f*shore*Min(1,wind*.133f),
                 Roar=.25f*fire,
                 FlowPan=pan,FirePan=firePan
             };

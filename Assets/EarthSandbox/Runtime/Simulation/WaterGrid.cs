@@ -67,14 +67,14 @@ namespace EarthSandbox
             return sum * Area;
         }
 
-        public void Step(float seconds)
+        public void Step(float seconds,Swell incoming=default)
         {
             // Limit the wave Courant number on each axis. Large edits may require substeps.
             int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * MaxDepth) / (.42f * Spacing)));
             var job = new Integrate
             {
                 Cells = Cells, Bed = Bed, Scale = limiter, Rows = bounds, NorthSilt = northSilt, SeaFlux = seaFlux, Result = result,
-                W = Width, H = Height, Sea = SeaBoundary, Damping = Friction,
+                W = Width, H = Height, Sea = SeaBoundary, Offshore = incoming, Damping = Friction,
                 Substeps = steps, Dt = seconds / steps, Dx = Spacing
             };
             job.Run();
@@ -106,6 +106,7 @@ namespace EarthSandbox
             public NativeArray<double> Result;
             public int W, H, Substeps;
             public bool Sea;
+            public Swell Offshore;
             public float Damping, Dt, Dx;
 
             float Discharge(float q, float ba, float da, int neighbour)
@@ -177,8 +178,11 @@ namespace EarthSandbox
                             if (z != 0) outflow -= math.min(0, Cells[i - W].Z);
                             else if (Sea)
                             {
-                                // Outgoing long-wave characteristic referenced to mean sea level.
-                                SeaFlux[x] = -(floor + c.Depth) * math.sqrt(math.max(0, -9.81f * floor));
+                                // Specify only the incoming characteristic. The outgoing
+                                // part (including a disturbance from inside) can escape.
+                                float xi=(x-.5f*(W-1))*Dx;
+                                float level=floor+c.Depth;
+                                SeaFlux[x]=(Offshore.Incident(xi)-level)*math.sqrt(math.max(0,-9.81f*floor));
                                 outflow -= math.min(0, SeaFlux[x]);
                             }
                             float scale = outflow * ratio > c.Depth ? c.Depth / (outflow * ratio) : 1;

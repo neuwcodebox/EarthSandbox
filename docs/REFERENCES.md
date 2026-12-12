@@ -49,6 +49,7 @@
 | [Ghost of Tsushima · GDC 보도](https://www.gamedeveloper.com/design/using-vorticles-to-simulate-wind-in-i-ghost-of-tsushima-i-) | 큰 바람에 작은 회전 흐름과 국소 교란을 추가 | 풀잎부터 낙엽·재·연기까지 공통 바람으로 움직인다. |
 | [Horizon · Nubis³](https://www.guerrilla-games.com/read/nubis-cubed) | 거리장으로 빈 공간을 건너뛰고 구름의 세부 형상과 조명을 효율적으로 생성 | 높은 구름과 국소 분진의 렌더링 비용을 따로 관리한다. |
 | [The Last of Us Part II · GDC](https://gdcvault.com/play/1027356/Enhancement-of-Particle-Simulation-Using) | 화면 공간과 표면 좌표를 활용한 눈 부착·물방울 표현 | 근경의 물기와 재 부착을 보강한다. 지속되어야 하는 흔적은 물체 표면에 저장한다. |
+| [GPU Gems 1장 · Mark Finch](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) · [Calum Leask · 쇄파](https://calumleask.co.uk/projects/breaking-waves/) | 여러 방향의 긴 파가 만드는 윤곽, 그 위의 잔물결과 바람에 날리는 물방울 | 원경 너울과 열린 경계에서 위상을 공유한다. 연안에서는 유속과 수심 변화에서 포말과 물방울의 발생을 정한다. |
 | [Frostbite · 수면 연구](https://www.ea.com/frostbite/amp/news/realtime-interactive-water-wave) | 파장과 해상도에 따른 수면 계산 | 큰 파도부터 작은 교란까지 필요한 범위에 계산량을 배정한다. |
 
 ## 지형과 물리 모델의 근거
@@ -62,6 +63,7 @@
 |---|---|---|
 | [Barnes 외, Priority-Flood](https://richard.science/sci/2014_depressions.pdf) | 배수 분석용 지표에서 막힌 분지와 넘치는 높이를 구한다. | 모든 웅덩이를 채운 분석 결과로 원래 호수 지형을 덮지 않는다. |
 | [Audusse 외, Hydrostatic Reconstruction](https://publications.imp.fu-berlin.de/478/1/file_2004_siam.pdf) | 정수 평형을 지키도록 경계 수심과 바닥 경사 항을 함께 처리한다. | 움직이는 물체와 잠긴 부피가 포함된 프로젝트의 확장 부분은 별도로 시험한다. |
+| [NEMO ocean engine §8.5.3 식 8.12](https://epic.awi.de/id/eprint/39698/1/NEMO_book_v6039.pdf#page=182) | Flather 조건에서 외부 수면고와 경계 법선 속도를 함께 적용하는 방식을 참고했다. | 얕은 물의 장파에 대한 근사다. 들어오는 너울의 세기와 내부 교란이 밖으로 빠져나갈 때의 반사는 별도로 비교한다. |
 | [SWASHES, Institut Denis Poisson](https://www.idpoisson.fr/swashes/) | 정수와 자유 유동 검증 후 마른 수로의 물 전선과 바닥 기복 사례를 비교한다. | 원래 문제의 초기·경계 조건을 맞춘 경우에만 해석해와 비교한다. |
 | [Cornell, Dynamics of Water Entry](https://ecommons.cornell.edu/entities/publication/14451714-8df3-4666-bc62-7ce7d4ca509f) | 표면 젖음과 회전에 따라 공동이 달라지는 대조 사례다. 입수마다 똑같은 물기둥을 만들지 않는다. | 실험용 구체와 불규칙한 자연 암반은 크기와 모양이 다르다. |
 | [NVIDIA Blast, 지지 구조](https://docs.omniverse.nvidia.com/kit/docs/blast-sdk/latest/docs/api/introduction.html) | 연결이 끊어진 조각 집합을 찾아 한 덩어리씩 분리한다. | 별도 SDK 도입은 전제하지 않는다. 연결 여부만으로 실제 하중을 판단할 수 없다. |

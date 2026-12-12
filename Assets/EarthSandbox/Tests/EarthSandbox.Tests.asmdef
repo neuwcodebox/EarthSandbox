@@ -3,7 +3,8 @@
     "rootNamespace": "EarthSandbox.Tests",
     "references": [
         "EarthSandbox.Runtime",
-        "Unity.Collections"
+        "Unity.Collections",
+        "Unity.Mathematics"
     ],
     "includePlatforms": ["Editor"],
     "optionalUnityReferences": ["TestAssemblies"],

@@ -12,7 +12,6 @@ namespace EarthSandbox
 {
     public sealed class WaterSurface : IDisposable
     {
-        readonly Mesh lake, ocean;
         readonly Texture2D field, foam;
         readonly Aeration aeration;
         readonly Sediment sediment;
@@ -20,7 +19,7 @@ namespace EarthSandbox
         readonly WaterGrid water;
         long version = -1;
 
-        public WaterSurface(Experiment world, Material material)
+        public WaterSurface(Experiment world, EnvironmentView view)
         {
             water = world.Basin.Water;
             aeration = world.Aeration;
@@ -34,23 +33,51 @@ namespace EarthSandbox
             {
                 name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
             };
-            lake = Grid(2 * Basin.Span, .5f, Vector3.zero, "Liquid");
-            ocean = Grid(128, 76, new Vector3(0, -1, -4800), "Offshore swell");
-            Landscape.Attach(world.Root.transform, lake, material, false);
-            Landscape.Attach(world.Root.transform, ocean, material, false);
+            Landscape.Attach(world.Root.transform,view.Liquid,view.Lake,false);
+            Landscape.Attach(world.Root.transform,view.Ocean,view.Lake,false);
             Upload(world.Tick);
         }
 
-        static Mesh Grid(int count, float step, Vector3 center, string name)
+        // Both generations in a replay sample their own water field on these
+        // immutable meshes. Allocate them once for the lifetime of the view.
+        internal static Mesh Inland()
         {
-            var m = new Mesh { indexFormat = IndexFormat.UInt32, name = name };
-            var points = new Vector3[(count + 1) * (count + 1)];
-            for (int i = 0; i < points.Length; ++i)
-                points[i] = center + step * new Vector3(i % (count + 1) - count / 2, 0, i / (count + 1) - count / 2);
-            m.vertices = points;
-            m.triangles = Landscape.Triangles(count, count);
-            m.bounds = new Bounds(center, new Vector3(count * step, 500, count * step));
-            return m;
+            const int width=Basin.GroundSide;
+            var points=new Vector3[width*width];
+            for (int i=0;i<points.Length;i++)
+                points[i]=new Vector3(i%width*Basin.Interval-Basin.Radius,0,i/width*Basin.Interval-Basin.Radius);
+            return Grid("Liquid",points,width-1,width-1);
+        }
+
+        internal static Mesh Offshore()
+        {
+            // The three sides share a continuous strip. The first row matches
+            // every half-metre edge vertex. Only distant rings are sparse.
+            const int steps=144,side=512,front=Basin.GroundSide-1,row=2*side+front+1;
+            var points=new Vector3[row*(steps+1)];
+            for (int z=0;z<=steps;z++)
+            {
+                float t=z/(float)steps;
+                float r=Basin.Radius+1.1f*z+300*t*t*t+4550*pow(t,12);
+                for (int x=0;x<row;x++)
+                {
+                    if (x<side) points[z*row+x]=new Vector3(-r,-1,lerp(64,-r,x/(float)side));
+                    else if (x<=side+front) points[z*row+x]=new Vector3((x-side-front/2)*(2*r/front),-1,-r);
+                    else points[z*row+x]=new Vector3(r,-1,lerp(-r,64,(x-side-front)/(float)side));
+                }
+            }
+            return Grid("Offshore swell",points,row-1,steps);
+        }
+
+        static Mesh Grid(string name,Vector3[] points,int x,int z)
+        {
+            var mesh=new Mesh { indexFormat=IndexFormat.UInt32,name=name,vertices=points };
+            mesh.triangles=Landscape.Triangles(x,z);
+            var bounds=mesh.bounds;
+            bounds.Expand(new Vector3(0,500,0));
+            mesh.bounds=bounds;
+            mesh.UploadMeshData(true);
+            return mesh;
         }
 
         public void Upload(long tick)
@@ -126,8 +153,6 @@ namespace EarthSandbox
 
         public void Dispose()
         {
-            Object.Destroy(lake);
-            Object.Destroy(ocean);
             Object.Destroy(field);
             Object.Destroy(foam);
         }

@@ -54,9 +54,8 @@ namespace EarthSandbox
                 world=w;
                 Direct=Echoes=Absorbed=0;
             }
-            var b=w.Basin;
-            SurfaceSample surface=b.Sample(ear);
-            bool below=surface.Depth>.001f && ear.y<surface.Level;
+            SurfaceSample surface=Swell.Observe(w,ear);
+            bool below=surface.Depth>.01f && ear.y<surface.Level;
             float now=w.Seconds;
             if (speed!=rate || underwater!=below || muted!=(Master<.0001f)) epoch++;
             muted=Master<.0001f;
