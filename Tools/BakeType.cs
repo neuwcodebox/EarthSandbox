@@ -18,7 +18,9 @@ public static class BakeType
 
     static string Alphabet()
     {
-        var chars=new SortedSet<char>();
+        // TMP looks this up when preparing truncation even when the
+        // literal ellipsis does not occur in any label.
+        var chars=new SortedSet<char> { '\u2026' };
         for (char c=' ';c<='~';c++) chars.Add(c);
         foreach (string f in Directory.EnumerateFiles("Assets/EarthSandbox/Runtime","*.cs",SearchOption.AllDirectories))
             foreach (char c in File.ReadAllText(f,Encoding.UTF8)) if (c>=128 && !char.IsControl(c)) chars.Add(c);
@@ -120,6 +122,12 @@ public static class BakeType
                     }
                     finally { f.atlasPopulationMode=AtlasPopulationMode.Static; }
                 }
+            }
+            var fallback=f.fallbackFontAssetTable[0];
+            if (fallback.glyphTable.Count>0)
+            {
+                fallback.ClearFontAssetData(true);
+                Store(fallback,path);
             }
             // TextCore also extracts pair adjustments for glyphs absent
             // from this subset. Keep the pairs this atlas can actually use.
