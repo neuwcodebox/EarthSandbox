@@ -28,7 +28,7 @@ namespace EarthSandbox
             var todo=new Stack<IEnumerator>();
             todo.Push(mode switch
             {
-                "basin"=>Survey(), "works"=>Works(), "climate"=>Materials(),
+                "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
@@ -128,6 +128,24 @@ namespace EarthSandbox
         IEnumerator RunFor(long steps)
         {
             var target=game.Clock.Tick+steps;
+            if (mode is "works" or "away")
+            {
+                // These paired physics runs use the ordinary single step
+                // independent of presentation speed. The separate window,
+                // weather and replay trials use the real-time pause controls.
+                Require(game.Clock.Paused,"Unexpected start of paired trial");
+                var view=game.Eye.Pose;
+                if (mode=="away") game.Eye.Visit(game.World,Lookout.Pines);
+                while (game.Clock.Tick<target)
+                {
+                    game.AdvanceOne();
+                    yield return null;
+                }
+                game.Eye.Restore(view);
+                yield return null;
+                Require(game.Clock.Tick==target,"Unexpected progress during paired trial");
+                yield break;
+            }
             if (game.Clock.Paused) yield return Tap(Key.Space);
             while (game.Clock.Tick<target)
             {
@@ -299,7 +317,10 @@ namespace EarthSandbox
 
         IEnumerator Works()
         {
-            yield return RunFor(60);
+            // The reference placement in the initial Windows trial was
+            // confirmed after tick 103. Keep its phase of the moving water.
+            Require(game.Clock.Tick==0,"Initial physics step leaked into paired trial");
+            yield return RunFor(103);
             var w=game.World;
             var b=w.Basin;
             var lake=b.Lake;
@@ -358,6 +379,19 @@ namespace EarthSandbox
             yield return Shot("Piles");
             Note($"supports={before}..{Count(Occurrence.Release)+Count(Occurrence.Break)} pier={w.Pieces.PierEnd.Position:F3}");
             Require(game.View.Submerged && Count(Occurrence.Release)+Count(Occurrence.Break)>before,"No pier response");
+            var trace=new System.Text.StringBuilder();
+            for (int i=w.Events.First;i<w.Events.Count;i++)
+            {
+                var e=w.Events[i];
+                trace.AppendLine(FormattableString.Invariant($"{e.Kind} {e.Tick} {e.Source} {e.Target} {e.At.x:F4} {e.At.y:F4} {e.At.z:F4}"));
+            }
+            for (int i=0;i<w.Pieces.Count;i++)
+            {
+                var p=w.Pieces[i];
+                if (p.Removed) continue;
+                trace.AppendLine(FormattableString.Invariant($"{i} {p.Kind} {p.Support} {p.SupportedFraction:F4}"));
+            }
+            System.IO.File.WriteAllText(System.IO.Path.Combine(path,"outcome.txt"),trace.ToString());
         }
 
         void SetControl(int index,float value)
