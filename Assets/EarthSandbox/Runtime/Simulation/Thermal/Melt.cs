@@ -6,6 +6,7 @@ namespace EarthSandbox
     public sealed partial class Thermal
     {
         public double PouredRock { get; private set; }
+        public double FusedBed { get; private set; }
         public double Flowing { get; private set; }
         public double Hardened { get; private set; }
         int moved;
@@ -37,8 +38,15 @@ namespace EarthSandbox
         void Liquefy(Piece p)
         {
             var at=p.Position;
-            if (p.Mobile && at.y-basin.Sample(at).Level>Max(p.Size.y*.5f,.4f)) return;
-            float spread=Clamp(Sqrt(p.Volume/2.95f),.93f,17);
+            if (p.Mobile && at.y-basin.Sample(at).Level>Max(p.Size.y*.66f,.46f))
+            {
+                world.Pieces.Redraw(p);
+                return;
+            }
+            float length=Pow(p.OriginalVolume,1f/3);
+            float amount=Min(p.Volume,p.OriginalVolume*Dt/(.24f+.28f*length));
+            if (p.Volume-amount<Max(.001f,p.OriginalVolume*.024f)) amount=p.Volume;
+            float spread=Clamp(Sqrt(p.OriginalVolume/3.91f),.93f,17);
             int radius=CeilToInt(spread);
             int cx=RoundToInt(at.x)+Edge,cz=RoundToInt(at.z)+Edge;
             float weight=0;
@@ -59,11 +67,12 @@ namespace EarthSandbox
                 if (w<=0) continue;
                 if (pass==0) { weight+=w; continue; }
                 ref Cell c=ref Wake(i);
-                float volume=Max(0,Shift(i,p.Volume*(w/weight)));
+                float volume=Max(0,Shift(i,amount*(w/weight)));
                 c.Liquid+=volume;
+                c.Exposed=Clamp01(c.Exposed+volume*7);
                 PouredRock+=volume;
                 Flowing+=volume;
-                float mixed=Lerp(c.Heat.Temperature,p.Temperature,Clamp01(volume/(.009f+c.Liquid)));
+                float mixed=Lerp(c.Heat.Temperature,p.Temperature,Clamp01(volume/(.006f+c.Liquid)));
                 c.Heat.Temperature=Max(c.Heat.Temperature,mixed);
                 c.Heat.Fuel=0;
                 c.Heat.Moisture=0;
@@ -73,9 +82,16 @@ namespace EarthSandbox
                 if (p.Attached) world.Dynamics.Release(p);
                 return;
             }
-            if (p.Heated) p.Steam=0;
-            world.Dynamics.Remove(p);
-            world.Events.Add(Occurrence.Melt,at,Vector3.down,spread,p.Temperature,p.Id,Vector3.up);
+            if (p.OriginalVolume==p.Volume)
+                world.Events.Add(Occurrence.Melt,at,Vector3.down,spread,p.Temperature,p.Id,Vector3.up);
+            p.Steam=0;
+            if (amount>=p.Volume) world.Dynamics.Remove(p);
+            else
+            {
+                if (p.Attached) world.Dynamics.Release(p);
+                p.Shrink(amount);
+                world.Pieces.Redraw(p);
+            }
         }
 
         void Solidify(int i,Vector3 at,ref Cell c)
@@ -83,6 +99,7 @@ namespace EarthSandbox
             float volume=c.Liquid;
             c.Crust=Clamp01(c.Crust+volume*17);
             c.Liquid=0;
+            c.Exposed=0;
             c.MaterialHeight=basin.Height(at.x,at.z);
             Flowing-=volume;
             Hardened+=volume;
@@ -101,6 +118,8 @@ namespace EarthSandbox
                     c.Heat.Temperature-=volume*710;
                     if (c.Liquid==0) world.Events.Add(Occurrence.Melt,p,Vector3.zero,.59f,energy*21);
                     c.Liquid+=volume;
+                    FusedBed+=volume;
+                    c.Exposed=Clamp01(c.Exposed+volume*8);
                     c.Heat.Moisture=0;
                     c.Heat.Fuel=0;
                     Flowing+=volume;
@@ -112,6 +131,7 @@ namespace EarthSandbox
                 Solidify(i,p,ref c);
                 return;
             }
+            c.Exposed*=1-.93f*Dt;
             if (SpreadKey(i,world.Tick,5)!=0) return;
             int dest=-1;
             float difference=.016f;
@@ -140,6 +160,7 @@ namespace EarthSandbox
             c.Crust=Clamp01(c.Crust+deposit*4);
             float t=other.Liquid;
             other.Liquid+=deposit;
+            other.Exposed=Clamp01(other.Exposed+deposit*3.6f);
             other.Heat.Temperature=Lerp(other.Heat.Temperature,Max(1020,c.Heat.Temperature-71),
                 deposit/(.028f+other.Liquid));
             other.Heat.Fuel=0;

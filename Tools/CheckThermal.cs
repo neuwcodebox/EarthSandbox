@@ -178,13 +178,16 @@ public static class CheckThermal
             throw new Exception(sb.ToString());
         return sb.ToString();
     }
-    public static string Volcano()
+    public static string Volcano() => HeatRock(2.5f);
+    public static string LongHeat() => HeatRock(4.8f);
+
+    static string HeatRock(float duration)
     {
         var w=Start();
         var rock=w.Pieces.Headstone;
         var point=rock.Position+Vector3.up*rock.Size.y*.5f;
         Game.Eye.SetView(point+new Vector3(11,6,8),point+Vector3.down*3,53);
-        w.Actions.Submit(new Intervention(Tool.Heat,point,2.14f,3.61f){Target=rock.Id,Duration=2.5f});
+        w.Actions.Submit(new Intervention(Tool.Heat,point,2.14f,3.61f){Target=rock.Id,Duration=duration});
         return $"mass {rock.Mass} volume {rock.Volume} position {point}";
     }
 
@@ -196,24 +199,49 @@ public static class CheckThermal
         return Status();
     }
 
-    public static async Task<string> Rock()
+    public static Task<string> Rock() => CheckMelt(false);
+    public static Task<string> FullMelt() => CheckMelt(true);
+
+    static async Task<string> CheckMelt(bool through)
     {
         var g=Game;
-        var sb=new StringBuilder(Volcano()+"\n");
+        var sb=new StringBuilder((through ? LongHeat() : Volcano())+"\n");
         var w=g.World;
         var t=w.Thermal;
         double final=0;
-        double peak=0,afterCooling=0;
+        int cooling=through ? 414 : 344;
+        double left=0;
+        double peak=0,afterCooling=0,partial=0;
+        bool quenched=false;
         int firstStill=0;
         for (int i=1;i<=1500;i++)
         {
-            if (i==344) Chill();
+            if (i==cooling) Chill();
             g.AdvanceOne();
             peak=Math.Max(peak,t.Flowing);
-            if (i==344) afterCooling=t.Flowing;
-            if (i>344 && t.Flowing>afterCooling+.002) throw new Exception($"unheated remelting {t.Flowing} / {afterCooling}");
-            if (i>344) afterCooling=t.Flowing;
-            if (i>344 && Math.Abs(t.Flowing)<1e-5 && firstStill==0) { firstStill=i; final=t.Hardened; }
+            var rock=w.Pieces.Headstone;
+            left=rock.Removed ? 0 : rock.Volume;
+            if (t.PouredRock>0 && !rock.Removed)
+            {
+                if (rock.Temperature>=HeatTransfer.Fusion(rock.Kind)) partial++;
+                if (Math.Abs(t.PouredRock+rock.Volume-rock.OriginalVolume)>.002)
+                    throw new Exception($"partial volume drift at {w.Tick}");
+            }
+            // Material hotter than fusion may still melt its own surface while
+            // cooling. Once the entire bed falls below fusion, no new liquid can appear.
+            if (i>=cooling && !quenched)
+            {
+                quenched=true;
+                foreach (int id in t.Marks)
+                    if (t.Field(id).Heat.Temperature>=HeatTransfer.Fusion(PieceKind.Rock)) { quenched=false; break; }
+                afterCooling=t.Flowing;
+            }
+            if (quenched && t.Flowing>afterCooling+.002)
+                throw new Exception($"unheated remelting {t.Flowing} / {afterCooling}");
+            if (quenched) afterCooling=t.Flowing;
+            if (Math.Abs(t.FusedBed+t.PouredRock-t.Flowing-t.Hardened)>.002)
+                throw new Exception($"melt volume drift at {i}");
+            if (i>cooling && Math.Abs(t.Flowing)<1e-5 && firstStill==0) { firstStill=i; final=t.Hardened; }
             if (firstStill!=0 && i-firstStill>=180) break;
             if (i%45==0)
             {
@@ -232,8 +260,8 @@ public static class CheckThermal
                 await Task.Yield();
             }
         }
-        sb.AppendLine($"rock removed {w.Pieces.Headstone.Removed}, deposited {t.PouredRock:F6}, peak {peak:F3}, solid at tick {firstStill}");
-        if (!w.Pieces.Headstone.Removed || Math.Abs(w.Pieces.Headstone.Volume-t.PouredRock)>.001 || peak<=0 || final<=0 || Math.Abs(t.Flowing)>.01 || Math.Abs(final-t.Hardened)>.01)
+        sb.AppendLine($"rock removed {w.Pieces.Headstone.Removed}, partly molten {partial} ticks, residual {left:F5}, deposited {t.PouredRock:F6}, peak {peak:F3}, solid at tick {firstStill}");
+        if (!quenched || partial==0 || w.Pieces.Headstone.Removed!=through || Math.Abs(w.Pieces.Headstone.OriginalVolume-t.PouredRock-left)>.002 || peak<=0 || final<=0 || Math.Abs(t.Flowing)>.01 || Math.Abs(final-t.Hardened)>.01)
             throw new Exception(sb.ToString());
         return sb.ToString();
     }

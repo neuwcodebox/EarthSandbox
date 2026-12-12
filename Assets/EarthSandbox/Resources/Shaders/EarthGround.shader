@@ -102,7 +102,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 glowing=0;
             if (heat.y+heat.w+heat.z>.001 || heat.x>.29)
             {
-                float2 thermalUV=q+float2(.52,.81)*p.y*(1-smoothstep(.25,.88,n.y));
+                float2 thermalUV=p.xz+float2(.44,.76)*p.y;
                 float2 spot=thermalUV*.72;
                 float3 grain=CloudNoise(spot*.42,.37);
                 float edge=.54*gravel+.23*grain.x+.23*grain.z;
@@ -114,18 +114,27 @@ Shader "EarthSandbox/Coastal rock and soil"
                 glowing=float3(1.39,.094,.004)*fire*pow(saturate(grain.z+.14*grain.x),12);
                 if (heat.w>.01 || heat.x>.61)
                 {
-                    float lava=smoothstep(.52,.83,heat.w);
-                    float t=.19*_ESView.x;
-                    float2 warp=thermalUV*.21;
-                    float3 sheet=CloudNoise(warp+float2(t,t*.43),.38);
-                    float3 veins=CloudNoise(warp*2.54+sheet.xy*.13*lava,.16);
-                    float crust=smoothstep(.018,.42,heat.w*1.28+max(0,heat.x-.55)*.6);
-                    float3 basalt=stone*.139+float3(.013,.009,.008);
-                    colour=lerp(colour,basalt*(.78+.53*grain.z),crust);
-                    float a=saturate(.53*veins.z+.31*veins.x+.28*grain.z);
-                    float incandescent=smoothstep(.33,.76,heat.x+.18*(edge-.52));
-                    float flow=incandescent*smoothstep(.63-.092*lava,1.01,a+.12*heat.x);
-                    glowing+=float3(4.36,.81*flow+.028,.034)*flow*flow;
+                    float exposed=smoothstep(.51,.986,heat.w);
+                    float active=smoothstep(.472,.56,heat.w);
+                    float3 pos=p*.26;
+                    float t=_ESView.x*.093;
+                    float3 drift=pos+float3(.26,.98,.23)*t;
+                    float3 ripple=CloudNoise(drift.xz,.35)*wt.y+CloudNoise(drift.zy,.35)*wt.x
+                        +CloudNoise(drift.xy,.35)*wt.z;
+                    float3 layer=pos*1.48+(.24+.18*exposed)*(ripple-.5);
+                    float3 pat=CloudNoise(layer.xz,.28)*wt.y+CloudNoise(layer.zy,.28)*wt.x
+                        +CloudNoise(layer.xy,.28)*wt.z;
+                    float crack=abs(pat.y-.52)+.072*abs(pat.x-.48);
+                    float fissure=1-smoothstep(.004,.019+.032*exposed,crack);
+                    float crust=smoothstep(.011,.43,heat.w*1.28+max(0,heat.x-.55)*.6);
+                    float3 basalt=stone*float3(.156,.151,.159)+float3(.014,.014,.018);
+                    colour=lerp(colour,basalt*(.67+.62*grain.z),crust);
+                    float a=saturate(.61*pat.z+.33*pat.x+.32*grain.x);
+                    float incandescent=smoothstep(.32,.69,heat.x+.12*(edge-.52));
+                    float mouth=smoothstep(.81-.16*exposed,.998,a*.86*exposed+.067*active)*active;
+                    float flow=incandescent*saturate(mouth+fissure*(.37+.62*active)+.081*active);
+                    flow*=smoothstep(.08,.39,n.y);
+                    glowing+=float3(1.41,.083*flow+.023,.009)*flow*flow;
                 }
             }
             float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);

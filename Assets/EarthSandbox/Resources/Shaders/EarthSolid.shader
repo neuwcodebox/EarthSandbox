@@ -245,6 +245,11 @@ Shader "EarthSandbox/Jointed rock and wood"
                     float depth=max(0,water.x-world.y);
                     float3 slab=lerp(float3(.039,.136,.169),float3(.013,.075,.104),saturate(depth*5));
                     lit=lerp(lit+slab,lit*1.97+.11*SkyGradient(normal),saturate(1.64*col.r));
+                    if (_ESView.y<.5)
+                    {
+                        float3 transmission=exp(-depth*float3(8.9,5.2,4.2));
+                        lit=lerp(float3(.007,.096,.111),lit,transmission);
+                    }
                     lit+=float3(1.29,1.32,1.33)*pow(saturate(dot(r,_Sunward)),89)*SunMask(i.rws,n,i.pos.xy);
                 }
                 if (kind==3) lit+=float3(.62,.56,.47)*pow(saturate(dot(r,_Sunward)),61)*SunMask(i.rws,n,i.pos.xy);
@@ -260,7 +265,9 @@ Shader "EarthSandbox/Jointed rock and wood"
             {
                 float heat=smoothstep(671,1560,_ESSize.w+(mottled-.48)*416);
                 float hot=saturate(1.03-range*.71)*(.16+.84*smoothstep(.46,.79,ash));
-                lit+=hot*heat*heat*float3(4.56,1.06*heat,.067);
+                float plates=CloudNoise(q*.26,.29).z;
+                float skin=smoothstep(.46,.91,plates+.26*ash);
+                lit+=hot*heat*heat*float3(2.74,.36*heat,.032)*(.19+.81*skin);
             }
             return float4(lit,1);
         }

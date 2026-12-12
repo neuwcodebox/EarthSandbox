@@ -168,14 +168,25 @@ namespace EarthSandbox
                 k=HeatTransfer.Freezing;
             }
             ice.Temperature=k;
-            if (ice.Latent<42) return;
+            // Accumulate small amounts of thaw to avoid rescaling a sleeping
+            // collider on every stripe. Transfer that exact mass at its new position.
+            if (ice.Latent<2.1f) return;
+            float release=Min(ice.Volume,ice.OriginalVolume*ice.Latent/42);
+            if (ice.Volume-release<ice.OriginalVolume*.037f) release=ice.Volume;
+            ice.Latent=0;
             Vector3 at=ice.Position;
-            float volume=ice.Mass/1000;
+            float volume=release*ice.Density/1000;
             ReturnWater(at,volume);
             ref var c=ref Wake(Basin.Cell(at.x,at.z));
             c.Heat.Temperature=Max(c.Heat.Temperature,HeatTransfer.Freezing);
             c.Frost=0;
             Melted+=volume;
+            if (release<ice.Volume)
+            {
+                ice.Shrink(release);
+                world.Pieces.Redraw(ice);
+                return;
+            }
             Floes=Max(0,Floes-1);
             world.Dynamics.Remove(ice);
             world.Events.Add(Occurrence.Melt,at,Vector3.zero,.46f,volume*1000,ice.Id,Vector3.up);

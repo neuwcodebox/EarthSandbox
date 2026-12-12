@@ -34,7 +34,7 @@ namespace EarthSandbox
         public struct Cell
         {
             public HeatState Heat;
-            public float Energy, Liquid, Crust, Steam, Frost, Vapour;
+            public float Energy, Liquid, Crust, Exposed, Steam, Frost, Vapour;
             public float MaterialHeight;
             public bool Active;
         }
@@ -299,7 +299,7 @@ namespace EarthSandbox
                     var c=ground[i];
                     pixels[i]=new Color32((byte)Clamp((c.Heat.Temperature-273)*.139f,0,255),
                         (byte)(c.Heat.Char*255),(byte)(c.Heat.Flame*255),
-                        (byte)(c.Liquid>.001f ? 128+127*Clamp01(c.Liquid*4) : 118*Clamp01(c.Crust)));
+                        (byte)(c.Liquid>.001f ? 136+119*c.Exposed : 118*Clamp01(c.Crust)));
                 }
                 state.Apply(false,false);
                 changed=false;

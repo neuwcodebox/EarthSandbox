@@ -87,7 +87,7 @@ Shader "EarthSandbox/Suspended material"
                     float x=abs(st.x+(plume.y-.5)*(.24+y*1.03)+(flame.y-.5)*.46);
                     float fold=saturate(.96-x*(1.09+y*.73));
                     float bias=abs(flame.x-.44)*.47;
-                    float heat=fold*.54+1.02*turbulence+.21*flame.z-.62*y-bias;
+                    float heat=fold*.54+1.24*turbulence+.16*flame.z-.59*y-bias-.069;
                     float sheet=smoothstep(.637,.847,heat);
                     float filament=smoothstep(.73,1.021,heat+curl.x*.071);
                     float core=smoothstep(.94,1.27,heat+.12*curl.z);

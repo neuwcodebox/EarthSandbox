@@ -13,12 +13,13 @@ namespace EarthSandbox
     {
         public readonly int Id, Variant;
         public readonly PieceKind Kind;
-        public readonly Vector3 Size;
+        public Vector3 Size { get; private set; }
         public readonly ShapeLibrary.Shape Shape;
         public readonly Transform Node;
         public readonly MeshRenderer Renderer;
         public readonly Collider Collider;
-        public readonly float Volume;
+        public float Volume { get; private set; }
+        public float OriginalVolume { get; }
         readonly float density;
         public Finishing Finish;
         // A folded roof sheet and hollow steel sections do not fill their outer box.
@@ -85,7 +86,7 @@ namespace EarthSandbox
                 PieceKind.Clod => 1550, PieceKind.Glass => 2480, PieceKind.Concrete => 2290,
                 PieceKind.Metal => 7800, PieceKind.Ice => 916, _ => Wood ? 600 : 2630
             };
-            Volume = Shape.Fill * size.x * size.y * size.z;
+            OriginalVolume = Volume = Shape.Fill * size.x * size.y * size.z;
 
             GameObject go;
             if (kind==PieceKind.Tree && !Fragment)
@@ -116,6 +117,22 @@ namespace EarthSandbox
                 Collider = mesh;
             }
             else Collider = go.AddComponent<BoxCollider>();
+        }
+
+        // The unmelted core retains its convex shape and orientation. Keep the
+        // physical mesh, inertial mass and sampled displacement in the same units.
+        internal void Shrink(float volume)
+        {
+            if (volume<=0 || volume>=Volume) return;
+            float scale=Mathf.Pow(1-volume/Volume,1f/3);
+            Volume-=volume;
+            Size*=scale;
+            Node.localScale=Size;
+            if (!Body) return;
+            Body.mass=Mathf.Max(.005f,Mass);
+            Body.centerOfMass=Vector3.Scale(Shape.Centroid,Size);
+            Body.ResetInertiaTensor();
+            Body.WakeUp();
         }
 
         public void Paint(MaterialPropertyBlock block)

@@ -105,7 +105,7 @@ namespace EarthSandbox
                         var c=t.Field(id);
                         if (!c.Heat.Burning && c.Liquid<=.001f) continue;
                         Vector3 p=t.Position(id);
-                        if (c.Liquid>0) Illuminate(p+Vector3.up*.43f,Clamp01(c.Liquid*5)*3.9f,id);
+                        if (c.Liquid>0) Illuminate(p+Vector3.up*.43f,Clamp01(c.Liquid*5)*(.26f+c.Exposed*1.9f),id);
                         if (!c.Heat.Burning || submerged) continue;
                         float f=c.Heat.Flame;
                         Illuminate(p+Vector3.up*.48f,f*3.74f,id);
@@ -144,16 +144,39 @@ namespace EarthSandbox
             float wave=phase*36;
             float size=height*(.27f+.89f*fraction)*(.94f+.15f*Sin(wave+time*11)+.12f*Cos(2*wave+time*18));
             float halfWidth=size*r.NextFloat(.246f,.473f);
-            Vector3 drift=Vector3.ClampMagnitude(wind*.085f,1.14f);
-            var lean=Vector3.up*(1.02f-.27f*drift.magnitude)+drift;
-            lean+=Direction(wave+time*5)*.093f;
-            var high=lean*(size*.82f);
+            Vector3 drift=Vector3.ClampMagnitude(wind*(.037f+.079f*phase),1.14f);
+            var lean=Vector3.up*(1.01f-.22f*drift.magnitude)+drift;
+            lean+=Direction(wave+time*4.7f)*(.076f+.11f*Sin(time*6.6f+wave));
             Vector3 side=Vector3.Cross(lean,forward);
             if (side.sqrMagnitude<.015f) side=right;
             side.Normalize();
+            Vector3 high=lean*(size*.8f);
             high+=up*(size*.21f*(1-Abs(Vector3.Dot(up,Vector3.up))));
-            Quad(Medium.Fire,basePoint+high*.92f,side*halfWidth,high,
-                Alpha(new Color32(255,255,255,255),Sqrt(fraction)),phase);
+            var tint=Alpha(new Color32(255,255,255,255),Sqrt(fraction));
+            int sections=(basePoint-eye).sqrMagnitude<21*21 && Quads<Capacity*.61f ? 4 : 1;
+            if (sections==1)
+            {
+                Quad(Medium.Fire,basePoint+high*.92f,side*halfWidth,high,tint,phase);
+                return;
+            }
+
+            // The foot stays attached, the middle curls and higher gas is swept
+            // downwind. UVs are continuous across all four segments of the sheet.
+            Vector3 foot=basePoint-high*.08f;
+            Vector3 a=foot-side*halfWidth,b=foot+side*halfWidth;
+            float rate=time*(6+5*phase)+wave;
+            for (int n=1;n<=sections;n++)
+            {
+                float s=n/(float)sections;
+                float bend=Sin(rate-7.8f*s)+.48f*Cos(rate*.83f+12*s);
+                float curl=bend*size*.157f*s;
+                Vector3 end=foot+high*(2*s)+drift*(size*.68f*s*(s-1))+side*curl;
+                var width=side*(halfWidth*(.86f+.14f*Sin(rate*.62f-s*6)));
+                Vector3 c=end+width,d=end-width;
+                Segment(Medium.Fire,a,b,c,d,-1,2,2f*(n-1)/sections-1,2f/sections,tint,phase);
+                a=d;
+                b=c;
+            }
         }
 
         void Smoke(Thermal heat,float next)
