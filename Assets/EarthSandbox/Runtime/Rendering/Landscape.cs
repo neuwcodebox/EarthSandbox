@@ -21,6 +21,9 @@ namespace EarthSandbox
         readonly Basin basin;
         readonly bool[] dirty = new bool[Tiles * Tiles];
         readonly int[] indices = Triangles(Detail, Detail);
+        const MeshColliderCookingOptions Cooking=MeshColliderCookingOptions.UseFastMidphase;
+        readonly int[] updates=new int[Tiles*Tiles];
+        NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -39,16 +42,24 @@ namespace EarthSandbox
         public Landscape(Experiment world, Material ground)
         {
             basin = world.Basin;
+            changed = new NativeArray<EntityId>(colliders.Length,Allocator.Persistent);
             scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
             for (int t = 0; t < colliders.Length; t++)
             {
                 Mesh mesh = meshes[t] = new Mesh { name = "Land" };
                 mesh.SetVertexBufferParams(scratch.Length, Layout);
                 Rebuild(t, true);
-                var tile = Attach(world.Root.transform, mesh, ground);
+                // Each grid point has a unique XZ and every face projects to exactly
+                // 0.125 m². This mesh needs neither welding nor triangle cleaning.
+                // Add the collider first to avoid cooking twice on creation.
+                var tile = new GameObject(mesh.name);
+                tile.transform.SetParent(world.Root.transform, false);
                 var collider = colliders[t] = tile.AddComponent<MeshCollider>();
-                if (collider.sharedMesh != mesh) collider.sharedMesh = mesh;
+                collider.cookingOptions = Cooking;
+                QueueBake(t,t);
+                AddSurface(tile, mesh, ground, true);
             }
+            Publish(colliders.Length);
             MakeHorizon(world.Root.transform, ground);
         }
 
@@ -56,6 +67,12 @@ namespace EarthSandbox
         {
             var go = new GameObject(mesh.name);
             go.transform.SetParent(parent, false);
+            AddSurface(go, mesh, material, shadows);
+            return go;
+        }
+
+        static void AddSurface(GameObject go, Mesh mesh, Material material, bool shadows)
+        {
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = material;
@@ -63,7 +80,6 @@ namespace EarthSandbox
             r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
             r.lightProbeUsage = LightProbeUsage.Off;
             r.reflectionProbeUsage = ReflectionProbeUsage.Off;
-            return go;
         }
 
         public static int[] Triangles(int nx, int nz)
@@ -87,14 +103,41 @@ namespace EarthSandbox
                 dirty[z * Tiles + x] = true;
         }
 
+        // Each tile occurs once in this list. Access components and publish the
+        // matching geometry on the main thread only after all workers have joined.
+        struct Cook : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<EntityId> Meshes;
+            public void Execute(int index) => Physics.BakeMesh(Meshes[index], false, Cooking);
+        }
+
+        void QueueBake(int index, int tile)
+        {
+            updates[index]=tile;
+            changed[index]=meshes[tile].GetEntityId();
+        }
+
+        void Publish(int count)
+        {
+            if (count>1) new Cook { Meshes=changed }.Schedule(count,1).Complete();
+            for (int i=0;i<count;i++)
+            {
+                int tile=updates[i];
+                colliders[tile].sharedMesh=meshes[tile];
+            }
+        }
+
         public void Flush()
         {
+            int count=0;
             for (int i = 0; i < dirty.Length; ++i)
             {
                 if (!dirty[i]) continue;
                 Rebuild(i, false);
+                QueueBake(count++,i);
                 dirty[i] = false;
             }
+            Publish(count);
         }
 
         void Rebuild(int t, bool first)
@@ -109,7 +152,6 @@ namespace EarthSandbox
             mesh.SetVertexBufferData(scratch, 0, 0, scratch.Length, 0, MeshUpdateFlags.DontRecalculateBounds);
             if (first) mesh.triangles = indices;
             mesh.RecalculateBounds();
-            if (!first) colliders[t].sharedMesh = mesh;
         }
 
         [BurstCompile(CompileSynchronously = true)]
@@ -184,6 +226,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (changed.IsCreated) changed.Dispose();
             if (scratch.IsCreated) scratch.Dispose();
             foreach (Mesh mesh in meshes) if (mesh) Object.Destroy(mesh);
         }

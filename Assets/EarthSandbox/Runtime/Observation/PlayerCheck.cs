@@ -194,8 +194,10 @@ namespace EarthSandbox
             }
 
             var durations = new List<double>(4096);
-            var csv = new StringBuilder(270000);
-            csv.AppendLine("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events");
+            var csv = new StringBuilder(615000);
+            var costs=game.World.Costs=new FrameCosts();
+            csv.Append("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events");
+            costs.Header(csv);
             int before = rendered;
             begin?.Invoke();
             long start = game.World.Tick;
@@ -229,10 +231,11 @@ namespace EarthSandbox
                 var heat=w.Thermal;
                 burning=Math.Max(burning,heat.Burning+heat.LitPieces);
                 smoke=Math.Max(smoke,heat.Smoke.Count);
-                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6},{7},{8},{9},{10},{11},{12},{13}\n",
+                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6},{7},{8},{9},{10},{11},{12},{13}",
                     game.World.Tick,dt,ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
                     ft.gpuFrameTime,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
                     heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.Smoke.Count,w.Events.Count);
+                costs.Append(csv);
                 if (durations.Count%48==1)
                 {
                     process.Refresh();
@@ -240,6 +243,7 @@ namespace EarthSandbox
                     ram = Math.Max(ram,Profiler.GetTotalAllocatedMemoryLong());
                 }
             }
+            game.World.Costs=null;
             double wall = previous-time;
             int count = durations.Count;
             if (rendered-before < count-1) Debug.LogError("Missing renders in player sample");

@@ -1,0 +1,44 @@
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+
+namespace EarthSandbox
+{
+    // Wall-clock time on the thread driving an instrumented Player. Includes waits
+    // for jobs, never adds CPU and GPU time. One frame may contain several steps.
+    internal enum Stage { Input, Weather, Heat, Erosion, Tiles, Support, Buoyancy, PhysX, Contacts, Flow, Display, Hud }
+
+    internal sealed class FrameCosts
+    {
+        static readonly string[] Names=Enum.GetNames(typeof(Stage));
+        readonly long[] ticks=new long[Names.Length];
+        long then;
+
+        public void Begin()
+        {
+            Array.Clear(ticks,0,ticks.Length);
+            then=Stopwatch.GetTimestamp();
+        }
+
+        public void Mark(Stage stage)
+        {
+            long now=Stopwatch.GetTimestamp();
+            ticks[(int)stage]+=now-then;
+            then=now;
+        }
+
+        public void Header(StringBuilder csv)
+        {
+            foreach (string s in Names) csv.Append(',').Append(s).Append("Ms");
+            csv.AppendLine();
+        }
+
+        public void Append(StringBuilder csv)
+        {
+            for (int i=0;i<ticks.Length;i++)
+                csv.Append(',').Append((ticks[i]*(1000.0/Stopwatch.Frequency)).ToString("F4",CultureInfo.InvariantCulture));
+            csv.AppendLine();
+        }
+    }
+}

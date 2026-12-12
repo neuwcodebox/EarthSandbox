@@ -14,7 +14,7 @@ namespace EarthSandbox
             public float Fill;
             public Vector3[] Hull, Samples, Foot, Corners;
             public int[] Faces;
-            public Vector3 Slice;
+            public Vector3 Slice, HalfExtent;
             public Vector3 Centroid;
             internal Cut[] Planes;
             internal int Style;
@@ -299,9 +299,12 @@ namespace EarthSandbox
             }
             foreach (var v in corners) if (v.y<=-.4999f) feet.Add(v);
             if (samples.Count==0) samples.Add(centroid/volume);
+            var extent=Vector3.one*.5f;
+            foreach (var v in corners)
+                extent=Vector3.Max(extent,new Vector3(Mathf.Abs(v.x),Mathf.Abs(v.y),Mathf.Abs(v.z)));
             return new Shape
             {
-                Mesh=mesh, Fill=volume, Centroid=centroid/volume, Hull=corners.ToArray(),
+                Mesh=mesh, HalfExtent=extent, Fill=volume, Centroid=centroid/volume, Hull=corners.ToArray(),
                 Planes=used.ToArray(),Style=variant,
                 Samples=samples.ToArray(), Foot=feet.ToArray(), Corners=vertices.ToArray(), Faces=indices.ToArray(), Slice=new Vector3(1f/nx,1f/ny,1f/nz)
             };

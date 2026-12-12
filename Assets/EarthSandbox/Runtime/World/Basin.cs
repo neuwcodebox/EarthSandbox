@@ -82,7 +82,9 @@ namespace EarthSandbox
 
         public static Vector2 XZ(int cell) => new Vector2(cell % Side - Radius, cell / Side - Radius);
 
-        public float Height(float x, float z)
+        public float Height(float x, float z) => TerrainAt(Ground,x,z);
+
+        static float TerrainAt(NativeArray<float> ground,float x,float z)
         {
             // Same diagonal as the collider, including halfway across a freshly cut tile edge.
             float gx = clamp((x + Radius) * 2, 0, GroundSide - 1);
@@ -90,7 +92,7 @@ namespace EarthSandbox
             int ix = min((int)gx, GroundSide - 2), iz = min((int)gz, GroundSide - 2);
             int i = ix + iz * GroundSide;
             float u = gx - ix, v = gz - iz;
-            float a = Ground[i], b = Ground[i + 1], c = Ground[i + GroundSide], d = Ground[i + GroundSide + 1];
+            float a = ground[i], b = ground[i + 1], c = ground[i + GroundSide], d = ground[i + GroundSide + 1];
             return u + v <= 1 ? a + u * (b - a) + v * (c - a)
                               : d + (1 - u) * (c - d) + (1 - v) * (b - d);
         }
@@ -101,32 +103,35 @@ namespace EarthSandbox
                 Height(x, z - .5f) - Height(x, z + .5f)).normalized;
         }
 
-        public SurfaceSample Sample(Vector3 p)
+        public SurfaceSample Sample(Vector3 p) => ReadColumn(Ground,Water.Bed,Water.Cells,p);
+
+        internal static SurfaceSample ReadColumn(NativeArray<float> ground,NativeArray<float> bed,
+            NativeArray<Column> water,Vector3 p)
         {
             float gx = clamp(p.x + Radius, 0, Span), gz = clamp(p.z + Radius, 0, Span);
             int ix = min((int)gx, Span - 1), iz = min((int)gz, Span - 1), i = ix + iz * Side;
             float u = gx - ix, v = gz - iz;
             float weight = 0, level = 0;
-            float floor = Height(p.x, p.z);
+            float floor = TerrainAt(ground,p.x,p.z);
             for (int j = 0; j < 4; ++j)
             {
                 int k = i + (j & 1) + (j >> 1) * Side;
-                if (Water.Cells[k].Depth < .0005f) continue;
+                if (water[k].Depth < .0005f) continue;
                 float w = ((j & 1) == 0 ? 1 - u : u) * (j < 2 ? 1 - v : v);
-                level += w * Water.Surface(k);
+                level += w * (bed[k]+water[k].Depth);
                 weight += w;
             }
             if (weight < .001f) return new SurfaceSample { Level = floor };
             level /= weight;
             float depth = max(0, level - floor);
             int index = Cell(p.x, p.z);
-            Column c = Water.Cells[index];
+            Column c = water[index];
             float scale = .5f / max(.09f, c.Depth);
             return new SurfaceSample
             {
                 Level = level, Depth = depth, Silt = c.Silt / max(.01f, c.Depth),
-                Current = new Vector3(c.X + Water.Cells[max(0, index - 1)].X, 0,
-                    c.Z + Water.Cells[max(0, index - Side)].Z) * scale
+                Current = new Vector3(c.X + water[max(0, index - 1)].X, 0,
+                    c.Z + water[max(0, index - Side)].Z) * scale
             };
         }
 

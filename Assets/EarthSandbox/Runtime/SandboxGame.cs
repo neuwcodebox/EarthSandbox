@@ -102,12 +102,15 @@ namespace EarthSandbox
             }
             if (!modal) Input.Read(!Application.isFocused || Hud.PointerBlocked);
             else if (Input.Dragging) Input.Cancel();
+            World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
             Eye.Constrain(World);
             World.Surface.Upload(World.Tick);
             World.Forest.Draw(Eye.Lens);
             View.Present(World, Eye.Position);
+            World.Costs?.Mark(Stage.Display);
             Hud.Update();
+            World.Costs?.Mark(Stage.Hud);
         }
 
         internal Action VerifyFrame;

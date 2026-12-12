@@ -1,0 +1,154 @@
+using System;
+using System.Text;
+using System.Threading.Tasks;
+using EarthSandbox;
+using UnityEngine;
+using Object=UnityEngine.Object;
+
+// Deliberately span several tile boundaries, then check the published triangles
+// and the editable bed on the same tick. No dependence on frame rate or culling.
+public static class CheckRevisions
+{
+    public static string Seams()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var text=new StringBuilder();
+        var hits=new RaycastHit[64];
+        foreach (int seed in new[]{1729,4283})
+        {
+            var options=WorldOptions.Default;
+            options.Seed=seed;
+            g.Generate(options);
+            g.Clock.Pause(true);
+            var w=g.World;
+            float max=0;
+            int samples=0;
+            for (int pass=0;pass<6;pass++)
+            {
+                float z=(pass/2-1)*32;
+                var a=new Vector3(-122,0,z-5);
+                var b=new Vector3(126,0,z+5);
+                w.Actions.Submit(new Intervention(pass%2==0?Tool.Dig:Tool.Raise,a,7.5f,2.93f) {Path=new[]{b}});
+                g.AdvanceOne();
+                for (int tile=-3;tile<4;tile++)
+                for (int edge=-1;edge<=1;edge++)
+                for (int row=-1;row<=1;row++)
+                {
+                    float x=tile*32+edge*.071f;
+                    float y=z+row*.19f;
+                    float level=w.Basin.Height(x,y);
+                    int n=w.Physics.Raycast(new Vector3(x,215,y),Vector3.down,hits,320);
+                    float error=float.PositiveInfinity;
+                    for (int j=0;j<n;j++)
+                    {
+                        var hit=hits[j];
+                        if (w.Pieces.Find(hit.collider)!=null) continue;
+                        error=Mathf.Min(error,Mathf.Abs(hit.point.y-level));
+                    }
+                    max=Mathf.Max(max,error);
+                    samples++;
+                    if (error>.002f) throw new Exception($"step {w.Tick} at {x}/{y} level={level} error={error}");
+                }
+            }
+            text.AppendLine($"seed={seed} {samples} rays max diff {max:F6}m");
+        }
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        return text.ToString();
+    }
+
+    // Scalar volume integral over the published bed. Try oblique poses, including
+    // a body whose centre is outside the water and a hull straddling the shore.
+    public static string Lattice()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var b=w.Basin;
+        int total=0,dry=0,wet=0,partial=0;
+        float maxFraction=0;
+        foreach (var kind in new[]{PieceKind.Log,PieceKind.Rock,PieceKind.Tree,PieceKind.Beam})
+        {
+            var p=w.Dynamics.Spawn(kind,b.Lake,new Vector3(1.3f,4.2f,1.14f),Quaternion.identity);
+            for (int k=0;k<250;k++)
+            {
+                float x=k/25*8-32;
+                var origin=(k%2==0?b.Lake:b.Pier)+new Vector3(x,(k%17-8)*.25f,(k%13-6)*1.37f);
+                var rot=Quaternion.Euler(k*3.9f,34,k*17.2f);
+                p.Node.SetPositionAndRotation(origin,rot);
+                p.Submerged=0;
+                p.InWater=false;
+                var m=p.Node.localToWorldMatrix;
+                var h=p.Shape.Slice;
+                float span=Mathf.Max(.008f,Mathf.Abs(m.m10)*h.x+Mathf.Abs(m.m11)*h.y+Mathf.Abs(m.m12)*h.z);
+                double volume=0;
+                foreach (var a in p.Shape.Samples)
+                {
+                    var point=m.MultiplyPoint3x4(a);
+                    var c=b.Sample(point);
+                    if (c.Depth<.001f) continue;
+                    volume+=Mathf.Clamp01(.5f+(c.Level-point.y)/span);
+                }
+                volume/=p.Shape.Samples.Length;
+                w.Dynamics.Water.Measure(p);
+                float error=Mathf.Abs((float)volume-p.Submerged/p.Volume);
+                maxFraction=Mathf.Max(error,maxFraction);
+                if (error>.0001f) throw new Exception($"{kind} {k} error={error}");
+                if (volume==0) dry++;
+                else if (volume>=.99999) wet++;
+                else partial++;
+                total++;
+            }
+        }
+        g.Restart();
+        g.Clock.Pause(true);
+        return $"{total} poses, dry {dry} wet {wet} partial {partial}, max fraction error {maxFraction:F8}";
+    }
+
+    public static async Task<string> Mixed()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var report=new StringBuilder();
+        Vector3 prior=default;
+        int[] first=new int[3];
+        for (int view=0;view<2;view++)
+        {
+            g.Generate(WorldOptions.Default);
+            g.Clock.Pause(true);
+            var w=g.World;
+            for (int i=0;i<240;i++) { g.AdvanceOne(); if (i%45==0) await Task.Yield(); }
+            foreach (var action in new[]{Example.Rockfall,Example.Pier,Example.Flood,Example.Storm})
+                Examples.Begin(g,action);
+            g.Eye.Visit(w,view==0?Lookout.Overview:Lookout.Below);
+            var p=w.Pieces.Headstone;
+            int release=0,entry=0,bed=0;
+            for (int i=0;i<1200;i++)
+            {
+                int k=w.Events.Count;
+                g.AdvanceOne();
+                for (;k<w.Events.Count;k++)
+                {
+                    var e=w.Events[k];
+                    if (e.Source!=p.Id) continue;
+                    if (release==0 && e.Kind==Occurrence.Release) release=(int)e.Tick;
+                    if (entry==0 && e.Kind==Occurrence.Entry) entry=(int)e.Tick;
+                    if (bed==0 && e.Kind==Occurrence.BedHit) bed=(int)e.Tick;
+                }
+                if (i%40==0) await Task.Yield();
+            }
+            var end=p.Position;
+            report.AppendLine($"view {view} release {release} entry {entry} bed {bed} at {end:F3}, events={w.Events.Count}, terrain={w.Terrain.Revision}");
+            if (!(release>0 && entry>=release && bed>=entry))
+                throw new Exception(report.ToString());
+            if (view==0)
+            {
+                prior=end;
+                first=new[]{release,entry,bed};
+            }
+            else if (Vector3.Distance(prior,end)>.001f || release!=first[0] || entry!=first[1] || bed!=first[2])
+                throw new Exception(report.ToString());
+        }
+        return report.ToString();
+    }
+}

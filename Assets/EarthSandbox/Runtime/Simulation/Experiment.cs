@@ -29,6 +29,7 @@ namespace EarthSandbox
         public readonly Sediment Sediment;
         readonly Scene scene;
         bool disposed;
+        internal FrameCosts Costs;
         public long Tick { get; private set; }
         public float Seconds => Tick * SimulationClock.StepSeconds;
 
@@ -71,14 +72,22 @@ namespace EarthSandbox
             Tick = Events.Tick = tick;
             int start=Events.Count;
             Actions.Step(dt);
+            Costs?.Mark(Stage.Input);
             Weather.Step(tick,dt);
+            Costs?.Mark(Stage.Weather);
             Thermal.Step(tick);
+            Costs?.Mark(Stage.Heat);
             Sediment.Step(tick);
+            Costs?.Mark(Stage.Erosion);
             Dynamics.Before(dt);
+            Costs?.Mark(Stage.Buoyancy);
             Physics.Simulate(dt);
+            Costs?.Mark(Stage.PhysX);
             Dynamics.After();
+            Costs?.Mark(Stage.Contacts);
             Basin.Flow(dt);
             Aeration.Step(tick,Events,start);
+            Costs?.Mark(Stage.Flow);
         }
 
         public void Dispose() => Close(false);

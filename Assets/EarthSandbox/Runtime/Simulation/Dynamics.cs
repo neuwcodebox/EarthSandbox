@@ -44,6 +44,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            Water.Dispose();
             Object.Destroy(rock);
             Object.Destroy(wood);
             Object.Destroy(ice);
@@ -111,10 +112,12 @@ namespace EarthSandbox
             Trees.Step();
             var edits=world.Terrain;
             edits.Publish();
+            world.Costs?.Mark(Stage.Tiles);
             Supports.BedChanged(edits.Dirty);
             world.Thermal.BedChanged(edits.Dirty);
             edits.Finish();
             Supports.Step(dt);
+            world.Costs?.Mark(Stage.Support);
             Awake=0;
             for (int j=0;j<moving.Count;++j)
             {

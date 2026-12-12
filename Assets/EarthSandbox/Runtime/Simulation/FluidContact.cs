@@ -1,10 +1,13 @@
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace EarthSandbox
 {
     /// <summary>One pressure and drag evaluation for each immersed volume element.</summary>
-    public sealed class FluidContact
+    public sealed class FluidContact : System.IDisposable
     {
         const float Density = 1000, Gravity = 9.81f;
         const int N = Basin.Side;
@@ -18,6 +21,73 @@ namespace EarthSandbox
         {
             this.basin = basin;
             log = signals;
+        }
+
+        struct Immersed
+        {
+            public Vector3 Point, Current;
+            public float Level, Fraction;
+        }
+
+        NativeArray<Vector3> nodes;
+        NativeArray<Immersed> wet;
+        NativeArray<int> count;
+
+        public void Dispose()
+        {
+            if (nodes.IsCreated) nodes.Dispose();
+            if (wet.IsCreated) wet.Dispose();
+            if (count.IsCreated) count.Dispose();
+        }
+
+        // Evaluation order is preserved. Body impulses still affect the water
+        // seen by the next body, while the expensive column lookups run in Burst.
+        [BurstCompile(CompileSynchronously=true,FloatMode=FloatMode.Strict)]
+        struct SampleJob : IJob
+        {
+            [ReadOnly] public NativeArray<Vector3> Nodes;
+            [ReadOnly] public NativeArray<float> Ground, Bed;
+            [ReadOnly] public NativeArray<Column> Water;
+            [WriteOnly] public NativeArray<Immersed> Points;
+            [WriteOnly] public NativeArray<int> Count;
+            public Matrix4x4 Pose;
+            public int Length;
+            public float Span;
+            public void Execute()
+            {
+                int n=0;
+                for (int i=0;i<Length;i++)
+                {
+                    Vector3 p=Pose.MultiplyPoint3x4(Nodes[i]);
+                    if (!Basin.Contains(p.x,p.z)) continue;
+                    var c=Basin.ReadColumn(Ground,Bed,Water,p);
+                    if (c.Depth<.001f || c.Level<p.y-.5f*Span) continue;
+                    Points[n++]=new Immersed
+                    {
+                        Point=p,Current=c.Current,Level=c.Level,Fraction=Immersion(c.Level,p.y,Span)
+                    };
+                }
+                Count[0]=n;
+            }
+        }
+
+        int Evaluate(Vector3[] samples,in Matrix4x4 pose,float span)
+        {
+            if (!nodes.IsCreated || nodes.Length<samples.Length)
+            {
+                Dispose();
+                int capacity=Mathf.NextPowerOfTwo(samples.Length);
+                nodes=new NativeArray<Vector3>(capacity,Allocator.Persistent);
+                wet=new NativeArray<Immersed>(capacity,Allocator.Persistent);
+                count=new NativeArray<int>(1,Allocator.Persistent);
+            }
+            NativeArray<Vector3>.Copy(samples,nodes,samples.Length);
+            new SampleJob
+            {
+                Pose=pose,Span=span,Length=samples.Length,Nodes=nodes,Points=wet,Count=count,
+                Ground=basin.Ground,Bed=basin.Water.Bed,Water=basin.Water.Cells
+            }.Run();
+            return count[0];
         }
 
         static float HeightSpan(Piece piece, Matrix4x4 pose)
@@ -39,11 +109,29 @@ namespace EarthSandbox
             return Mathf.Min(rate + 135,.5f*density/dt);
         }
 
+        // Conservative broad phase. Bound the transformed hull AND the volume
+        // nodes, including the two columns used on either side of a shoreline.
+        bool MayTouch(Piece p, in Matrix4x4 m)
+        {
+            Vector3 h=p.Shape.HalfExtent;
+            float dx=Mathf.Abs(m.m00)*h.x+Mathf.Abs(m.m01)*h.y+Mathf.Abs(m.m02)*h.z+.0005f;
+            float dz=Mathf.Abs(m.m20)*h.x+Mathf.Abs(m.m21)*h.y+Mathf.Abs(m.m22)*h.z+.0005f;
+            float x=m.m03+Basin.Radius, z=m.m23+Basin.Radius;
+            int x0=Mathf.Max(0,Mathf.FloorToInt(x-dx)), x1=Mathf.Min(N-1,Mathf.CeilToInt(x+dx));
+            int z0=Mathf.Max(0,Mathf.FloorToInt(z-dz)), z1=Mathf.Min(N-1,Mathf.CeilToInt(z+dz));
+            var water=basin.Water.Cells;
+            for (int j=z0;j<=z1;j++)
+            for (int i=x0;i<=x1;i++)
+                if (water[i+j*N].Depth>=.0005f) return true;
+            return false;
+        }
+
         public void Apply(Piece piece,float dt)
         {
             Rigidbody body = piece.Body;
             if (body.IsSleeping()) return;
             var matrix = piece.Node.localToWorldMatrix;
+            if (!MayTouch(piece,matrix)) return;
             var inverse = Quaternion.Inverse(piece.Rotation);
             var centre = body.worldCenterOfMass;
             var linear = body.linearVelocity;
@@ -53,13 +141,12 @@ namespace EarthSandbox
             float span = HeightSpan(piece,matrix);
             Vector3 force = Vector3.zero, torque = Vector3.zero;
             Vector3 reaction = Vector3.zero;
-            foreach (var node in samples)
+            int n=Evaluate(samples,matrix,span);
+            for (int i=0;i<n;i++)
             {
-                var p = matrix.MultiplyPoint3x4(node);
-                if (!Basin.Contains(p.x,p.z)) continue;
-                SurfaceSample column = basin.Sample(p);
-                if (column.Depth<.001f || column.Level<p.y-.5f*span) continue;
-                float f = Immersion(column.Level,p.y,span);
+                var column=wet[i];
+                Vector3 p=column.Point;
+                float f=column.Fraction;
                 float volume = unit*f;
                 p.y -= (1-f)*.5f*span;
                 Vector3 r = p-centre;
@@ -150,6 +237,7 @@ namespace EarthSandbox
         public void Measure(Piece piece)
         {
             Matrix4x4 m = piece.Node.localToWorldMatrix;
+            if (!piece.InWater && piece.Submerged==0 && !MayTouch(piece,m)) return;
             var samples = piece.Shape.Samples;
             float unit = piece.Volume/samples.Length;
             float span = HeightSpan(piece,m);
@@ -157,13 +245,12 @@ namespace EarthSandbox
             Vector3 cut=default;
             float surfaceWeight=0;
             Vector3 centre = piece.Position;
-            foreach (var node in samples)
+            int n=Evaluate(samples,m,span);
+            for (int i=0;i<n;i++)
             {
-                Vector3 p = m.MultiplyPoint3x4(node);
-                if (!Basin.Contains(p.x,p.z)) continue;
-                var column = basin.Sample(p);
-                if (column.Depth<.001f || column.Level<p.y-.5f*span) continue;
-                float coverage=Immersion(column.Level,p.y,span);
+                var column=wet[i];
+                Vector3 p=column.Point;
+                float coverage=column.Fraction;
                 float v=unit*coverage;
                 if (coverage<1)
                 {
