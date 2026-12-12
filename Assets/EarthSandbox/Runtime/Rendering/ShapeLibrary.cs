@@ -12,7 +12,8 @@ namespace EarthSandbox
         {
             public Mesh Mesh;
             public float Fill;
-            public Vector3[] Hull;
+            public Vector3[] Hull, Samples, Foot;
+            public Vector3 Slice;
             public Vector3 Centroid;
         }
 
@@ -150,7 +151,30 @@ namespace EarthSandbox
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetTriangles(indices, 0);
-            return new Shape { Mesh = mesh, Fill = volume, Centroid = centroid / volume, Hull = corners.ToArray() };
+            int nx = variant == -1 ? 7 : variant == -2 ? 4 : 5;
+            int ny = variant == -1 ? 3 : variant == -2 ? 9 : 5;
+            int nz = variant == -1 ? 3 : variant == -2 ? 4 : 5;
+            var samples = new List<Vector3>();
+            var feet = new List<Vector3>();
+            for (int j=0;j<ny;j++)
+            for (int k=0;k<nz;k++)
+            for (int i=0;i<nx;i++)
+            {
+                var sample = new Vector3((i+.5f)/nx-.5f,(j+.5f)/ny-.5f,(k+.5f)/nz-.5f);
+                if (!cuts.Exists(cut => Vector3.Dot(cut.Normal,sample)>cut.Offset)) samples.Add(sample);
+            }
+            for (int j=0;j<=12;j++)
+            for (int i=0;i<=12;i++)
+            {
+                var foot = new Vector3(i/12f-.5f,-.5f,j/12f-.5f);
+                if (!cuts.Exists(cut => Vector3.Dot(cut.Normal,foot)>cut.Offset+.00001f)) feet.Add(foot);
+            }
+            foreach (var v in corners) if (v.y<=-.4999f) feet.Add(v);
+            return new Shape
+            {
+                Mesh=mesh, Fill=volume, Centroid=centroid/volume, Hull=corners.ToArray(),
+                Samples=samples.ToArray(), Foot=feet.ToArray(), Slice=new Vector3(1f/nx,1f/ny,1f/nz)
+            };
         }
 
         public void Dispose()

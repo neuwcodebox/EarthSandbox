@@ -24,11 +24,18 @@ namespace EarthSandbox
         public Rigidbody Body { get; internal set; }
         public Fixing Support;
         public float Temperature = 288, Moisture = .12f, Char, Damage, Fuel = 1;
-        public bool Removed;
+        public float SupportedFraction = 1;
+        public float Submerged, LastImpact, Deflection;
+        public float ContactTime = -100;
+        public bool Removed, InWater;
+        public long LastEntry = -60;
+        public float StrainRate;
+        public bool LeftBroken, RightBroken;
         public float Mass => Volume * Density;
         public Vector3 Position => Node.position;
         public Quaternion Rotation => Node.rotation;
         public bool Wood => Kind >= PieceKind.Log && Kind <= PieceKind.Stump;
+        public bool Attached => !Removed && Support!=Fixing.Free;
         public bool Mobile => Body && !Body.isKinematic;
 
         internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
@@ -107,6 +114,7 @@ namespace EarthSandbox
         public Piece this[int id] => id >= 0 && id < parts.Count ? parts[id] : null;
         public Piece Find(Collider c) => c && lookup.TryGetValue(c, out var piece) && !piece.Removed ? piece : null;
         public Piece Headstone { get; internal set; }
+        public Piece LastAdded => parts.Count==0 ? null : parts[parts.Count-1];
         public Piece PierEnd { get; internal set; }
 
         public PieceStore(Experiment world, ShapeLibrary library)

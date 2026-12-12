@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace EarthSandbox
+{
+    public enum Layer { Sand, Loam, Gravel, Fractured, Bedrock, Deposit }
+
+    public readonly struct EditRegion
+    {
+        public readonly Vector2 Centre, Half;
+        public readonly int Changed;
+        public readonly float Volume, Radius;
+        public EditRegion(Vector2 min,Vector2 max,int count,float volume)
+        {
+            Centre = (min+max)*.5f;
+            Half = (max-min)*.5f;
+            Radius = Half.magnitude;
+            Volume = volume;
+            Changed = count;
+        }
+        public bool Near(Vector3 p,float margin) => Mathf.Abs(p.x-Centre.x)<=Half.x+margin &&
+            Mathf.Abs(p.z-Centre.y)<=Half.y+margin;
+    }
+
+    /// <summary>A drag is the swept footprint of a disc, applied once even if it loops over itself.</summary>
+    public sealed class Earthworks
+    {
+        const int N = Basin.GroundSide;
+        readonly Basin basin;
+        readonly Landscape tiles;
+        readonly float[] coverage = new float[N*N];
+        readonly List<int> selected = new List<int>(4096);
+        readonly List<EditRegion> dirty = new List<EditRegion>();
+        public IReadOnlyList<EditRegion> Dirty => dirty;
+        public double Imported { get; private set; }
+        public double Excavated { get; private set; }
+        public int Revision { get; private set; }
+
+        public Earthworks(Basin basin, Landscape tiles = null)
+        {
+            this.basin = basin;
+            this.tiles = tiles;
+        }
+
+        public Layer Stratum(float x,float z,float y)
+        {
+            int k = Mathf.Clamp(Mathf.RoundToInt((z+Basin.Radius)*2),0,N-1)*N +
+                Mathf.Clamp(Mathf.RoundToInt((x+Basin.Radius)*2),0,N-1);
+            float top = basin.Original[k];
+            float cut = top-y;
+            if (cut < -.085f) return Layer.Deposit;
+            float lean = Mathf.Clamp01(basin.Normal(x,z).y*1.27f-.26f);
+            float nearWater = Mathf.Abs(top-basin.Shape.Stage(z));
+            float thickness = (.42f+.97f*Mathf.PerlinNoise(x*.053f+45,z*.053f+29))*lean;
+            if (cut < thickness*.81f && lean>.38f)
+            {
+                if (top < basin.Shape.Stage(z)+1.13f) return lean>.83f ? Layer.Sand : Layer.Gravel;
+                return nearWater < 1.6f || lean < .66f ? Layer.Gravel : Layer.Loam;
+            }
+            return cut < thickness+2.15f ? Layer.Fractured : Layer.Bedrock;
+        }
+
+        public static float Influence(float distance, float radius)
+        {
+            float t = Mathf.Clamp01((distance/radius-.29f)/.71f);
+            return 1-t*t*(3-2*t);
+        }
+
+        public EditRegion Stroke(Vector3 start,Vector3[] path,float radius,float depth)
+        {
+            if (radius<=0 || Mathf.Abs(depth)<1e-6f || !Basin.Contains(start.x,start.z)) return default;
+            Vector2 a = new Vector2(start.x,start.z);
+            if (path==null || path.Length==0) Segment(a,a,radius);
+            else
+            {
+                foreach (Vector3 vertex in path)
+                {
+                    var b = new Vector2(vertex.x,vertex.z);
+                    Segment(a,b,radius);
+                    a=b;
+                }
+            }
+            return Apply(depth);
+        }
+
+        void Segment(Vector2 a,Vector2 b,float radius)
+        {
+            var delta = b-a;
+            // Bound each raster box by the brush diameter even on a long diagonal.
+            int pieces = Mathf.Max(1,Mathf.CeilToInt(delta.magnitude/Mathf.Max(1,1.6f*radius)));
+            Vector2 step = delta/pieces;
+            float inv = 1/Mathf.Max(1e-9f,step.sqrMagnitude);
+            for (int j=0;j<pieces;++j)
+            {
+                Vector2 p = a + step*j;
+                Vector2 low = Vector2.Min(p,p+step)-Vector2.one*radius;
+                Vector2 high = Vector2.Max(p,p+step)+Vector2.one*radius;
+                int x0 = Mathf.Max(1,Mathf.FloorToInt((low.x+Basin.Radius)*2));
+                int x1 = Mathf.Min(N-2,Mathf.CeilToInt((high.x+Basin.Radius)*2));
+                int z0 = Mathf.Max(1,Mathf.FloorToInt((low.y+Basin.Radius)*2));
+                int z1 = Mathf.Min(N-2,Mathf.CeilToInt((high.y+Basin.Radius)*2));
+                for (int z=z0;z<=z1;++z)
+                for (int x=x0;x<=x1;++x)
+                {
+                    Vector2 q = new Vector2(x*.5f-Basin.Radius,z*.5f-Basin.Radius)-p;
+                    float d2 = (q-step*Mathf.Clamp01(Vector2.Dot(q,step)*inv)).sqrMagnitude;
+                    if (d2>=radius*radius) continue;
+                    float weight = Influence(Mathf.Sqrt(d2),radius);
+                    if (weight<=0) continue;
+                    int i = x+z*N;
+                    if (coverage[i]<=0) selected.Add(i);
+                    coverage[i]=Mathf.Max(coverage[i],weight);
+                }
+            }
+        }
+
+        EditRegion Apply(float depth)
+        {
+            Vector2 low = Vector2.one*Basin.Radius, high = -low;
+            int count = 0;
+            double volume = 0;
+            foreach (int i in selected)
+            {
+                int gx=i%N, gz=i/N;
+                float dh = Modify(gx,gz,depth*coverage[i]);
+                coverage[i]=0;
+                if (dh==0) continue;
+                var p = new Vector2(gx*.5f-Basin.Radius,gz*.5f-Basin.Radius);
+                low=Vector2.Min(low,p);
+                high=Vector2.Max(high,p);
+                count++;
+                volume+=dh*.25;
+            }
+            selected.Clear();
+            if (count==0) return default;
+            if (volume<0) Excavated-=volume;
+            else Imported+=volume;
+            var region = new EditRegion(low,high,count,(float)volume);
+            dirty.Add(region);
+            return region;
+        }
+
+        // Bed changes are incremental so an occupied column keeps its solid displacement.
+        internal float Modify(int gx,int gz,float dh)
+        {
+            int k = gx+gz*N;
+            float h = basin.Ground[k];
+            float next = Mathf.Clamp(h+dh,-74,185);
+            if (h==next) return 0;
+            basin.Ground[k] = next;
+            if ((gx&1)==0 && (gz&1)==0)
+            {
+                int water = gx/2 + (gz/2)*Basin.Side;
+                basin.Water.Bed[water] += next-h;
+            }
+            tiles?.Mark(gx,gz);
+            return next-h;
+        }
+
+        internal void Include(EditRegion area) => dirty.Add(area);
+
+        public void Publish()
+        {
+            if (dirty.Count==0) return;
+            tiles?.Flush();
+            Revision++;
+        }
+
+        public void Finish() => dirty.Clear();
+    }
+}

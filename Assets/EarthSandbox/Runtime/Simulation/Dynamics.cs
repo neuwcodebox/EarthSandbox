@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace EarthSandbox
+{
+    /// <summary>Owns all mobile pieces, including sleeping ones. Rendering cannot retire a load-bearing body.</summary>
+    public sealed class Dynamics : IDisposable
+    {
+        struct Strike
+        {
+            public Piece Source, Target;
+            public Vector3 Point, Velocity, Normal;
+            public float Speed;
+        }
+
+        readonly Experiment world;
+        readonly List<Piece> moving = new List<Piece>();
+        readonly List<Strike> impacts = new List<Strike>();
+        readonly PhysicsMaterial rock, wood, ice;
+        public readonly FluidContact Water;
+        public readonly Supports Supports;
+        public IReadOnlyList<Piece> Bodies => moving;
+        public int Awake { get; private set; }
+
+        public Dynamics(Experiment world)
+        {
+            this.world=world;
+            Water=new FluidContact(world.Basin,world.Events);
+            Supports=new Supports(world,this);
+            rock=Surface("Granite",.59f,.48f,.115f);
+            wood=Surface("Wood",.56f,.38f,.157f);
+            ice=Surface("Ice",.11f,.073f,.045f);
+        }
+
+        static PhysicsMaterial Surface(string name,float hold,float slide,float rebound)
+        {
+            return new PhysicsMaterial(name) { staticFriction=hold,dynamicFriction=slide,bounciness=rebound,
+                frictionCombine=PhysicsMaterialCombine.Average,bounceCombine=PhysicsMaterialCombine.Maximum };
+        }
+
+        public void Dispose()
+        {
+            Object.Destroy(rock);
+            Object.Destroy(wood);
+            Object.Destroy(ice);
+        }
+
+        public Piece Spawn(PieceKind kind,Vector3 centre,Vector3 size,Quaternion rotation,
+            Vector3 velocity=default,Vector3 spin=default,int variant=0)
+        {
+            Piece piece=world.Pieces.Add(kind,centre,size,rotation,Fixing.Free,variant);
+            Release(piece,velocity,spin);
+            return piece;
+        }
+
+        public void Release(Piece piece,Vector3 velocity=default,Vector3 spin=default)
+        {
+            if (piece==null || piece.Removed || piece.Mobile) return;
+            bool fallen=piece.Support!=Fixing.Free;
+            piece.Support=Fixing.Free;
+            piece.SupportedFraction=0;
+            if (!piece.Body)
+            {
+                var body=piece.Node.gameObject.AddComponent<Rigidbody>();
+                piece.Body=body;
+                piece.Collider.sharedMaterial = piece.Kind==PieceKind.Ice ? ice : piece.Wood ? wood : rock;
+                body.mass=Mathf.Max(.005f,piece.Mass);
+                body.linearDamping=.012f;
+                body.angularDamping=.126f;
+                body.maxAngularVelocity=45;
+                body.maxDepenetrationVelocity=4.1f;
+                body.solverIterations=10;
+                body.solverVelocityIterations=3;
+                body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
+                var reporter=piece.Node.gameObject.AddComponent<CollisionReporter>();
+                reporter.Owner=this;
+                reporter.Part=piece;
+                moving.Add(piece);
+            }
+            piece.Body.isKinematic=false;
+            piece.Body.linearVelocity=velocity;
+            piece.Body.angularVelocity=spin;
+            piece.Body.WakeUp();
+            if (fallen)
+            {
+                world.Events.Add(Occurrence.Release,piece.Position,velocity,Mathf.Pow(piece.Volume,1f/3f)*.5f,
+                    piece.Mass*9.81f,piece.Id,Vector3.up,0);
+                Supports.Invalidate();
+            }
+        }
+
+        public void Remove(Piece p)
+        {
+            if (p.Removed) return;
+            p.Removed=true;
+            p.Node.gameObject.SetActive(false);
+            Supports.Invalidate();
+        }
+
+        public void Before(float dt)
+        {
+            var edits=world.Terrain;
+            edits.Publish();
+            Supports.BedChanged(edits.Dirty);
+            edits.Finish();
+            Supports.Step(dt);
+            Awake=0;
+            for (int j=0;j<moving.Count;++j)
+            {
+                var p=moving[j];
+                if (p.Removed || !p.Mobile) continue;
+                if (p.Body.IsSleeping())
+                {
+                    var water=world.Basin.Sample(p.Position);
+                    if (water.Current.sqrMagnitude>.74f || water.Level>p.Position.y && p.Density<1000 && water.Depth>.15f)
+                        p.Body.WakeUp();
+                    else continue;
+                }
+                Awake++;
+                Water.Apply(p,dt);
+            }
+        }
+
+        internal void Contact(Piece p,Collider other,Vector3 point,Vector3 normal,Vector3 velocity)
+        {
+            Piece target=world.Pieces.Find(other);
+            if (target!=null && target.Mobile && p.Id>target.Id) return;
+            float speed=Mathf.Abs(Vector3.Dot(velocity,normal));
+            if (speed<.31f) return;
+            if (Vector3.Dot(velocity,normal)>0) velocity=-velocity;
+            impacts.Add(new Strike { Source=p, Target=target, Point=point, Normal=normal, Velocity=velocity, Speed=speed });
+        }
+
+        void Resolve(Strike hit)
+        {
+            var p=hit.Source;
+            if (p.Removed || p.ContactTime+.077f>world.Seconds && hit.Speed<p.LastImpact*.85f) return;
+            p.LastImpact=hit.Speed;
+            p.ContactTime=world.Seconds;
+            var target=hit.Target;
+            float mass=target!=null && target.Mobile ? 1/(1/p.Mass+1/target.Mass) : p.Mass;
+            float energy=.5f*mass*hit.Speed*hit.Speed;
+            float radius=Mathf.Clamp(Mathf.Pow(p.Volume,1f/3f)*.52f,.034f,8);
+            var surface=world.Basin.Sample(hit.Point);
+            bool atBed=target==null && hit.Point.y<surface.Level-.05f && surface.Depth>.05f;
+            world.Events.Add(atBed ? Occurrence.BedHit : Occurrence.Contact,hit.Point,hit.Velocity,radius,
+                energy,p.Id,hit.Normal);
+            if (target!=null && target.Attached)
+            {
+                float shock=energy/Mathf.Max(1,target.Mass);
+                if (target.Kind==PieceKind.Shingle && shock>1.46f)
+                {
+                    float kick=Mathf.Min(5,hit.Speed*.44f);
+                    Release(target,hit.Velocity.normalized*kick);
+                }
+                else if (target.Wood && shock>3)
+                {
+                    target.Damage+=shock*.031f;
+                    if (target.Damage>=1)
+                        Release(target,hit.Velocity.normalized*Mathf.Min(6,hit.Speed*.3f));
+                }
+            }
+        }
+
+        public void After()
+        {
+            int n=moving.Count;
+            for (int i=0;i<n;i++)
+            {
+                var p=moving[i];
+                if (p.Removed || !p.Mobile) continue;
+                float old=p.Moisture;
+                Water.Measure(p);
+                if (!Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);
+            }
+            Water.Publish();
+            for (int i=0;i<impacts.Count;i++) Resolve(impacts[i]);
+            impacts.Clear();
+        }
+    }
+}

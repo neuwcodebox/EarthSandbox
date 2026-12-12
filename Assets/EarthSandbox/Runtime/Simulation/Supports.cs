@@ -1,0 +1,194 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace EarthSandbox
+{
+    /// <summary>Re-evaluate the parts touched by a bed edit. A free block rests on its contact polygon.
+    /// Fastened spans also resist a bending moment while a connection remains.</summary>
+    public sealed class Supports
+    {
+        readonly Experiment world;
+        readonly Dynamics movement;
+        readonly List<Vector2> foot = new List<Vector2>(196);
+        readonly List<Piece> frame = new List<Piece>();
+        bool loaded;
+
+        public Supports(Experiment world,Dynamics dynamics)
+        {
+            this.world=world;
+            movement=dynamics;
+            foreach (Piece p in world.Pieces.All) if (p.Support==Fixing.Supported) frame.Add(p);
+        }
+
+        /// <summary>Whether the origin lies in the support hull, allowing for the width of point contacts.</summary>
+        public static bool Straddles(IReadOnlyList<Vector2> points,float skin)
+        {
+            if (points.Count==0) return false;
+            float epsilon = skin*skin;
+            for (int i=0;i<points.Count;i++)
+            {
+                var p=points[i];
+                if (p.sqrMagnitude<=epsilon) return true;
+                // An edge through the centre can only separate the hull at a limiting ray to a contact.
+                bool positive=false, negative=false, opposite=false;
+                float tolerance = skin*p.magnitude;
+                for (int j=0;j<points.Count;j++)
+                {
+                    Vector2 v = points[j];
+                    float cross = p.x*v.y - p.y*v.x;
+                    if (cross>tolerance) positive=true;
+                    else if (cross < -tolerance) negative=true;
+                    else if (Vector2.Dot(p,v)<0) opposite=true;
+                    if (positive && negative || opposite) break;
+                }
+                if (opposite) return true;
+                if (!positive || !negative) return false;
+            }
+            return true;
+        }
+
+        bool HasBase(Piece p)
+        {
+            var b=world.Basin;
+            var size=p.Size;
+            var centre=p.Position;
+            if (p.Kind==PieceKind.Shingle || p.Kind==PieceKind.Clod)
+            {
+                float d=centre.y-b.Height(centre.x,centre.z);
+                p.SupportedFraction=Mathf.Clamp01(1.2f-d/size.y);
+                return d<.49f*size.y;
+            }
+            if (p.Kind==PieceKind.Tree || p.Kind==PieceKind.Stump || p.Support==Fixing.Fixed)
+            {
+                var basePoint=centre-p.Rotation*Vector3.up*(size.y*.5f);
+                bool tree=p.Kind==PieceKind.Tree;
+                float radius=tree ? Mathf.Clamp(size.x*2.7f,.52f,1.65f) : Mathf.Max(.13f,size.x*.48f);
+                int remain=0;
+                for (int k=0;k<9;k++)
+                {
+                    float theta=k*Mathf.PI*.25f;
+                    float x = basePoint.x + (k==8 ? 0 : Mathf.Cos(theta)*radius);
+                    float z = basePoint.z + (k==8 ? 0 : Mathf.Sin(theta)*radius);
+                    float h=b.Height(x,z);
+                    if (h>=basePoint.y-(tree ? .34f : .055f)) remain++;
+                }
+                p.SupportedFraction=remain/9f;
+                return remain>=4;
+            }
+
+            var pose=p.Node.localToWorldMatrix;
+            Vector3 mass=pose.MultiplyPoint3x4(p.Shape.Centroid);
+            foot.Clear();
+            foreach (var v in p.Shape.Foot)
+            {
+                Vector3 at=pose.MultiplyPoint3x4(v);
+                if (at.y-b.Height(at.x,at.z)>.045f) continue;
+                foot.Add(new Vector2(at.x-mass.x,at.z-mass.z));
+            }
+            p.SupportedFraction=foot.Count/(float)Mathf.Max(1,p.Shape.Foot.Length);
+            return Straddles(foot,.042f);
+        }
+
+        public void BedChanged(IReadOnlyList<EditRegion> areas)
+        {
+            if (areas.Count==0) return;
+            int n=world.Pieces.Count;
+            for (int i=0;i<n;i++)
+            {
+                Piece p=world.Pieces[i];
+                if (p.Removed || p.Support==Fixing.Supported) continue;
+                Vector3 pos=p.Support==Fixing.Free ? p.Position : p.Origin;
+                float span=Mathf.Max(p.Size.x,p.Size.z)*.77f+1.2f;
+                if (p.Kind==PieceKind.Tree) span+=1.6f;
+                bool changed=false;
+                for (int j=0;j<areas.Count;j++)
+                    if (areas[j].Near(pos,span)) { changed=true; break; }
+                if (!changed) continue;
+                if (p.Mobile)
+                {
+                    p.Body.WakeUp();
+                    continue;
+                }
+                if (HasBase(p)) continue;
+                movement.Release(p);
+            }
+            loaded=true;
+        }
+
+        public void Invalidate() => loaded=true;
+
+        static float Sink(Piece support,Vector3 point)
+        {
+            if (support==null || !support.Attached || support.Deflection==0) return 0;
+            Vector3 local=Quaternion.Inverse(support.Basis)*(point-support.Origin);
+            Vector3 at=support.Position+support.Rotation*local;
+            return point.y-at.y;
+        }
+
+        public void Step(float dt)
+        {
+            if (!loaded) return;
+            bool again=false;
+            foreach (var item in frame)
+            {
+                if (!item.Attached) continue;
+                var left=world.Pieces[item.Left];
+                var right=world.Pieces[item.Right];
+                bool a = left!=null && left.Attached && !item.LeftBroken;
+                bool b = right!=null && right.Attached && !item.RightBroken;
+                int links=(a?1:0)+(b?1:0);
+                item.SupportedFraction=links/(item.Right<0 ? 1f : 2f);
+                if (links==0)
+                {
+                    movement.Release(item);
+                    again=true;
+                    continue;
+                }
+
+                if (item.Right<0)
+                {
+                    // A rail or post attached directly to its parent follows the deformed frame.
+                    var local = Quaternion.Inverse(left.Basis)*(item.Origin-left.Origin);
+                    item.Node.SetPositionAndRotation(left.Position+left.Rotation*local,
+                        left.Rotation*Quaternion.Inverse(left.Basis)*item.Basis);
+                    continue;
+                }
+
+                float span=Vector3.Distance(left.Origin,right.Origin);
+                var delta=right.Origin-left.Origin;
+                delta.y=0;
+                var axis=delta.normalized;
+                float p = Mathf.Clamp01(Vector3.Dot(item.Origin-left.Origin,axis)/Mathf.Max(.04f,delta.magnitude));
+                float sa=Sink(left,item.Origin), sb=Sink(right,item.Origin);
+                float target=0;
+                if (links==1)
+                {
+                    float moment = item.Mass*9.81f*span*.5f;
+                    float load = item.Kind==PieceKind.Beam ? 4.4f : 1;
+                    float capacity = Mathf.Max(1,1.7e6f*item.Size.y*item.Size.y*item.Size.z*(1-.85f*item.Char));
+                    float strain = moment*load/capacity;
+                    target = Mathf.Min(span*.33f,span*(.083f+.37f*strain));
+                    item.Damage+=Mathf.Max(0,strain-.081f)*dt*2.7f;
+                    if (item.Damage>1 || item.Char>.91f)
+                    {
+                        movement.Release(item);
+                        again=true;
+                        continue;
+                    }
+                    again=true;
+                }
+                float rate = 13.2f/Mathf.Sqrt(Mathf.Max(1,span));
+                item.StrainRate+=(rate*rate*(target-item.Deflection)-rate*1.12f*item.StrainRate)*dt;
+                item.Deflection+=dt*item.StrainRate;
+                if (!a) sa=sb+item.Deflection;
+                if (!b) sb=sa+item.Deflection;
+                float down=Mathf.Lerp(sa,sb,p);
+                float angle=Mathf.Atan2(sb-sa,Mathf.Max(.05f,delta.magnitude))*Mathf.Rad2Deg;
+                Vector3 pivot=Vector3.Cross(axis,Vector3.down);
+                var rot=Quaternion.AngleAxis(angle,pivot);
+                item.Node.SetPositionAndRotation(item.Origin-Vector3.up*down,rot*item.Basis);
+            }
+            loaded=again;
+        }
+    }
+}

@@ -15,6 +15,10 @@ namespace EarthSandbox
         public readonly PieceStore Pieces;
         public readonly Forest Forest;
         public readonly Weather Weather;
+        public readonly Actions Actions;
+        public readonly Dynamics Dynamics;
+        public readonly Earthworks Terrain;
+        public readonly Signals Events = new Signals();
         public readonly Landscape Land;
         public readonly WaterSurface Surface;
         readonly Scene scene;
@@ -39,6 +43,9 @@ namespace EarthSandbox
                 Weather = new Weather(Basin);
                 Land = new Landscape(this, view.Land);
                 Surface = new WaterSurface(this, view.Lake);
+                Terrain = new Earthworks(Basin,Land);
+                Dynamics = new Dynamics(this);
+                Actions = new Actions(this);
                 UnityEngine.Physics.SyncTransforms();
                 ConstructionMs = watch.Elapsed.TotalMilliseconds;
             }
@@ -47,10 +54,14 @@ namespace EarthSandbox
 
         public void Step(long tick)
         {
-            Weather.Step(tick, SimulationClock.StepSeconds);
-            Physics.Simulate(SimulationClock.StepSeconds);
-            Basin.Flow(SimulationClock.StepSeconds);
-            Tick = tick;
+            const float dt = SimulationClock.StepSeconds;
+            Tick = Events.Tick = tick;
+            Actions.Step(dt);
+            Weather.Step(tick,dt);
+            Dynamics.Before(dt);
+            Physics.Simulate(dt);
+            Dynamics.After();
+            Basin.Flow(dt);
         }
 
         public void Dispose() => Close(false);
@@ -60,6 +71,7 @@ namespace EarthSandbox
             if (disposed) return;
             disposed = true;
             if (Root) Root.SetActive(false);
+            Dynamics?.Dispose();
             Surface?.Dispose();
             Land?.Dispose();
             Weather?.Dispose();
