@@ -102,14 +102,14 @@
 
 - **선택:** Windows 네이티브 Unity 6.7 LTS와 C#을 기준으로 한다. HDRP를 우선 적용하고 HLSL Compute Shader, Burst·Jobs, VFX Graph는 기능별로 선택한다.
 - **이유·대안:** 사용자가 이미 운용해 본 Unity와 Codex 흐름을 활용한다. 대기 산란·물·볼륨 조명은 HDRP의 기존 기능을 먼저 시험한다. 동적으로 바뀌는 강바닥과 실제 물 부피는 시뮬레이션이 결정한다.
-- **상태·근거:** Unity 6.7은 확정했다. HDRP는 설계 기준이며 실제 생성 프로젝트에서 설정을 확인한다. 패키지 버전은 추정하지 않는다. [선택 배경](history/2026-12-12-P1-direction.md)
+- **상태·근거:** 6000.7.0f1의 HDRP 17.7.0을 사용한다. High Fidelity, Balanced, Performant 모두 HDRP이며 초기 그래픽 설정은 High Fidelity다. 수면 자체를 계산해 그린다. [선택 배경](history/2026-12-12-P1-direction.md)
 - **관련 요구:** F1, F5, F6, N1, N3, N5
 
 ### 물리 시계와 실행 순서
 
 - **선택:** 첫 기준은 모의 시간 1/60초 단위와 단일 실행 주체다. 실행 중 실제 경과 시간에 요청 배율을 적용해 누적하고 고정 길이만큼 처리한다. 느린 재생도 물리 단위를 키우지 않는다. 정지 상태의 한 단계는 정확히 한 단위다.
 - **이유·대안:** [Unity 6.7의 Physics.Simulate](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/physics/simulate)는 Script 모드에서 물리를 진행하며 FixedUpdate는 별도 주기로 호출될 수 있다. 둘에서 같은 힘과 시간을 갱신하면 효과가 중복된다.
-- **상태·근거:** 수동 시뮬레이션을 첫 후보로 둔다. 기존 프로젝트에 다른 물리 시계가 있으면 주체를 하나로 통합한다. 런타임 전역 설정과 이벤트 구독은 실험 종료와 Play Mode 재진입 시 복구한다.
+- **상태·근거:** `Assets/Scenes/EarthSandbox.unity`의 카메라에 붙은 `SandboxGame`이 실험을 관리한다. `Experiment`는 세대마다 독립된 3D 물리 씬을 만들어 `PhysicsScene.Simulate`로만 진행한다. 기본 물리 씬 설정은 유지한다. `SimulationClock`은 표시 프레임에 최대 여섯 단계를 처리하고 더 밀리면 모의 시간을 건너뛰지 않고 진행률을 낮춘다. 정지 중에도 관측기는 실제 시간을 쓴다.
 - **관련 요구:** F2, F3, F4, F5, F9, F10, F11, N2, N4, N5
 
 | 단계 | 한 번만 수행할 일 |
