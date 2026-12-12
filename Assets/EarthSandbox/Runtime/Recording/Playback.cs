@@ -53,7 +53,7 @@ namespace EarthSandbox
             }
         }
 
-        readonly Stack<byte[]> pages=new Stack<byte[]>();
+        readonly RecordPages pages=new RecordPages();
         Suspended present,original;
         public Chronicle History { get; private set; }
         public bool Reviewing => present!=null;

@@ -6,6 +6,24 @@ using Unity.Collections.LowLevel.Unsafe;
 
 namespace EarthSandbox
 {
+    // Live and branch histories return 512 KiB pages to the same pool.
+    // The byte stream never carries managed references. Keep its growth
+    // off the managed heap so recording does not force garbage collections.
+    internal sealed class RecordPages
+    {
+        readonly Stack<NativeArray<byte>> available=new Stack<NativeArray<byte>>();
+
+        public NativeArray<byte> Rent() => available.Count>0 ? available.Pop() :
+            new NativeArray<byte>(RecordBuffer.Page,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+
+        public void Return(NativeArray<byte> page) => available.Push(page);
+
+        public void Clear()
+        {
+            while (available.Count>0) available.Pop().Dispose();
+        }
+    }
+
     /// <summary>
     /// A one-second block of in-process state. Both ends walk the same typed fields.
     /// No engine handles, pointers or executable objects are copied into a block.
@@ -14,8 +32,8 @@ namespace EarthSandbox
     internal sealed class RecordBuffer
     {
         public const int Page=512*1024;
-        readonly List<byte[]> pages=new List<byte[]>();
-        readonly Stack<byte[]> free;
+        readonly List<NativeArray<byte>> pages=new List<NativeArray<byte>>();
+        readonly RecordPages free;
         readonly Dictionary<Type,Array> workspace;
         readonly int[] offsets=new int[SimulationClock.Frequency+1];
         int position,end,index;
@@ -25,7 +43,7 @@ namespace EarthSandbox
         public long Start { get; private set; }
         public long Last { get; private set; }
 
-        public RecordBuffer(Stack<byte[]> free,Dictionary<Type,Array> workspace)
+        public RecordBuffer(RecordPages free,Dictionary<Type,Array> workspace)
         {
             this.free=free;
             this.workspace=workspace;
@@ -54,11 +72,11 @@ namespace EarthSandbox
 
         public void Recycle()
         {
-            foreach (var page in pages) free.Push(page);
+            foreach (var page in pages) free.Return(page);
             pages.Clear();
         }
 
-        byte[] Window(int count,out int offset,out int length)
+        NativeArray<byte> Window(int count,out int offset,out int length)
         {
             if (count<0 || count>end-position) throw new InvalidOperationException("Record length");
             offset=position%Page;
@@ -67,7 +85,7 @@ namespace EarthSandbox
             if (slot>=pages.Count)
             {
                 if (!Write || slot!=pages.Count) throw new InvalidOperationException("Missing page");
-                pages.Add(free.Count>0 ? free.Pop() : new byte[Page]);
+                pages.Add(free.Rent());
             }
             position+=length;
             return pages[slot];
@@ -79,7 +97,7 @@ namespace EarthSandbox
             int tail=Page-position%Page;
             if (tail<size) position+=tail;
             var chunk=Window(size,out int at,out int length);
-            var data=chunk.AsSpan(at,length);
+            var data=chunk.AsSpan().Slice(at,length);
             if (!Write) return MemoryMarshal.Read<T>(data);
             MemoryMarshal.Write(data,ref item);
             return item;
@@ -106,7 +124,7 @@ namespace EarthSandbox
             while (bytes.Length>0)
             {
                 var page=Window(bytes.Length,out int offset,out int n);
-                var dest=page.AsSpan(offset,n);
+                var dest=page.AsSpan().Slice(offset,n);
                 if (Write) bytes.Slice(0,n).CopyTo(dest);
                 else dest.CopyTo(bytes);
                 bytes=bytes.Slice(n);

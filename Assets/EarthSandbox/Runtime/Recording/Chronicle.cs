@@ -21,7 +21,7 @@ namespace EarthSandbox
         readonly List<RecordBuffer> blocks=new List<RecordBuffer>(Seconds+2);
         readonly List<Signal> marks=new List<Signal>();
         readonly Queue<CommandRecord> commands=new Queue<CommandRecord>();
-        readonly Stack<byte[]> free;
+        readonly RecordPages free;
         readonly SurfaceRecord surface;
         readonly Experiment source;
         readonly int limit;
@@ -40,7 +40,7 @@ namespace EarthSandbox
         public bool Available => blocks.Count>0 && Last>First;
         public LensPose RecordedEye { get; private set; }
 
-        internal Chronicle(Experiment world,WorldOptions initial,Stack<byte[]> pool,int megabytes)
+        internal Chronicle(Experiment world,WorldOptions initial,RecordPages pool,int megabytes)
         {
             Seed=initial;
             source=world;
