@@ -1,0 +1,137 @@
+using Unity.Mathematics;
+using UnityEngine;
+using static System.Math;
+
+namespace EarthSandbox
+{
+    /// <summary>Tangent frame at the basin, metres relative to mean sea level. All integration
+    /// stays in double precision, including the distance to Earth's centre.</summary>
+    public struct Flight
+    {
+        public const double Earth=6371000, Top=100000, Density=3250, Dust=.038;
+        const double Latent=6.4e6, Drag=.96;
+        internal double3 Centre,Velocity;
+        internal int Splits;
+        public int Number, Parent;
+        public double Mass, Pressure, Watts, Ablated, Work, Age, Born;
+        public bool Submerged;
+        public readonly bool Primary => Parent<0;
+        public readonly Vector3 Position => Vector(Centre);
+        public readonly Vector3 Motion => Vector(Velocity);
+        public readonly double Speed => math.length(Velocity);
+        public readonly double Energy => .5*Mass*math.lengthsq(Velocity);
+        public readonly double Height => Altitude(Centre);
+        public readonly double Radius => Size(Mass);
+        public readonly double Strength => Splits==0 ? 1.45e6 : Splits==1 ? 8.7e6 : double.PositiveInfinity;
+
+        internal static double3 Double(Vector3 v) => new double3(v.x,v.y,v.z);
+        internal static Vector3 Vector(double3 v) => new Vector3((float)v.x,(float)v.y,(float)v.z);
+        internal static double Altitude(double3 p) => math.length(p+new double3(0,Earth,0))-Earth;
+        static double Size(double mass) => Pow(Max(0,mass)*(3/(4*PI*Density)),1.0/3);
+
+        // Log-linear interpolation in 10 km layers, with a finite scale height above 80 km.
+        static readonly double[] Profile={1.225,.414,.0889,.0184,.004,.00103,.00031,.000083,.0000185};
+        public static double Air(double height)
+        {
+            double k=Max(0,height*.0001);
+            int i=Min(7,(int)k);
+            return Profile[i]*Pow(Profile[i+1]/Profile[i],k-i);
+        }
+
+        public static Vector3 Direction(Vector3 heading,float tilt)
+        {
+            heading.y=0;
+            float angle=Mathf.Deg2Rad*Mathf.Clamp(tilt,1,90);
+            return (heading.normalized*Mathf.Cos(angle)+Vector3.down*Mathf.Sin(angle)).normalized;
+        }
+
+        public static Flight Launch(Vector3 end,Vector3 direction,float radius,float kmPerSecond)
+        {
+            var aim=Double(end);
+            var v=math.normalizesafe(Double(direction),new double3(0,-1,0));
+            var origin=aim+new double3(0,Earth,0);
+            double projection=math.dot(origin,v);
+            double path=projection+Sqrt(projection*projection+(Earth+Top)*(Earth+Top)-math.lengthsq(origin));
+            return new Flight
+            {
+                Parent=-1, Centre=aim-v*path, Velocity=v*(Max(.1,kmPerSecond)*1000),
+                Mass=4*PI/3*radius*radius*radius*Density
+            };
+        }
+
+        // Small parcels heat through more readily. The hot boundary layer and stripped,
+        // entrained debris are lumped into the work deposited in the surrounding medium.
+        public void Advance(double dt,Vector3 wind)
+        {
+            double3 radial=Centre+new double3(0,Earth,0);
+            double distance=math.length(radial);
+            double3 gravity=radial*(-9.80665*Earth*Earth/(distance*distance*distance));
+            double3 relative=Velocity-Double(wind)+gravity*(.5*dt);
+            double speed=math.length(relative);
+            double radius=Radius;
+            Pressure=(Submerged ? 998 : Air(distance-Earth))*.5*speed*speed;
+            double thrust=Pressure*PI*radius*radius;
+            double ratio=thrust*Drag*dt/Max(.0001,Mass*speed);
+            double after=speed/(1+ratio);
+            double transfer=Submerged ? .035 : .034+.18/(1+radius*radius*9);
+            double mass=Mass*Exp(-transfer*(speed*speed-after*after)/(2*Latent*Drag));
+            double power=.5*Max(0,Mass*speed*speed-mass*after*after);
+            Watts=power/Max(1e-12,dt);
+            Work+=power;
+            Ablated+=Mass-mass;
+            Mass=mass;
+            double3 next=relative/(1+ratio)+gravity*(.5*dt)+Double(wind);
+            Centre+=(Velocity+next)*(.5*dt);
+            Velocity=next;
+            Age+=dt;
+        }
+
+        internal bool CanBreak => Primary && !Submerged && Mass>.8 && Pressure>Strength;
+        internal double Shed()
+        {
+            double each=Mass*(Splits==0 ? .102 : .071);
+            Mass-=2*each;
+            Splits++;
+            return each;
+        }
+
+        internal readonly Flight Chip(double amount,int id,int side)
+        {
+            var right=math.normalizesafe(math.cross(Velocity,new double3(0,1,0)),new double3(1,0,0));
+            var tangent=math.normalize(math.cross(Velocity,right));
+            double yaw=Number*1.654+Splits*1.07;
+            double3 away=(right*Cos(yaw)+tangent*Sin(yaw))*side;
+            double spread=Min(67,Sqrt(Pressure/Density)*.75);
+            return new Flight
+            {
+                Number=id,Parent=Number,Mass=amount,Centre=Centre+away*(Radius+Size(amount)),
+                Velocity=Velocity+away*spread,Watts=Watts*.12,Born=Born+Age
+            };
+        }
+
+        // A launch sight solves the entry line only. Aiming has no effect on an existing body.
+        // Integrate the predicted leading fragment over a mean wind, without sampling future terrain.
+        internal static Flight Sight(Intervention a,Weather weather)
+        {
+            Vector3 ray=a.Direction.normalized;
+            if (ray.y>-.01f) ray=Vector3.down;
+            Vector3 target=a.Point+Vector3.up*a.Radius;
+            Vector3 end=target;
+            for (int pass=0;pass<2;pass++)
+            {
+                Flight f=Launch(end,ray,a.Radius,a.Strength);
+                while (f.Centre.y>target.y && f.Mass>Dust && f.Age<160)
+                {
+                    double dt=Min(.16,95/Max(5,f.Speed));
+                    f.Advance(dt,weather.WindAt(f.Position));
+                    if (f.CanBreak) f.Shed();
+                }
+                if (f.Mass<=Dust || f.Centre.y>target.y) break;
+                var actual=f.Position+f.Motion*((target.y-f.Position.y)/(float)Min(-.1,f.Velocity.y));
+                end.x+=target.x-actual.x;
+                end.z+=target.z-actual.z;
+            }
+            return Launch(end,ray,a.Radius,a.Strength);
+        }
+    }
+}

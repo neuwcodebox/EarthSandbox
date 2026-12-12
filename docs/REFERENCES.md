@@ -18,6 +18,7 @@
 | [USGS 할레마우마우 분화구 낙석](https://www.usgs.gov/media/videos/rockfall-halemaumau-crater) | 암벽에서 떨어지는 위치, 큰 조각과 뒤따르는 가루의 시간차 | 절벽의 규모와 접촉 위치를 먼저 본다. 공개 영상의 15~26프레임(재생 1.5~2.6초)에서 오른쪽부터 번지는 불규칙한 윤곽을 확인했다. 시계가 압축돼 있고 분화구 기체도 섞여 낙하 가속도와 분진량의 기준에서는 제외한다. |
 | [USGS 하와이 화산관측소 · Pāhoehoe Breakout](https://www.usgs.gov/media/videos/pahoehoe-breakout-1) | 2018년 킬라우에아 용암의 6~16초를 2초 간격으로 관찰했다. 새로 드러난 붉은 면을 어두운 막이 덮고 가장자리가 밀리면서 틈이 다시 열린다. | 흐름의 양과 최근에 드러난 면적을 구별한다. 지형·온도 조건이 달라서 화산의 분출량이나 냉각 시간은 가져오지 않는다. |
 | [레드우드 국립·주립공원 · Creeping Flames](https://www.nps.gov/media/video/view.htm?id=A82CD095-1DD8-B71B-0BB95E4FB5A111C9) | NPS / Gregory Litten의 영상 31초 부근에서 0.25초마다 본 전면의 가늘게 갈라지는 불길, 그 뒤의 짙은 재와 드문 회색 연기 | 풀의 활성 구역은 가장자리를 따라 이동한다. 잔열·연기는 밝은 불꽃이 사라진 뒤에도 남긴다. 풀밭의 소규모 소각이라 나무 전체의 발화 속도와 온도를 정하는 기준으로 쓰지 않는다. |
+| [NASA All Sky · 2020-09-30 10:24:40 UTC](https://fireballs.ndc.nasa.gov/skyfalls/events/20200930-102440/) | NASA16·17의 약 29.97 fps 영상에서 같은 발광을 비교했다. NASA17의 74~84프레임에 번진 밝은 영역이 90~104프레임에 빠르게 좁아지며 더 작은 점이 남는다. | 초반의 깨진 프레임을 제외했다. 흑백 영상의 포화와 노출 변화가 섞여 색온도와 밝기의 절댓값은 비교하지 않는다. [조지아 관측 사례](https://www.nasa.gov/blogs/watch-the-skies/2015/12/18/bright-fireball-detected-by-6-nasa-all-sky-cameras/)처럼 빛이 사라진 위치와 접촉 위치를 분리한다. |
 | 2013 첼랴빈스크 · [차량 블랙박스](https://www.youtube.com/watch?v=iCawTYPtehk) · [듀크대 영상 모음과 해설](https://people.duke.edu/~ng46/meteorites/references/chelyabinsk-videos/index.htm) | 전봇대 그림자의 방향과 길이, 하늘의 섬광이 약해진 뒤 남는 비행운, 한참 뒤에 오는 굉음과 창의 떨림 | 이동 광원이 지면과 건물도 비추게 한다. 발광과 잔류 흔적의 이동, 관측점에서 듣는 소리에 각각 다른 시간을 적용한다. |
 | 1908 퉁구스카 · [NASA 탐사 사진·수목 피해 지도](https://www.nasa.gov/history/115-years-ago-the-tunguska-asteroid-impact-event/) | 중심 부근에 가지와 껍질을 잃고 선 줄기, 주변의 쓰러진 숲, 불규칙한 전체 윤곽 | 줄기가 선 채로 가지가 뜯기는 상태와 줄기 파단, 뿌리 전도를 구분한다. 현장 도달이 1927년이었던 탐사 자료는 사후 흔적을 검증하는 데 쓴다. |
 | 2020 베이루트 항구 · [해상 촬영](https://abcnews.com/video/72310490/) · [사후 항공 영상](https://www.youtube.com/watch?v=8CEXh6jgGCY) · [응결 현상 해설](https://doi.org/10.1007/s00193-021-01031-9) | 순간적으로 퍼졌다 사라지는 흰 구름, 그 뒤 오래 남는 연기와 지표의 분진, 시점별 가림 | 흰 구름은 압력 저하로 공기가 냉각될 때 수증기가 응결해 보이는 현상이다. 온도와 수분 조건이 맞는 곳만 드러내고 다시 증발시킨다. 구름 가장자리를 충격파 위치로 간주하지 않는다. |
@@ -66,6 +67,7 @@
 | [Fire in Paradise, SIGGRAPH](https://research.google/pubs/fire-in-paradise-mesoscale-simulation-of-wildfires/) | 나무의 부위와 기상 조건을 함께 다뤄 가지와 수관의 반응을 구분한다. | 논문의 계산 비용과 정확도를 목표 PC에서 얻는다고 가정하지 않는다. |
 | [Hillaire, 실시간 대기 산란](https://diglib.eg.org/server/api/core/bitstreams/f17c98cb-60c8-4a58-b459-181dd009ef4e/content) | 넓은 대기와 국소 분진에 다른 갱신 비용을 배정한다. | 광학적 산란과 실제 공기 이동은 별개의 계산이다. |
 | [NASA Glenn, 고도별 대기](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/earth-atmosphere-equation-metric/) | 기온·기압·밀도가 고도와 함께 변하는 기준을 확인한다. | 교육용 근사식의 적용 구간과 단위를 확인하고 초고층까지 무제한 외삽하지 않는다. |
+| [NASA NTRS · 대기 진입 중 분리 모형 비교](https://ntrs.nasa.gov/citations/20180003387) · [CNEOS · 화구](https://cneos.jpl.nasa.gov/fireballs/intro.html) | 큰 잔여물의 운동과 작은 입자 무리가 에너지를 넘기는 구간을 구분한다. | 큰 조각만 별도 궤적으로 유지한다. 분열 강도와 광량 변환은 게임 안의 계수이며 실제 물체의 강도 추정에 쓰지 않는다. |
 | [Lunar and Planetary Institute, 충돌구 발달](https://www.lpi.usra.edu/publications/slidesets/craters/) | 초기 접촉, 물질이 밀려 나가는 구간, 사면 붕괴와 재퇴적을 구분한다. | 모든 규모의 지표 충돌에 같은 모양이나 중앙 융기를 강제하지 않는다. |
 
 ## Unity 6.7 구현 확인표
