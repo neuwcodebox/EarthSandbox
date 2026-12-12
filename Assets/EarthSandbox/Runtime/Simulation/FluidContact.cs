@@ -173,34 +173,58 @@ namespace EarthSandbox
             next[index] += share;
         }
 
-        static Vector4 Spline(float f)
+        // On a broad hull the shallow-water column cannot carry the pressure
+        // sideways below a free overhang. Spread the displaced volume with a
+        // cubic kernel whose width follows the body's equivalent diameter.
+        const int MaxReach=6;
+        readonly float[] horizontal=new float[2*MaxReach],vertical=new float[2*MaxReach];
+        readonly float[] kernel=new float[4*MaxReach*MaxReach];
+
+        static void Spline(float[] weights,int reach,float f,float invScale)
         {
-            float s=1-f;
-            return new Vector4(s*s*s,4+f*f*(3*f-6),4+s*s*(3*s-6),f*f*f)/6;
+            for (int i=0;i<2*reach;i++)
+            {
+                float t=Mathf.Abs((i+1-reach-f)*invScale);
+                float a=Mathf.Max(0,2-t),b=Mathf.Max(0,1-t);
+                weights[i]=a*a*a-4*b*b*b;
+            }
         }
 
-        void Displace(Vector3 p, float volume, bool wide)
+        void Displace(Vector3 p,float level,float volume,float scale)
         {
-            float x = p.x+Basin.Radius, z = p.z+Basin.Radius;
-            int ix = Mathf.Min((int)x,N-2), iz = Mathf.Min((int)z,N-2);
-            float u=x-ix, v=z-iz;
-            // A large solid's quadrature points can be metres apart. A cubic kernel
-            // covers gaps as they rotate and sums to one, even against the map edge.
-            if (wide)
+            float x=p.x+Basin.Radius,z=p.z+Basin.Radius;
+            int ix=Mathf.Min((int)x,N-2),iz=Mathf.Min((int)z,N-2);
+            float u=x-ix,v=z-iz;
+            if (scale>0)
             {
-                Vector4 a=Spline(u)*volume, b=Spline(v);
-                for (int row=0;row<4;row++)
+                int reach=Mathf.CeilToInt(2*scale);
+                int x0=ix+1-reach,z0=iz+1-reach;
+                int left=Mathf.Max(0,-x0),right=Mathf.Min(2*reach,N-x0);
+                int lower=Mathf.Max(0,-z0),upper=Mathf.Min(2*reach,N-z0);
+                Spline(horizontal,reach,u,1/scale);
+                Spline(vertical,reach,v,1/scale);
+                int n=0;
+                float sum=0;
+                for (int j=lower;j<upper;j++)
+                for (int k=left;k<right;k++)
                 {
-                    int offset=Mathf.Clamp(iz+row-1,0,N-1)*N;
-                    float t=b[row];
-                    Deposit(offset+Mathf.Max(0,ix-1),t*a.x);
-                    Deposit(offset+ix,t*a.y);
-                    Deposit(offset+ix+1,t*a.z);
-                    Deposit(offset+Mathf.Min(N-1,ix+2),t*a.w);
+                    int ground=2*((j+z0)*Basin.GroundSide+k+x0);
+                    float shore=Mathf.Clamp01((level-basin.Ground[ground])/.37f);
+                    float w=horizontal[k]*vertical[j]*shore;
+                    kernel[n++]=w;
+                    sum+=w;
                 }
-                return;
+                if (sum>.0001f)
+                {
+                    float unit=volume/sum;
+                    n=0;
+                    for (int j=lower;j<upper;j++)
+                    for (int k=left;k<right;k++)
+                        Deposit((j+z0)*N+k+x0,unit*kernel[n++]);
+                    return;
+                }
             }
-            int i = ix+iz*N;
+            int i=ix+iz*N;
             Deposit(i,(1-u)*(1-v)*volume);
             Deposit(i+1,u*(1-v)*volume);
             Deposit(i+N,(1-u)*v*volume);
@@ -245,6 +269,7 @@ namespace EarthSandbox
             Vector3 cut=default;
             float surfaceWeight=0;
             Vector3 centre = piece.Position;
+            float scale=unit>.054f ? Mathf.Clamp(.58f*Mathf.Pow(piece.Volume,1f/3f),1,MaxReach*.5f) : 0;
             int n=Evaluate(samples,m,span);
             for (int i=0;i<n;i++)
             {
@@ -259,7 +284,7 @@ namespace EarthSandbox
                     surfaceWeight+=weight;
                 }
                 underwater += v;
-                Displace(p,v,unit>.054f);
+                Displace(p,column.Level,v,scale);
             }
 
             // A sparse volume rule is fine for pressure, but contact timing needs the actual hull.

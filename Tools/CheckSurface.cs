@@ -125,10 +125,15 @@ public static class CheckSurface
         var b=w.Basin;
         var block=w.Pieces.Headstone;
         var report=new StringBuilder();
+        double mismatch=0;
         for (int k=1;k<=630;k++)
         {
             g.AdvanceOne();
             if (k%45==0) await Task.Yield();
+            double total=0;
+            foreach (var part in w.Dynamics.Bodies)
+                if (part.Mobile && !part.Removed) total+=part.Submerged;
+            mismatch=Math.Max(mismatch,Math.Abs(total-w.Dynamics.Water.Displacement));
             if (k<144 || k%12!=0) continue;
             var at=block.Position;
             float max=0,occ=0;
@@ -145,6 +150,7 @@ public static class CheckSurface
             float top=block.Collider.bounds.max.y-b.Lake.y;
             report.AppendLine($"{k} centre={at-b.Lake:F2} top={top:F2} water={sample.Level-b.Lake.y:F2} peak={max:F2} solid={occ:F2} sub={100*block.Submerged/block.Volume:F0}%");
         }
+        report.AppendLine($"displaced max error={mismatch:F7}m3");
         return report.ToString();
     }
 
