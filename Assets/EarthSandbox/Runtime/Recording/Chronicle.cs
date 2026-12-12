@@ -69,6 +69,9 @@ namespace EarthSandbox
                 for (int i=marks.Count-1;i>=0 && e.Tick-marks[i].Tick<Rate;i--)
                 {
                     if (e.Kind!=marks[i].Kind) continue;
+                    // The timeline merges nearby labels. Keep separate points of
+                    // entry so its camera can frame the entire splash.
+                    if (e.Kind==Occurrence.Entry && marks[i].Source!=e.Source) continue;
                     near=true;
                     break;
                 }

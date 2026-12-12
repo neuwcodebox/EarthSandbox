@@ -134,6 +134,73 @@ namespace EarthSandbox
             Aim(target-eye);
         }
 
+        // Start from the operator's azimuth. Search sideways for a clear line
+        // of sight, so a point beneath a pier or at the bank still works.
+        public void AtEvent(Experiment world,in Signal mark,System.Collections.Generic.IReadOnlyList<Signal> incidents,bool orbit)
+        {
+            var b=world.Basin;
+            var centre=mark.At;
+            float radius=Mathf.Clamp(mark.Radius,.7f,20);
+            if (mark.Kind==Occurrence.Entry)
+            {
+                var group=new Bounds(centre,Vector3.zero);
+                float span=Mathf.Max(6,mark.Radius*4);
+                for (int k=0;k<incidents.Count;k++)
+                {
+                    var e=incidents[k];
+                    if (e.Kind==mark.Kind && System.Math.Abs(e.Tick-mark.Tick)<=12 && (e.At-mark.At).sqrMagnitude<span*span)
+                        group.Encapsulate(e.At);
+                }
+                centre=group.center;
+                radius=Mathf.Max(radius,group.extents.magnitude);
+            }
+            var water=b.Sample(centre);
+            bool wet=mark.Kind==Occurrence.Entry || mark.Kind==Occurrence.BedHit || mark.Kind==Occurrence.Slip;
+            float distance=Mathf.Clamp(4.5f+radius*(wet ? 3.25f : 3.8f),5,78);
+            var look=Vector3.ProjectOnPlane(Position-centre,Vector3.up);
+            look=look.sqrMagnitude<.001f ? Vector3.back : look.normalized;
+            bool deep=wet && water.Depth>.6f;
+            bool below=deep && b.Sample(Position).Level<=Position.y;
+            if (!deep && orbit) look=Quaternion.Euler(0,103,0)*look;
+            Vector3 best=centre+look*distance+Vector3.up*(distance*.6f);
+            Vector3 target=centre;
+            float score=float.PositiveInfinity;
+            for (int pass=0;pass<(below?2:1);pass++)
+            {
+                bool dive=below && pass==0;
+                Vector3 aim=centre;
+                if (dive) aim.y=Mathf.Clamp(centre.y-.269f*distance,water.Level-water.Depth+Mathf.Min(.18f*distance,.45f*water.Depth),water.Level-.22f);
+                else if (wet && water.Depth>.03f) aim.y=water.Level+.045f*distance;
+                else aim.y+=radius*.37f;
+                for (int i=0;i<16;i++)
+                {
+                    int rotation=(i+1)/2*(i%2==0 ? -1 : 1);
+                    var facing=Quaternion.Euler(0,rotation*22.5f,0)*look;
+                    var p=aim+facing*(distance*(dive ? .82f : 1));
+                    if (!Basin.Contains(p.x,p.z)) continue;
+                    float bed=b.Height(p.x,p.z);
+                    var local=b.Sample(p);
+                    if (dive)
+                    {
+                        if (local.Depth<.84f) continue;
+                        p.y=Mathf.Clamp(local.Level-.32f*distance,bed+.46f,local.Level-.38f);
+                    }
+                    else p.y=Mathf.Max(aim.y+distance*(wet ? .23f : .32f),Mathf.Max(bed+1.1f,local.Level+.83f));
+                    var dir=aim-p;
+                    float cost=Mathf.Abs(rotation)*.15f+Mathf.Abs(dir.normalized.y)*.7f;
+                    if (world.Physics.Raycast(p,dir.normalized,out var hit,dir.magnitude*.88f) &&
+                        world.Pieces.Find(hit.collider)?.Id!=mark.Source) cost+=5;
+                    if (cost>=score) continue;
+                    score=cost;
+                    best=p;
+                    target=aim;
+                }
+                if (score<5) break;
+            }
+            SetView(best,target,wet?58:51);
+            Constrain(world);
+        }
+
         public void AtFire(Experiment world,Vector3 root,Piece subject)
         {
             var b=world.Basin;

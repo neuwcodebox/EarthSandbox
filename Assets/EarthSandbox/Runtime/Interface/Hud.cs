@@ -191,6 +191,7 @@ namespace EarthSandbox
             if (keyboard.f1Key.wasPressedThisFrame) { Toggle(Page.Help); return true; }
             if (!Modal)
             {
+                if (game.Reviewing && keyboard.cKey.wasPressedThisFrame) { CloseToEvent(); return true; }
                 if (keyboard.lKey.wasPressedThisFrame) { Review(); return true; }
                 if (keyboard.escapeKey.wasPressedThisFrame && game.Reviewing && !game.Input.Selection.Valid)
                 {

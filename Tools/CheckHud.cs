@@ -300,7 +300,10 @@ public static class CheckHud
         Click("Timeline/Event 0");
         if (g.History.Marks[0].Kind!=Occurrence.Entry || g.Clock.Tick!=g.History.Marks[0].Tick-15) throw new Exception($"Not before entry: {g.Clock.Tick}");
         Click("Timeline/Next");
-        if (g.History.Marks[1].Kind!=Occurrence.BedHit || g.Clock.Tick!=g.History.Marks[1].Tick-15) throw new Exception("Not before bed");
+        bool beforeBed=false;
+        foreach (var mark in g.History.Marks)
+            if (mark.Kind==Occurrence.BedHit && g.Clock.Tick==mark.Tick-15) beforeBed=true;
+        if (!beforeBed) throw new Exception("Not before bed");
         g.Hud.Update();
         var slide=Find("Timeline/Seek").GetComponent<Slider>();
         slide.value=72;

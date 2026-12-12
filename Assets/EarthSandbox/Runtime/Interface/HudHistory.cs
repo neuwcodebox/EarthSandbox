@@ -15,7 +15,9 @@ namespace EarthSandbox
         Button review,branch,previousMark,nextMark,home,weatherKey,exampleKey,clearGauges,pin;
         TextMeshProUGUI playhead,range,anchorTime,origin;
         readonly Button[] cues=new Button[16];
-        readonly long[] cueTicks=new long[16];
+        readonly Signal[] incidents=new Signal[16];
+        Button eventCamera;
+        int lastIncident=-1;
         readonly RectTransform[] stems=new RectTransform[16];
         bool followingCamera;
         Button recordedCamera;
@@ -41,14 +43,15 @@ namespace EarthSandbox
             timeline=ui.Panel(ui.Root,"Timeline",0,-20,1020,164,BC);
             ui.Icon(timeline,Mark.Clock,20,17,23,Sea);
             playhead=ui.Label(timeline,"",53,8,250,40,18,Paper,true);
-            previousMark=ui.Symbol(timeline,Mark.Prev,287,9,38,()=>Jump(-1),out _);
-            ui.Label(timeline,"사건",327,7,50,42,14,Subtle,true,TextAlignmentOptions.Midline);
-            nextMark=ui.Symbol(timeline,Mark.Next,379,9,38,()=>Jump(1),out _);
-            recordedCamera=ui.Press(timeline,"Recorded lens",489,10,146,37,ReplayLens,Card);
+            previousMark=ui.Symbol(timeline,Mark.Prev,248,9,38,()=>Jump(-1),out _);
+            ui.Label(timeline,"사건",288,7,50,42,14,Subtle,true,TextAlignmentOptions.Midline);
+            nextMark=ui.Symbol(timeline,Mark.Next,339,9,38,()=>Jump(1),out _);
+            eventCamera=ui.Button(timeline,"사건 근접   C",387,10,125,37,CloseToEvent);
+            recordedCamera=ui.Press(timeline,"Recorded lens",521,10,146,37,ReplayLens,Card);
             ui.Icon(recordedCamera.transform,Mark.Camera,12,8,21,Sea);
             recordedCaption=ui.Label(recordedCamera.transform,"",42,0,102,37,15,Paper,true);
-            ui.Button(timeline,"프레임 출력",645,10,153,37,OptionsForExport);
-            ui.Button(timeline,"현재로 복귀   L",808,10,194,37,Review,true);
+            ui.Button(timeline,"프레임 출력",677,10,136,37,OptionsForExport);
+            ui.Button(timeline,"현재로 복귀   L",823,10,179,37,Review,true);
             ui.Separator(timeline,20,54,980,1);
             slider=ui.Slider(timeline,"Seek",24,87,Bar,0,1,0,v=>
             {
@@ -61,7 +64,7 @@ namespace EarthSandbox
                 var stem=Box(timeline,"Tick",0,83,2,12);
                 ui.Fill(stem,Sun,1);
                 stems[i]=stem;
-                var b=ui.Press(timeline,"Event "+i,0,58,58,27,()=>BeforeEvent(cueTicks[j]),Card,6);
+                var b=ui.Press(timeline,"Event "+i,0,58,58,27,()=>BeforeEvent(incidents[j].Tick),Card,6);
                 ui.Label(b.transform,"",0,0,58,27,13,Sun,true,TextAlignmentOptions.Midline);
                 cues[i]=b;
             }
@@ -82,6 +85,18 @@ namespace EarthSandbox
                 return;
             }
             game.Seek(Math.Max(game.History.First,game.History.Last-180));
+        }
+
+        void CloseToEvent()
+        {
+            if (!game.Reviewing || cueCount==0) return;
+            ReleaseLens();
+            long tick=game.World.Tick;
+            var best=incidents[0];
+            for (int i=1;i<cueCount;i++)
+                if (Math.Abs(incidents[i].Tick-tick)<Math.Abs(best.Tick-tick)) best=incidents[i];
+            game.Eye.AtEvent(game.World,best,game.History.Marks,lastIncident==best.Sequence);
+            lastIncident=best.Sequence;
         }
 
         void ReplayLens()
@@ -113,7 +128,7 @@ namespace EarthSandbox
             long tick=game.World.Tick;
             for (int i=0;i<cueCount;i++)
             {
-                long value=cueTicks[direction>0 ? i : cueCount-i-1];
+                long value=incidents[direction>0 ? i : cueCount-i-1].Tick;
                 long adjusted=Math.Max(game.History.First,value-Lead);
                 if ((adjusted-tick)*direction<=0) continue;
                 BeforeEvent(value);
@@ -167,7 +182,7 @@ namespace EarthSandbox
             foreach (var mark in visible)
             {
                 int i=cueCount++;
-                cueTicks[i]=mark.Tick;
+                incidents[i]=mark;
                 stems[i].anchoredPosition=new Vector2((mark.Tick-h.First)*scale+23,-83);
                 ((RectTransform)cues[i].transform).anchoredPosition=new Vector2(Label(mark.Tick)-29,-58);
                 cues[i].GetComponentInChildren<TextMeshProUGUI>(true).text=Name(mark.Kind);
@@ -177,7 +192,8 @@ namespace EarthSandbox
                 cues[i].gameObject.SetActive(i<cueCount);
                 stems[i].gameObject.SetActive(i<cueCount);
             }
-            previousMark.interactable=nextMark.interactable=cueCount!=0;
+            lastIncident=-1;
+            eventCamera.interactable=previousMark.interactable=nextMark.interactable=cueCount!=0;
             slider.maxValue=h.Last-h.First;
             range.text=$"{Stamp(h.First)}  –  {Stamp(h.Last)}     "+(h.Trimmed?"이전 기록 만료":"표식을 누르면 사건 직전으로 이동");
         }
@@ -213,7 +229,7 @@ namespace EarthSandbox
                 branch.gameObject.SetActive(game.CanBranch);
                 anchorTime.text=game.CanBranch ? "복원 시각   "+Stamp(game.RestoreTick) : "분기 안에서는 새 분기를 만들 수 없습니다.";
                 for (int j=0;j<cueCount;j++)
-                    Tint(cues[j],Math.Abs(cueTicks[j]-tick)<=Lead ? Hover : Card);
+                    Tint(cues[j],Math.Abs(incidents[j].Tick-tick)<=Lead ? Hover : Card);
             }
             string error=game.PlaybackError??game.History.Error;
             if (error!=null && error!=warning) Report(error);
