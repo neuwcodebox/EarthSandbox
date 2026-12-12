@@ -30,7 +30,7 @@ namespace EarthSandbox
 
         static void Bluff(Basin b, PieceStore pieces, ref Random rng)
         {
-            // Trim the host to its joint plane before inserting each protruding block.
+            // Outcrops share the slope's strike, with broader lateral joints flanking a deep overhang.
             float z = b.Bluff.z - 13.2f; // anchor the central joint on the surveyed bluff
             for (int j = 0; j < 7; ++j, z += 4.4f)
             {
@@ -40,30 +40,83 @@ namespace EarthSandbox
                 float x = b.Lake.x;
                 while (x > -Basin.Radius + 10 && b.Height(x, station) < shelf + .25f) x -= .25f;
                 var size = main ? new Vector3(6.7f, 5.9f, 4.05f) :
-                    new Vector3(rng.NextFloat(2.85f, 5.4f), rng.NextFloat(2.1f, 6.4f), rng.NextFloat(2.6f, 3.82f));
-                x -= main ? .56f : rng.NextFloat(.27f,.71f) * size.x * .5f;
+                    new Vector3(rng.NextFloat(3.35f, 5.7f), rng.NextFloat(2.15f, 5.1f), rng.NextFloat(3.3f, 4.05f));
+                x -= main ? .56f : rng.NextFloat(.57f,.99f) * size.x * .5f;
                 float yaw = main ? 1.3f : rng.NextFloat(-6,6);
-                int cx = Mathf.RoundToInt((x + Basin.Radius) * 2);
-                int cz = Mathf.RoundToInt((station + Basin.Radius) * 2);
-                int width = Mathf.CeilToInt(size.x + .83f);
-                int depth = Mathf.CeilToInt(size.z + .62f);
-                for (int dz = -depth; dz <= depth; dz++)
-                for (int dx = -width; dx <= width; dx++)
-                {
-                    int gx = cx + dx, gz = cz + dz;
-                    int i = gx + gz * Basin.GroundSide;
-                    if (b.Ground[i] <= shelf) continue;
-                    b.Ground[i] = b.Original[i] = shelf;
-                    if ((gx % 2 | gz % 2) == 0)
-                        b.Water.Bed[gx / 2 + gz / 2 * Basin.Side] = shelf;
-                }
                 var p = new Vector3(x, shelf + size.y * .5f, station);
                 var block = pieces.Add(PieceKind.Rock, p, size, Quaternion.Euler(0,yaw,0), Fixing.Resting,
                     main ? 1 : rng.NextInt(1, 16));
-                if (j == 3) pieces.Headstone = block;
+                Recess(b,block);
+                if (main) pieces.Headstone = block;
+            }
+            WeatherCrests(b);
+        }
+
+        // Wind and rain wear away narrow fins left between adjacent joints.
+        // A true cliff is high on its inland side and is retained.
+        static void WeatherCrests(Basin b)
+        {
+            const int side=Basin.GroundSide;
+            int cx=Mathf.RoundToInt((b.Bluff.x+Basin.Radius)/Basin.Interval);
+            int cz=Mathf.RoundToInt((b.Bluff.z+Basin.Radius)/Basin.Interval);
+            for (int reach=1;reach<=2;reach++)
+            for (int z=Mathf.Max(2,cz-35);z<=Mathf.Min(side-3,cz+35);z++)
+            for (int x=Mathf.Max(2,cx-42);x<=Mathf.Min(side-3,cx+42);x++)
+            {
+                int index=x+z*side;
+                float h=b.Ground[index];
+                if (h<b.Lake.y+1.7f) continue;
+                float Pair(int offset)=>Mathf.Max(b.Ground[index-offset],b.Ground[index+offset]);
+                float crest=Mathf.Min(Pair(reach),Pair(reach*side))+.52f*reach;
+                crest=Mathf.Min(crest,Mathf.Min(Pair(reach*(side-1)),Pair(reach*(side+1)))+.72f*reach);
+                if (crest>=h) continue;
+                h=Mathf.Max(b.Lake.y+1.2f,crest);
+                b.Ground[index]=b.Original[index]=h;
+                if (((x|z)&1)==0) b.Water.Bed[x/2+z/2*Basin.Side]=h;
             }
         }
 
+        // Intersect upright lines with the actual joint planes. Only the lower
+        // envelope determines the recess. Padding protects the triangles between
+        // grid points, so a released rock need not pop out of a vertical wall.
+        static void Recess(Basin b,Piece block)
+        {
+            var centre=block.Position;
+            var size=block.Size;
+            var rotation=Quaternion.Inverse(block.Basis);
+            int cx=Mathf.RoundToInt((centre.x+Basin.Radius)/Basin.Interval);
+            int cz=Mathf.RoundToInt((centre.z+Basin.Radius)/Basin.Interval);
+            int width=Mathf.CeilToInt(.64f*Mathf.Max(size.x,size.z)/Basin.Interval)+2;
+            for (int gz=cz-width;gz<=cz+width;gz++)
+            for (int gx=cx-width;gx<=cx+width;gx++)
+            {
+                if (gx<0 || gx>=Basin.GroundSide || gz<0 || gz>=Basin.GroundSide) continue;
+                int index=gx+gz*Basin.GroundSide;
+                if (b.Ground[index]<=centre.y-size.y*.5f) continue;
+                var v=rotation*new Vector3(gx*Basin.Interval-Basin.Radius-centre.x,0,
+                    gz*Basin.Interval-Basin.Radius-centre.z);
+                float bottom=-.5f,top=.5f;
+                foreach (var face in block.Shape.Planes)
+                {
+                    var n=face.Normal;
+                    float x=n.x/size.x,z=n.z/size.z;
+                    // A height vertex contributes to six triangles, whose outer
+                    // points are ±X, ±Z and ±(X-Z). Pad in precisely those directions.
+                    var dir=block.Basis*new Vector3(x,0,z);
+                    float margin=Basin.Interval*Mathf.Max(Mathf.Abs(dir.x-dir.z),
+                        Mathf.Max(Mathf.Abs(dir.x),Mathf.Abs(dir.z)));
+                    float d=face.Offset+margin-v.x*x-v.z*z;
+                    if (n.y<-.0001f) bottom=Mathf.Max(bottom,d/n.y);
+                    else if (n.y>.0001f) top=Mathf.Min(top,d/n.y);
+                    else if (d<0) { bottom=1; break; }
+                }
+                if (bottom>top) continue;
+                float h=centre.y+bottom*size.y;
+                if (h>=b.Ground[index]) continue;
+                b.Ground[index]=b.Original[index]=h;
+                if (((gx|gz)&1)==0) b.Water.Bed[gx/2+gz/2*Basin.Side]=h;
+            }
+        }
 
         static void Talus(Basin b, PieceStore pieces, ref Random rng)
         {

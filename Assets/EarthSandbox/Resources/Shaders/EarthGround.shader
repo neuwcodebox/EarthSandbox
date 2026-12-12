@@ -55,7 +55,9 @@ Shader "EarthSandbox/Coastal rock and soil"
             float4 air = AirAt(p.xz);
             wet = max(wet,air.z);
             float cut = smoothstep(.08,.85, i.extra.x - p.y);
-            float rock = 1 - smoothstep(.47,.85,n.y + (irregular - .5) * .4);
+            float3 face=cross(ddy(i.rws),ddx(i.rws));
+            float incline=min(n.y,abs(face.y)*rsqrt(max(1e-14,dot(face,face)))+.19);
+            float rock = 1 - smoothstep(.49,.91,incline + (irregular - .5) * .4);
             rock = max(rock,smoothstep(1.1,3,i.extra.x - p.y));
             float meadow = smoothstep(.57,.86, n.y + .46 * (irregular - .5)) * (1-coast) * (1-cut);
 
@@ -78,12 +80,15 @@ Shader "EarthSandbox/Coastal rock and soil"
             meadow *= 1-tread;
             float3 wt = pow(abs(n),4);
             wt /= max(.0001, wt.x+wt.y+wt.z);
-            float3 fold = p * float3(.107,.168,.107);
-            fold.y += p.x * .013 + p.z * .008 + .093 * patches;
+            float3 fold = BeddingUV(p,patches);
             float3 stone = TEX(_ESStrata, fold.zy) * wt.x + TEX(_ESStrata, fold.xz)*wt.y + TEX(_ESStrata,fold.xy)*wt.z;
             float seam = sin(p.y * 2.38 + p.x * .29 + p.z * .14 + irregular * 5.3 + broad*6);
             stone *= float3(.71,.96,1.25) * (1.04 - .26 * smoothstep(.73,1,seam) * patches);
             stone *= .86 + broad * .45 + .28 * (moss.g-.2);
+            float3 joint=0;
+            [branch] if (rock>.001 && length(i.rws)<93)
+                joint=Joints(p,length(i.rws));
+            stone *= 1-.66*joint.x;
             float3 colour = lerp(ground, stone, rock);
             float4 sediment = SurfaceAt(p.xz)*interior;
             float raised = smoothstep(.035,.31,p.y-i.extra.x);
@@ -101,6 +106,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float2 b = TEX(_ESStrataN,fold.xz).xy * 2 - 1;
             float2 c = TEX(_ESStrataN,fold.xy).xy * 2 - 1;
             float3 cliffN = float3(0,a.y,a.x)*wt.x + float3(b.x,0,b.y)*wt.y + float3(c.xy,0)*wt.z;
+            cliffN+=float3(joint.z*.114,joint.y*.43,joint.z*.33);
             float3 normal = normalize(n + lerp(fineN * .74, cliffN * 1.14, rock));
             float4 heat=HeatAt(p.xz)*interior;
             float3 glowing=0;

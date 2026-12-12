@@ -19,7 +19,7 @@ namespace EarthSandbox
     /// <summary>World coordinates in metres. Drainage and shorelines are shared by the preview and the full grid.</summary>
     public struct Geography
     {
-        public const int Version = 1;
+        public const int Version = 2;
         public WorldOptions Options;
         public float2 Lake, Radius;
         public float Level, Outlet, Mouth;
@@ -139,6 +139,21 @@ namespace EarthSandbox
             float earth = min(17, shelf) + headland + max(0, uplands) * range;
             float shade = noise.snoise(q * 4.8f) * (.28f + 1.2f * cliff + .32f * range);
             earth += (shade + fine * (1 + 2 * cliff + range)) * smoothstep(0, 4, d);
+
+            // Steep exposures weather along a local set of dipping beds.
+            // Sub-horizontal ledges are cut by narrower, steeper joints.
+            float exposure=cliff*smoothstep(.85f,3.6f,d)*(1-smoothstep(10,24,d));
+            if (exposure>0)
+            {
+                float strike=p.y+.34f*p.x+noise.snoise(q*7.2f)*.49f;
+                float joint=abs(frac(strike*.231f)-.5f);
+                float dip=.135f*p.y-.041f*p.x;
+                float layer=(earth+dip)*.641f;
+                float part=frac(layer);
+                float terrace=(smoothstep(.324f,.75f,part)-part)*1.53f;
+                float cleft=1-smoothstep(.02f,.117f,joint);
+                earth+=exposure*(terrace-.89f*cleft+.33f*noise.snoise(q*11.3f));
+            }
 
             // Long, broken ridgelines beyond the editable catchment. Keep the join continuous.
             float far = smoothstep(94, 915, d);

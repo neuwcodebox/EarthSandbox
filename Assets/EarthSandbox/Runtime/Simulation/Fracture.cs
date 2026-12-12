@@ -135,6 +135,7 @@ namespace EarthSandbox
                 child.Splits=p.Splits+1;
                 child.Finish=p.Finish;
                 child.GrainId=p.GrainId;
+                child.Formation=p.Formation;
                 child.BrokenBoughs=p.BrokenBoughs;
                 child.Bough=p.Bough && upperSide;
                 child.Uprooted=p.Uprooted && !upperSide;

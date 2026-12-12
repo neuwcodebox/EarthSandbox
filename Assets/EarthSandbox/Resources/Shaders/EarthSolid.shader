@@ -3,6 +3,7 @@ Shader "EarthSandbox/Jointed rock and wood"
     Properties
     {
         _ESAnchored("Supported", Float) = 0
+        _ESFormation("Formation frame", Vector) = (0,0,0,0)
         _ESFinish("Finish", Vector) = (0,0,0,0)
         _ESSize("Scale", Vector) = (1,1,1,288)
         _ESDetail("Treatment", Vector) = (0,0,0,0)
@@ -18,7 +19,7 @@ Shader "EarthSandbox/Jointed rock and wood"
 
         CBUFFER_START(UnityPerMaterial)
             float _ESAnchored;
-            float4 _ESFinish;
+            float4 _ESFinish, _ESFormation;
             float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
         CBUFFER_END
 
@@ -51,7 +52,7 @@ Shader "EarthSandbox/Jointed rock and wood"
             return o;
         }
 
-        Texture2D _ESBark, _ESBarkN, _ESGranite, _ESGraniteN, _ESTimber, _ESTimberN, _ESMoss, _ESStrata, _ESScree;
+        Texture2D _ESBark, _ESBarkN, _ESGranite, _ESGraniteN, _ESTimber, _ESTimberN, _ESMoss, _ESStrata, _ESStrataN, _ESScree;
         SamplerState sampler_ESBark;
         #define TEX(map,uv) map.Sample(sampler_ESBark,uv).rgb
 
@@ -148,6 +149,29 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float2 az = TEX(_ESGraniteN,uv.xy).xy * 2 - 1;
                 slope = (float3(0,ax.y,ax.x)*wt.x + float3(ay.x,0,ay.y)*wt.y + float3(az,0)*wt.z);
                 slope *= (kind == 3 || kind == 4) ? .033 : 1.43;
+                if (kind==0)
+                {
+                    float yawSin,yawCos;
+                    sincos(_ESFormation.w,yawSin,yawCos);
+                    float3 geo=_ESFormation.xyz+float3(yawCos*p.x+yawSin*p.z,p.y,yawCos*p.z-yawSin*p.x);
+                    float2 g=geo.xz+geo.y*float2(.034,.082);
+                    float lithology=Noise(g*.21+13.5);
+                    float3 fold=BeddingUV(geo,lithology);
+                    float3 rock=TEX(_ESStrata,fold.zy)*wt.x+TEX(_ESStrata,fold.xz)*wt.y+TEX(_ESStrata,fold.xy)*wt.z;
+                    float2 la=TEX(_ESStrataN,fold.zy).xy*2-1,lb=TEX(_ESStrataN,fold.xz).xy*2-1;
+                    float2 lc=TEX(_ESStrataN,fold.xy).xy*2-1;
+                    float3 relief=float3(0,la.y,la.x)*wt.x+float3(lb.x,0,lb.y)*wt.y+float3(lc,0)*wt.z;
+                    float3 joint=Joints(geo,length(i.rws));
+                    float share=smoothstep(.4,2.4,_ESDetail.w);
+                    float wear=smoothstep(.47,.72,mottled+.068*mainN.y-.055*variation);
+                    float3 bed=rock*float3(.67,.902,1.19)*(.74+.42*Noise(g*.036)+.21*grains);
+                    col=lerp(col,bed,share*.74);
+                    col*=1-.71*joint.x;
+                    col=lerp(col,TEX(_ESMoss,uv.xz+uv.y*.52)*float3(.78,.83,.55),wear*.52);
+                    slope=lerp(slope,relief*1.47+slope*.56,share);
+                    slope+=float3(joint.z*.15,joint.y*.52,joint.z*.43);
+                    ao=lerp(.63,1,saturate(.68+mainN.y+grains*.31));
+                }
                 if (_ESDetail.x==5 || _ESDetail.x==6)
                 {
                     float coat = Noise(p.xz*3.5+p.y*1.8+variation);

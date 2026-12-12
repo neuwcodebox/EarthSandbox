@@ -150,7 +150,7 @@ namespace EarthSandbox
             var p=new Piece(s.Id,s.Kind,s.Variant,s.Origin,s.Basis,s.BornSize,s.Support,shapes,root,
                 s.Fragment ? s.Shape : null)
             {
-                ParentId=s.ParentId,TextureOffset=s.TextureOffset,InitialSize=s.InitialSize,GrainId=s.GrainId,
+                ParentId=s.ParentId,TextureOffset=s.TextureOffset,InitialSize=s.InitialSize,GrainId=s.GrainId,Formation=s.Formation,
                 Splits=s.Splits,Left=s.Left,Right=s.Right,Finish=s.Finish,Crown=s.Crown,Bough=s.Bough
             };
             parts.Add(p);

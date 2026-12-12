@@ -30,6 +30,7 @@ namespace EarthSandbox
         public int ParentId=-1;
         public int GrainId;
         public Vector3 TextureOffset, InitialSize;
+        internal Vector4 Formation;
         public Vector2 Crown;
         public int Splits;
         public bool Uprooted, Bough;
@@ -79,6 +80,8 @@ namespace EarthSandbox
             Basis = rotation;
             GrainId=id;
             InitialSize=size;
+            if (kind==PieceKind.Rock || kind==PieceKind.Shingle)
+                Formation=new Vector4(position.x,position.y,position.z,rotation.eulerAngles.y*Mathf.Deg2Rad);
             if (kind==PieceKind.Tree) Crown=new Vector2(0,1);
             Shape = geometry ?? shapes.For(kind, variant);
             Fragment=geometry!=null;
@@ -115,6 +118,11 @@ namespace EarthSandbox
             {
                 var mesh = go.AddComponent<MeshCollider>();
                 mesh.convex = true;
+                if (!Fragment && (kind==PieceKind.Rock || kind==PieceKind.Shingle) && size.sqrMagnitude>1.04f)
+                {
+                    // Assign only after the collider has taken the original mesh.
+                    go.GetComponent<MeshFilter>().sharedMesh=shapes.Relief(Shape,size);
+                }
                 Collider = mesh;
             }
             else Collider = go.AddComponent<BoxCollider>();
@@ -146,6 +154,7 @@ namespace EarthSandbox
                 PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
             };
             block.SetFloat("_ESAnchored",Attached ? 1 : 0);
+            if (finish==0) block.SetVector("_ESFormation",Formation);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
             var hot=Vector3.Scale(ContactLocal,Size)+TextureOffset;

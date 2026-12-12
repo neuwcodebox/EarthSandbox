@@ -145,6 +145,36 @@ float Noise(float2 p)
                 lerp(Hash21(cell + float2(0,1)), Hash21(cell + 1.0), w.x), w.y);
 }
 
+// Beds and joints cross the surface of a bluff. A fallen block keeps
+// these coordinates in the frame in which its rock was formed.
+float3 BeddingUV(float3 p,float patches)
+{
+    float3 fold=p*float3(.107,.168,.107);
+    fold.y+=p.x*.013+p.z*.008+.093*patches;
+    return fold;
+}
+
+float3 Joints(float3 p,float rangeToEye)
+{
+    float2 q=float2(p.z+p.x*.57,p.y-p.x*.261);
+    float3 fissures=CloudNoise(q*.073,1.21)-.5;
+    float3 flakes=CloudNoise(q*.68,.16)-.5;
+    float height=p.y+.135*p.z-.041*p.x+.31*fissures.x+.056*flakes.y;
+    float layer=height*.506+.11;
+    float across=(p.z+.34*p.x+.074*p.y+.64*fissures.y+.15*flakes.z)*.246;
+    float a=Hash21(float2(floor(layer),18.4));
+    float b=Hash21(float2(floor(across),11.7));
+    float bed=frac(layer)-(.186+.628*a);
+    float crossCut=frac(across)-(.263+.474*b)+(.5-b)*.23*frac(layer);
+    float strength=1-smoothstep(38,93,rangeToEye);
+    float taper=smoothstep(-.27,.113,fissures.z+.35*flakes.x+.31*(a-.5));
+    float joints=(1-smoothstep(.001,.009+.018*b,abs(crossCut)))*smoothstep(-.22,.1,fissures.x+flakes.z*.38);
+    float planes=(1-smoothstep(.001,.01+.023*a,abs(bed)))*(.12+.88*taper);
+    float dark=max(joints,planes)*strength*.84;
+    float3 ramp=float3(dark,planes*sign(bed),joints*sign(crossCut));
+    return ramp*float3(1,strength,strength);
+}
+
 float SunMask(float3 relativeWS, float3 normal, float2 pixel)
 {
     float sky = 1-CloudShade(GetAbsolutePositionWS(relativeWS));

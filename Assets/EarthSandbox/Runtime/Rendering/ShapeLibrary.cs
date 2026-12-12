@@ -21,6 +21,7 @@ namespace EarthSandbox
         }
 
         const int Variants = 16;
+        readonly Dictionary<(int,int),Mesh> surfaces=new Dictionary<(int,int),Mesh>();
         readonly Shape[] stones = new Shape[Variants];
         readonly Shape[] floes=new Shape[64];
         readonly Bounds[] forms=new Bounds[64];
@@ -37,6 +38,18 @@ namespace EarthSandbox
             beam = Build(-1);
             bark = Build(-2);
             pine = Build(-3);
+        }
+
+        internal Mesh Relief(Shape shape,Vector3 size)
+        {
+            int level=size.sqrMagnitude>17 ? 4 : size.sqrMagnitude>5 ? 3 : 2;
+            var key=(shape.Style,level);
+            if (!surfaces.TryGetValue(key,out var mesh))
+            {
+                mesh=RockSurface.Build(shape,level);
+                surfaces.Add(key,mesh);
+            }
+            return mesh;
         }
 
         public Shape For(PieceKind kind, int variant)
@@ -318,6 +331,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            foreach (var m in surfaces.Values) Recycle(m);
             foreach (var s in stones) Recycle(s.Mesh);
             foreach (var f in floes) if (f!=null) Recycle(f.Mesh);
             Recycle(beam.Mesh);
