@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 namespace EarthSandbox
 {
     /// <summary>Opt-in Player validation. No frame captures run during timing samples.</summary>
-    internal sealed class PlayerCheck
+    internal sealed partial class PlayerCheck
     {
         readonly SandboxGame game;
         readonly string mode, path;
@@ -44,12 +44,23 @@ namespace EarthSandbox
                 Path.Combine(Application.persistentDataPath,"Check",DateTime.UtcNow.ToString("yyyyMMddHHmmss"));
             Application.runInBackground = true;
             var check = new PlayerCheck(game,args[i+1],output);
+            if (Array.IndexOf(args,"-earth-window")>=0)
+            {
+                RenderPipelineManager.endCameraRendering+=check.Rendered;
+                game.StartCoroutine(check.Run());
+                return;
+            }
             check.buffer = new RenderTexture(Screen.width,Screen.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
             check.buffer.Create();
             check.request = new RenderPipeline.StandardRequest { destination = check.buffer };
             game.Eye.Lens.enabled = false;
             game.VerifyFrame = check.Render;
             game.StartCoroutine(check.Run());
+        }
+
+        void Rendered(ScriptableRenderContext context,Camera camera)
+        {
+            if (camera==game.Eye.Lens) rendered++;
         }
 
         void Render()
@@ -92,6 +103,14 @@ namespace EarthSandbox
             if (bare) game.SetRecording(false);
             switch (bare ? mode.Substring(0,mode.Length-4) : mode)
             {
+                case "basin":
+                case "works":
+                case "climate":
+                case "rapid":
+                case "archive":
+                case "window":
+                    yield return Interact();
+                    break;
                 case "tour": yield return Tour(); break;
                 case "weather":
                     world.Weather.Set(new Vector2(-12,5),.94f,.91f);
@@ -148,10 +167,19 @@ namespace EarthSandbox
             Note($"history={game.Recording} range={game.History.First}..{game.History.Last} retainedMiB={game.History.Bytes/1048576f:F2} audioBlocks={game.Sounds.Blocks} direct={game.Sounds.Field.Direct} echoes={game.Sounds.Field.Echoes}");
             if (game.History.Error!=null) Debug.LogError(game.History.Error);
             game.VerifyFrame = null;
-            buffer.Release();
-            UnityEngine.Object.Destroy(buffer);
+            if (buffer)
+            {
+                buffer.Release();
+                UnityEngine.Object.Destroy(buffer);
+                Note($"requests={rendered} mode=HDRP.StandardRequest");
+            }
+            else
+            {
+                RenderPipelineManager.endCameraRendering-=Rendered;
+                Note($"requests={rendered} mode=Window");
+            }
+            if (rendered==0) Debug.LogError("Player did not render");
             Application.logMessageReceived -= CountErrors;
-            Note($"requests={rendered} mode=HDRP.StandardRequest");
             Note($"errors={errors} end={Time.realtimeSinceStartupAsDouble:F4}");
             File.WriteAllText(Path.Combine(path,"report.txt"),log.ToString(),Encoding.UTF8);
             process.Dispose();
@@ -162,6 +190,21 @@ namespace EarthSandbox
         {
             yield return null;
             yield return new WaitForEndOfFrame();
+            if (!buffer)
+            {
+                if (rendered==0)
+                {
+                    Debug.LogError("No native frames");
+                    yield break;
+                }
+                var screen=ScreenCapture.CaptureScreenshotAsTexture();
+                if (!screen) { Debug.LogError("No framebuffer available"); yield break; }
+                File.WriteAllBytes(Path.Combine(path,name+".png"),screen.EncodeToPNG());
+                Note($"shot={name} tick={game.World.Tick} eye={game.Eye.Position} submerged={game.View.Submerged} frames={rendered} screen={screen.width}x{screen.height}");
+                UnityEngine.Object.Destroy(screen);
+                yield return null;
+                yield break;
+            }
             var previous = RenderTexture.active;
             var texture = new Texture2D(buffer.width,buffer.height,TextureFormat.RGB24,false);
             try

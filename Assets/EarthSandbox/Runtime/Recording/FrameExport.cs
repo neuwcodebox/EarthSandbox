@@ -67,6 +67,8 @@ namespace EarthSandbox
         public static string Folder => Path.Combine(Application.isEditor ?
             Path.GetFullPath("Artifacts") : Application.persistentDataPath,"Captures");
 
+        internal string OutputDirectory { get; set; }=Folder;
+
         internal FrameExport(SandboxGame game) => this.game=game;
 
         public bool Begin(long first,long last,int fps,int width,bool recordedCamera=false,string root=null)
@@ -96,7 +98,7 @@ namespace EarthSandbox
                     data.retainedInputs.Add(new Applied { tick=cue.Tick,tool=cue.Input.Tool.ToString(),input=cue.Input });
                 }
                 string id=DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6);
-                destination=Path.Combine(root??Folder,"Basin-"+game.Options.Seed+"-"+id);
+                destination=Path.Combine(root??OutputDirectory,"Basin-"+game.Options.Seed+"-"+id);
                 partial=destination+".partial";
                 Directory.CreateDirectory(partial);
                 target=new RenderTexture(width,height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB)

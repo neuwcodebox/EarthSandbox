@@ -1,0 +1,446 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+
+namespace EarthSandbox
+{
+    /// <summary>The opt-in test process queues Unity device events locally.
+    /// The system pointer, keyboard and foreground window are never operated.</summary>
+    internal sealed partial class PlayerCheck
+    {
+        Keyboard keys;
+        Mouse pointer;
+
+        IEnumerator Interact()
+        {
+            InputSystem.settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+            keys=InputSystem.AddDevice<Keyboard>();
+            pointer=InputSystem.AddDevice<Mouse>();
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=new Vector2(Screen.width*.5f,Screen.height*.5f) });
+            yield return null;
+            Note($"focused={Application.isFocused} frames={rendered} pointer={Mouse.current==pointer} keyboard={Keyboard.current==keys}");
+            // Stop on the first failure and issue a report even if a control is missing.
+            var todo=new Stack<IEnumerator>();
+            todo.Push(mode switch
+            {
+                "basin"=>Survey(), "works"=>Works(), "climate"=>Materials(),
+                "rapid"=>Fast(), "archive"=>Archive(), _=>Window()
+            });
+            while (todo.Count!=0)
+            {
+                object wait;
+                try
+                {
+                    var task=todo.Peek();
+                    if (!task.MoveNext()) { todo.Pop(); continue; }
+                    wait=task.Current;
+                    if (wait is IEnumerator next) { todo.Push(next); continue; }
+                }
+                catch (Exception e)
+                {
+                    Note($"failed={e.Message} tick={game.World.Tick} step={todo.Peek().GetType().Name}");
+                    Debug.LogException(e);
+                    break;
+                }
+                yield return wait;
+            }
+            if (errors!=0 && rendered!=0) yield return Shot("Failure");
+            InputSystem.RemoveDevice(pointer);
+            InputSystem.RemoveDevice(keys);
+        }
+
+        static void Require(bool valid,string message)
+        {
+            if (!valid) throw new InvalidOperationException(message);
+        }
+
+        IEnumerator Tap(Key key)
+        {
+            InputSystem.QueueStateEvent(keys,new KeyboardState(key));
+            yield return null;
+            InputSystem.QueueStateEvent(keys,default(KeyboardState));
+            yield return null;
+        }
+
+        static GameObject Control(string name) => GameObject.Find("Observation/"+name)
+            ?? throw new InvalidOperationException("Missing control "+name);
+
+        IEnumerator Press(string name)
+        {
+            var r=(RectTransform)Control(name).transform;
+            Vector2 where=RectTransformUtility.WorldToScreenPoint(null,r.TransformPoint(r.rect.center));
+            yield return Click(where);
+            yield return null;
+        }
+
+        IEnumerator Click(Vector2 position)
+        {
+            yield return Stroke(position,position);
+        }
+
+        IEnumerator Stroke(Vector2 from,Vector2 to,bool cancel=false)
+        {
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=from });
+            yield return null;
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=from }.WithButton(MouseButton.Left));
+            yield return null;
+            if (from!=to)
+            {
+                InputSystem.QueueStateEvent(pointer,new MouseState { position=to,delta=to-from }.WithButton(MouseButton.Left));
+                yield return null;
+            }
+            if (cancel) yield return Tap(Key.Escape);
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=to });
+            yield return null;
+        }
+
+        Vector2 Project(Vector3 point)
+        {
+            var p=game.Eye.Lens.WorldToScreenPoint(point);
+            Require(p.z>0 && p.x>=0 && p.y>=0 && p.x<Screen.width && p.y<Screen.height,"Outside view "+point+" -> "+p);
+            return p;
+        }
+
+        IEnumerator Point(Tool tool,Vector3 a,Vector3? end=null,bool cancel=false)
+        {
+            if (game.Input.Current!=tool) yield return Press("Tools/"+tool);
+            Require(game.Input.Current==tool,"Could not choose "+tool);
+            int before=game.World.Actions.Pending;
+            yield return Stroke(Project(a),Project(end??a),cancel);
+            int after=game.World.Actions.Pending;
+            var p=game.Input.Proposed;
+            Note($"tool={tool} at={p.Point:F2} radius={p.Radius:F2} strength={p.Strength:F2} duration={p.Duration:F2} target={p.Target} pending={before}..{after}");
+            Require(after==before+(cancel || tool==Tool.Inspect ? 0 : 1),"Unexpected submissions for "+tool);
+        }
+
+        IEnumerator ExampleKey(Example example)
+        {
+            yield return Tap(Key.B);
+            yield return Press("Examples/Example "+(int)example);
+            Require(game.World.Actions.Pending>0,"Example did not submit "+example);
+        }
+
+        IEnumerator RunFor(long steps)
+        {
+            var target=game.Clock.Tick+steps;
+            if (game.Clock.Paused) yield return Tap(Key.Space);
+            while (game.Clock.Tick<target)
+            {
+                Require(!game.Clock.Paused,"Clock stopped early");
+                yield return null;
+            }
+            if (!game.Clock.Paused) yield return Tap(Key.Space);
+        }
+
+        IEnumerator RestartPaused()
+        {
+            var original=game.World;
+            yield return Tap(Key.R);
+            Require(game.World!=original && game.World.Actions.Pending==0 && game.World.Events.Count==0,"Restart failed");
+            if (!game.Clock.Paused) yield return Tap(Key.Space);
+        }
+
+        IEnumerator Window()
+        {
+            yield return RunFor(60);
+            yield return Shot("Start");
+            long tick=game.Clock.Tick;
+            yield return Press("Time/Step");
+            Require(game.Clock.Tick==tick+1 && game.Clock.Paused,"Step failed");
+            yield return Press("Tools/Stone");
+            yield return Shot("Place");
+            yield return Tap(Key.F1);
+            yield return Shot("Help");
+            Require(game.Hud.Modal && game.Input.Current==Tool.Stone,"Tool and help");
+            yield return Tap(Key.Escape);
+            yield return Tap(Key.H);
+            yield return Shot("Free");
+            Require(!game.Hud.Visible,"Hide");
+            yield return Tap(Key.H);
+            yield return RestartPaused();
+            yield return Shot("Restart");
+            Require(game.Hud.Visible,"Restore HUD");
+        }
+
+        IEnumerator Survey()
+        {
+            yield return RunFor(60);
+            var first=game.World;
+            yield return Press("World/New world");
+            const string menu="New Basin/Basin Design/";
+            var seed=Control(menu+"Seed").GetComponent<TMP_InputField>();
+            yield return Press(menu+"Seed");
+            seed.text="2147483648";
+            yield return null;
+            Require(!Control(menu+"세계 생성").GetComponent<UnityEngine.UI.Button>().interactable,"Overflow seed");
+            seed.text="4283";
+            yield return Tap(Key.R);
+            Require(game.World==first && game.Hud.Modal && game.Clock.Paused,"Preview input leaked");
+            yield return Shot("Preview");
+            yield return Press(menu+"세계 생성");
+            yield return RunFor(40);
+            var w=game.World;
+            Require(w!=first && game.Options.Seed==4283 && w.Basin.Lake!=first.Basin.Lake,"Generate failed");
+            foreach (var key in new[]{Key.F9,Key.F3,Key.F4,Key.F5,Key.F7,Key.F10,Key.F8})
+            {
+                yield return Tap(key);
+                yield return Shot(key.ToString());
+                if (key==Key.F5) Require(game.View.Submerged,"Below");
+            }
+            yield return Tap(Key.F);
+            var eye=game.Eye.Position;
+            yield return Tap(Key.W);
+            Require(game.Eye.Position==eye,"Camera unlocked");
+            yield return Tap(Key.F);
+            yield return Tap(Key.W);
+            Require(game.Eye.Position!=eye,"Free flight failed");
+            long rev=w.Terrain.Revision;
+            yield return Press("Explore/날씨");
+            yield return Press("Weather/폭우");
+            Require(w==game.World && w.Terrain.Revision==rev && w.Weather.State.TargetRain>.9f,"Weather reset");
+            yield return Shot("Change");
+            yield return Tap(Key.Escape);
+            yield return RunFor(390);
+            yield return Shot("Rain");
+            Require(w.Weather.RainVolume>0 && w.Weather.State.Background.x<0,"Weather did not arrive");
+            Note($"survey={game.Options.Seed} lake={w.Basin.Lake} mouth={w.Basin.Mouth} wind={w.Weather.State.Background} rain={w.Weather.RainVolume:F2}");
+            yield return RestartPaused();
+            Require(game.Options.Seed==4283,"Lost chosen seed");
+        }
+
+        int Count(Occurrence kind,int id=-1)
+        {
+            var events=game.World.Events;
+            int n=0;
+            for (int i=events.First;i<events.Count;i++)
+                if (events[i].Kind==kind && (id<0 || events[i].Source==id)) n++;
+            return n;
+        }
+
+        IEnumerator Works()
+        {
+            yield return RunFor(60);
+            var w=game.World;
+            var b=w.Basin;
+            var lake=b.Lake;
+            game.Eye.SetView(lake+new Vector3(-3,4,-12),lake+Vector3.up*2);
+            yield return Point(Tool.Stone,lake,null,true);
+            yield return Point(Tool.Stone,lake-Vector3.right*2);
+            yield return Tap(Key.Period);
+            var stone=w.Actions.LastPlacement;
+            yield return Point(Tool.Log,lake+Vector3.right*2);
+            yield return Press("Time/Step");
+            var logBody=w.Actions.LastPlacement;
+            Require(stone!=null && logBody!=null && stone!=logBody,"Placements");
+            yield return Press("Tools/Inspect");
+            yield return Shot("Drop");
+            yield return RunFor(67);
+            yield return Shot("Entry");
+            game.Eye.SetView(lake+new Vector3(-3,-3,-6),lake+Vector3.down*2,64);
+            yield return RunFor(33);
+            yield return Shot("Under");
+            yield return RunFor(151);
+            yield return Shot("After");
+            Note($"stone={stone.Position:F3} timber={logBody.Position:F3} entries={Count(Occurrence.Entry)} bed={Count(Occurrence.BedHit)}");
+            Require(Count(Occurrence.Entry)>=2 && stone.Position.y+3<logBody.Position.y && Count(Occurrence.BedHit)>0,"Immersion");
+            yield return Tap(Key.F7);
+            var c=b.Outlet;
+            float level=b.Height(c.x,c.z);
+            var across=new Vector3(1,0,-(b.Shape.Channel(c.z+2)-b.Shape.Channel(c.z-2))*.25f).normalized;
+            game.Eye.SetView(c+new Vector3(0,34,7),c,63);
+            yield return Point(Tool.Raise,c-across*13,c+across*13);
+            yield return RunFor(125);
+            float crest=b.Height(c.x,c.z);
+            yield return Shot("Dam");
+            yield return Point(Tool.Dig,c);
+            yield return RunFor(126);
+            float cut=b.Height(c.x,c.z);
+            Note($"dam={level:F3}..{crest:F3}..{cut:F3} current={b.Sample(c).Current:F3}");
+            Require(crest>level+1 && cut<crest-1,"Sweep did not change the outlet");
+            yield return Shot("Gate");
+            yield return Tap(Key.F3);
+            var rock=w.Pieces.Headstone;
+            var a=rock.Position-Vector3.up*(rock.Size.y*.5f)+Vector3.right*1.38f;
+            yield return Point(Tool.Dig,a);
+            yield return Press("Tools/Inspect");
+            yield return RunFor(51);
+            Note($"cliff={rock.Support} motion={rock.Position-rock.Origin:F2} angle={Quaternion.Angle(rock.Rotation,rock.Basis):F1}");
+            yield return Shot("Turn");
+            yield return RunFor(156);
+            yield return Shot("Fall");
+            Require((rock.Position-rock.Origin).magnitude>1,"No separation from cliff");
+            yield return ExampleKey(Example.Pier);
+            var before=Count(Occurrence.Release)+Count(Occurrence.Break);
+            yield return RunFor(72);
+            yield return Shot("Pier");
+            yield return Tap(Key.F5);
+            yield return RunFor(84);
+            yield return Shot("Piles");
+            Note($"supports={before}..{Count(Occurrence.Release)+Count(Occurrence.Break)} pier={w.Pieces.PierEnd.Position:F3}");
+            Require(game.View.Submerged && Count(Occurrence.Release)+Count(Occurrence.Break)>before,"No pier response");
+        }
+
+        void SetControl(int index,float value)
+        {
+            Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+        }
+
+        IEnumerator Materials()
+        {
+            yield return RunFor(48);
+            yield return Tap(Key.F4);
+            var w=game.World;
+            var p=w.Pieces.PierEnd.Position;
+            yield return Point(Tool.Wind,p,p+Vector3.forward*3);
+            yield return Point(Tool.Rain,p);
+            yield return Press("Tools/Inspect");
+            yield return Shot("Calm");
+            yield return RunFor(65);
+            yield return Shot("Gust");
+            yield return RunFor(153);
+            yield return Shot("Storm");
+            Note($"rain={w.Weather.RainVolume:F2} gust={w.Weather.State.Gust:F2} air={w.Weather.At(p)}");
+            Require(w.Weather.RainVolume>0 && Count(Occurrence.Gust)>0,"Local weather");
+            yield return Tap(Key.X);
+            foreach (bool wet in new[]{false,true})
+            {
+                yield return RestartPaused();
+                w=game.World;
+                var board=w.Pieces.PierEnd;
+                p=board.Position+Vector3.up*(board.Size.y*.5f);
+                game.Eye.SetView(p+new Vector3(2.4f,1.41f,1.49f),p+Vector3.up*.4f,46);
+                if (wet) yield return Point(Tool.Rain,p);
+                yield return RunFor(240);
+                yield return Tap(Key.X);
+                float initial=board.Moisture;
+                yield return Press("Tools/Heat");
+                SetControl(0,.44f);
+                SetControl(2,3.5f);
+                yield return Point(Tool.Heat,p);
+                yield return Press("Tools/Inspect");
+                yield return RunFor(209);
+                Note($"wet={wet} initial={initial:F3} board={board.Id} moisture={board.Moisture:F3} burning={board.Heat.Burning} char={board.Char:F3} K={board.Temperature:F1}");
+                yield return Shot(wet?"Damp":"Kindled");
+                Require(board.Heat.Burning!=wet,"Wet/dry ignition");
+                yield return Point(Tool.Rain,p);
+                yield return RunFor(156);
+                yield return Shot(wet?"Wet":"Smoke");
+                Note($"wet={wet} cooled={board.Temperature:F1} burning={board.Heat.Burning} char={board.Char:F3}");
+                Require(!board.Heat.Burning && (wet || board.Char>0 && board.Temperature>295),"Extinguish");
+            }
+        }
+
+        (long air,long ground,long surface) Peaks(Station s)
+        {
+            long a=0,g=0,h=0;
+            float pressure=0,speed=0,wave=0;
+            for (long t=s.Start;t<=s.End;t++)
+            {
+                if (!s.Read(t,out var r)) continue;
+                if (Math.Abs(r.Air)>pressure) { a=t-s.Start;pressure=Math.Abs(r.Air); }
+                if (Math.Abs(r.Ground)>speed) { g=t-s.Start;speed=Math.Abs(r.Ground); }
+                float level=Mathf.Abs(Station.WaterChange(r,s.Initial));
+                if (level>wave) { h=t-s.Start;wave=level; }
+            }
+            Note($"station={s.Anchor:F2} pressure={pressure:F3}@{a} speed={speed:F5}@{g} wave={wave:F4}@{h}");
+            return (a,g,h);
+        }
+
+        IEnumerator Fast()
+        {
+            yield return RunFor(38);
+            yield return ExampleKey(Example.Quake);
+            yield return Tap(Key.I);
+            yield return RunFor(31);
+            yield return Shot("Fronts");
+            var near=Peaks(game.World.Gauges[0]);
+            var far=Peaks(game.World.Gauges[1]);
+            Require(near.air>0 && near.air<far.air && near.ground<far.ground,"Propagation");
+            yield return RunFor(191);
+            yield return Shot("Waves");
+            near=Peaks(game.World.Gauges[0]);
+            Require(near.surface>near.air && near.air>near.ground,"Water did not trail");
+            yield return Tap(Key.I);
+            yield return RestartPaused();
+            yield return ExampleKey(Example.Entry);
+            yield return Tap(Key.F11);
+            var e=game.World.Entry;
+            yield return RunFor(120);
+            Require(game.Eye.Position.y>40000 && game.Eye.Mode==CameraMode.Entry,"No upper approach");
+            yield return Shot("High");
+            yield return RunFor(288);
+            yield return Shot("Approach");
+            yield return RunFor(169);
+            yield return Shot("Fragments");
+            yield return Tap(Key.LeftBracket);
+            yield return RunFor(49);
+            yield return Shot("Crater");
+            yield return Tap(Key.F11);
+            yield return RunFor(55);
+            yield return Shot("Shore");
+            Note($"split={e.Split} water={e.Crossed} time={e.Wet.Time:F6} solid={e.Struck} time={e.Solid.Time:F6} moved={e.Excavated:F2}");
+            Require(e.Split>0 && e.Crossed>0 && e.Struck>0 && e.Solid.Time>e.Wet.Time && game.Eye.Mode==CameraMode.Free,"Entry sequence");
+        }
+
+        IEnumerator Archive()
+        {
+            yield return RunFor(65);
+            yield return ExampleKey(Example.Immersion);
+            long start=game.Clock.Tick;
+            yield return Press("Time/Step");
+            yield return Press("Time/Prev");
+            Require(game.Clock.Speed==.5f && game.Clock.Tick==start+1,"Time controls");
+            yield return RunFor(64);
+            yield return Shot("Above");
+            yield return Press("Time/Normal speed");
+            yield return RunFor(171);
+            var original=game.World;
+            var end=original.Tick;
+            var volume=original.Basin.Water.Volume();
+            yield return Press("Explore/기록");
+            Require(game.Reviewing && game.Clock.Paused && game.World.Tick==end-180,"Timeline");
+            yield return Tap(Key.F5);
+            yield return Shot("Dive");
+            yield return RunFor(39);
+            yield return Shot("Bubbles");
+            yield return Press("Timeline/Recorded lens");
+            yield return Shot("Follow");
+            yield return Press("Timeline/프레임 출력");
+            Control("Frames/In").GetComponent<UnityEngine.UI.Slider>().value=start+56-game.History.First;
+            Control("Frames/Out").GetComponent<UnityEngine.UI.Slider>().value=start+74-game.History.First;
+            game.Export.OutputDirectory=path;
+            long cursor=game.World.Tick;
+            yield return Shot("Output");
+            yield return Press("Frames/PNG 저장");
+            while (game.Export.Active) yield return null;
+            Require(game.Export.Written==10 && game.Export.Saved!=null && cursor==game.World.Tick,"PNG capture "+game.Export.Message);
+            Note($"export={game.Export.Saved} frames={game.Export.Written}");
+            yield return Press("Result/Close");
+            yield return Press("Timeline/여기서 분기");
+            Require(game.InBranch && !game.Reviewing,"No branch");
+            var b=game.World.Basin;
+            game.Eye.SetView(b.Outlet+new Vector3(0,19,5),b.Outlet);
+            yield return Point(Tool.Dig,b.Outlet);
+            yield return Tap(Key.Period);
+            yield return Shot("Cut");
+            yield return Press("Branch/분기 종료 · 원본");
+            Require(!game.InBranch && !game.Reviewing && game.World==original && game.World.Tick==end
+                && game.World.Basin.Water.Volume()==volume,"Original changed");
+            yield return Tap(Key.L);
+            yield return Tap(Key.L);
+            Require(game.World==original && game.Clock.Tick==end,"L toggle");
+            yield return Tap(Key.F7);
+            yield return Point(Tool.Dig,game.World.Basin.Outlet);
+            yield return Tap(Key.Period);
+            Require(Count(Occurrence.Excavate)>0,"Cannot edit after returning");
+            yield return Press("Time/Reset");
+            Require(game.World!=original && game.World.Actions.Pending==0 && game.World.Events.Count==0,"Reset");
+            Note($"first={start} end={end} cursor={cursor} now={game.World.Tick}");
+            yield return Shot("Reset");
+        }
+    }
+}
