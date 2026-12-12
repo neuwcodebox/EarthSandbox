@@ -8,6 +8,7 @@ namespace EarthSandbox
     public sealed class Experiment : IDisposable
     {
         public readonly int Generation;
+        public readonly double ConstructionMs;
         public readonly GameObject Root;
         public readonly PhysicsScene Physics;
         public readonly Basin Basin;
@@ -23,6 +24,7 @@ namespace EarthSandbox
 
         public Experiment(int generation, WorldOptions options, EnvironmentView view)
         {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             Generation = generation;
             scene = SceneManager.CreateScene($"Basin {generation}", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
             Physics = scene.GetPhysicsScene();
@@ -38,6 +40,7 @@ namespace EarthSandbox
                 Land = new Landscape(this, view.Land);
                 Surface = new WaterSurface(this, view.Lake);
                 UnityEngine.Physics.SyncTransforms();
+                ConstructionMs = watch.Elapsed.TotalMilliseconds;
             }
             catch { Dispose(); throw; }
         }

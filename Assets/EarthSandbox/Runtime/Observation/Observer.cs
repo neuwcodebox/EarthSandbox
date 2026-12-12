@@ -3,42 +3,206 @@ using UnityEngine.InputSystem;
 
 namespace EarthSandbox
 {
+    public enum Lookout { Overview, Cliff, Pier, Below, Pines, Outlet, Coast, Aerial }
+    public enum CameraMode { Free, Walk, Fixed, Follow }
+
+    public readonly struct LensPose
+    {
+        public readonly Vector3 Eye, Target;
+        public readonly float Fov;
+
+        public LensPose(Vector3 eye, Vector3 target, float fov = 55)
+        {
+            Eye=eye;
+            Target=target;
+            Fov=fov;
+        }
+    }
+
     /// <summary>The lens and controls use wall time, including during a paused simulation.</summary>
     public sealed class Observer
     {
         public readonly Camera Lens;
         public Vector3 Position => Lens.transform.position;
+        public CameraMode Mode { get; private set; }
+        public Piece Following { get; private set; }
+        public LensPose Pose => new LensPose(Position, Position + Lens.transform.forward, Lens.fieldOfView);
+        public float Sensitivity { get; set; } = 1;
+        public float MoveScale { get; set; } = 1;
         float yaw, pitch;
-        Vector3 velocity;
+        Vector3 velocity, previousTarget;
 
         public Observer(Camera lens)
         {
             Lens = lens;
-            Lens.nearClipPlane = 0.055f;
+            Lens.nearClipPlane = .055f;
             Lens.farClipPlane = 18000;
             SetView(new Vector3(-14, 11, -18), Vector3.zero);
         }
 
+        public void SetMode(CameraMode mode, Piece piece = null)
+        {
+            velocity = Vector3.zero;
+            Following = mode == CameraMode.Follow && piece != null && !piece.Removed ? piece : null;
+            Mode = mode == CameraMode.Follow && Following == null ? CameraMode.Free : mode;
+            if (Following != null)
+            {
+                previousTarget = piece.Position;
+                Aim(piece.Position - Position);
+            }
+        }
+
+        void Aim(Vector3 direction)
+        {
+            Vector3 dir = direction.normalized;
+            yaw = Mathf.Atan2(dir.x,dir.z)*Mathf.Rad2Deg;
+            pitch = -Mathf.Asin(Mathf.Clamp(dir.y,-1,1))*Mathf.Rad2Deg;
+            Lens.transform.rotation = Quaternion.Euler(pitch,yaw,0);
+        }
+
+        public void Restore(LensPose pose) => SetView(pose.Eye,pose.Target,pose.Fov);
+
         public void SetView(Vector3 eye, Vector3 target, float fov = 55)
         {
-            var dir = (target - eye).normalized;
-            yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-            pitch = -Mathf.Asin(dir.y) * Mathf.Rad2Deg;
+            SetMode(CameraMode.Free);
             Lens.fieldOfView = fov;
-            Lens.transform.SetPositionAndRotation(eye, Quaternion.Euler(pitch, yaw, 0));
-            velocity = Vector3.zero;
+            Lens.transform.position = eye;
+            Aim(target-eye);
+        }
+
+        public void Visit(Experiment world, Lookout spot)
+        {
+            var b = world.Basin;
+            var lake = b.Lake;
+            Vector3 eye, target;
+            float fov = 55;
+            switch (spot)
+            {
+                case Lookout.Cliff:
+                    target = world.Pieces.Headstone.Position - Vector3.up*2.5f;
+                    eye = target + new Vector3(22,1.75f,4);
+                    break;
+                case Lookout.Pier:
+                    target = world.Pieces.PierEnd.Position + Vector3.up*.8f;
+                    eye = target + new Vector3(-14.79f,.895f,0);
+                    fov = 64;
+                    break;
+                case Lookout.Below:
+                    target = world.Pieces.PierEnd.Position + new Vector3(-6,-2.5f,0);
+                    eye = world.Pieces.PierEnd.Position + new Vector3(5,0,4);
+                    eye.y = Mathf.Lerp(b.Height(eye.x,eye.z),lake.y,.60f);
+                    if (eye.y > lake.y-.75f)
+                    {
+                        eye = Vector3.Lerp(eye,lake,.5f);
+                        eye.y = Mathf.Lerp(b.Height(eye.x,eye.z),lake.y,.68f);
+                    }
+                    fov = 70;
+                    break;
+                case Lookout.Pines:
+                    target = world.Forest.Focal?.Position ?? b.Grove;
+                    eye = target + new Vector3(-17,0,-4);
+                    eye.y = Mathf.Max(b.Height(eye.x,eye.z)+2.1f,lake.y+3.2f);
+                    break;
+                case Lookout.Outlet:
+                    target = b.Outlet;
+                    eye = target + new Vector3(-9,19,20);
+                    break;
+                case Lookout.Coast:
+                    target = b.Mouth;
+                    eye = target + new Vector3(13,16,-47);
+                    fov = 64;
+                    break;
+                case Lookout.Aerial:
+                    target = b.Outlet - Vector3.forward*23;
+                    eye = lake + new Vector3(-38,142,103);
+                    fov = 61;
+                    break;
+                default:
+                    eye = lake + new Vector3(22,15,-50);
+                    target = lake + new Vector3(-24,9,3);
+                    break;
+            }
+            if (spot != Lookout.Pier && spot != Lookout.Below)
+                eye = Unobstructed(world,eye,target);
+            SetView(eye,target,fov);
+            Constrain(world);
+        }
+
+        static Vector3 Unobstructed(Experiment world, Vector3 eye, Vector3 target)
+        {
+            Vector3 p = eye;
+            for (int i=0;i<10;i++)
+            {
+                if (i > 0)
+                {
+                    float turn = ((i+1)/2) * (i%2==0 ? 1 : -1);
+                    p = target + Quaternion.Euler(0,turn*8,0)*(eye-target) + Vector3.up*(i*1.35f);
+                }
+                p.y = Mathf.Max(p.y,world.Basin.Height(p.x,p.z)+1.76f);
+                Vector3 view = target-p;
+                float span = view.magnitude;
+                bool blocked = world.Physics.Raycast(p,view.normalized,out var _,span*.83f);
+                if (blocked) continue;
+                foreach (var tree in world.Forest.Trees)
+                {
+                    if (tree.Removed) continue;
+                    Vector3 c = tree.Support == Fixing.Rooted ? tree.Origin : tree.Position;
+                    if ((c-p).sqrMagnitude > span*span+500) continue;
+                    float t = Mathf.Clamp(Vector3.Dot(c-p,view)/(span*span),0,.78f);
+                    Vector3 q = p+view*t-c;
+                    if (q.y < -tree.Size.y*.30f || q.y > tree.Size.y*.57f) continue;
+                    float radius = tree.Size.y * (.17f - .14f*q.y/tree.Size.y);
+                    if (q.x*q.x+q.z*q.z < radius*radius)
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (!blocked) break;
+            }
+            return p;
         }
 
         public void Fly(Vector3 localMove, Vector2 look, float speed, float dt)
         {
+            if (Mode == CameraMode.Fixed) return;
             yaw += look.x;
             pitch = Mathf.Clamp(pitch - look.y, -89.9f, 89.9f);
             var rotation = Quaternion.Euler(pitch, yaw, 0);
             var vertical = localMove.y;
             localMove.y = 0;
-            Vector3 movement = rotation * localMove + Vector3.up * vertical;
+            Vector3 movement = Mode == CameraMode.Walk ? Quaternion.Euler(0,yaw,0)*localMove :
+                rotation * localMove + Vector3.up * vertical;
             velocity = Vector3.Lerp(velocity, movement.normalized * speed, 1 - Mathf.Exp(-14 * dt));
             Lens.transform.SetPositionAndRotation(Position + dt * velocity, rotation);
+        }
+
+        public void Constrain(Experiment world)
+        {
+            Vector3 p = Position;
+            if (Following != null)
+            {
+                if (Following.Removed || !Following.Node) SetMode(CameraMode.Free);
+                else
+                {
+                    Vector3 target = Following.Position;
+                    p += target - previousTarget;
+                    previousTarget = target;
+                }
+            }
+            float bed = Basin.Contains(p.x,p.z) ? world.Basin.Height(p.x,p.z) :
+                world.Basin.Shape.Elevation(new Unity.Mathematics.float2(p.x,p.z));
+            if (Mode == CameraMode.Walk)
+            {
+                float floor = bed;
+                if (world.Physics.Raycast(p+Vector3.up*.45f, Vector3.down, out var hit, 4f))
+                    floor = Mathf.Max(floor,hit.point.y);
+                p.y = floor+1.67f;
+            }
+            else p.y = Mathf.Max(p.y,bed+.17f);
+            Lens.transform.position=p;
+            Lens.nearClipPlane = Mathf.Clamp((p.y-300)*.001f,.055f,16);
+            Lens.farClipPlane = Mathf.Max(18000, p.y * 4);
         }
 
         public void ReadInput(float dt)
@@ -48,8 +212,9 @@ namespace EarthSandbox
             if (k == null || m == null) return;
             var motion = new Vector3(k.dKey.ReadValue() - k.aKey.ReadValue(),
                 k.eKey.ReadValue() - k.qKey.ReadValue(), k.wKey.ReadValue() - k.sKey.ReadValue());
-            var delta = m.rightButton.isPressed ? m.delta.ReadValue() * (0.125f * Lens.fieldOfView / 55) : Vector2.zero;
-            Fly(motion, delta, k.shiftKey.isPressed ? 54 : k.ctrlKey.isPressed ? 1.5f : 11, dt);
+            var delta = m.rightButton.isPressed ? m.delta.ReadValue() * (Sensitivity*.125f * Lens.fieldOfView / 55) : Vector2.zero;
+            float baseSpeed = Mode == CameraMode.Walk ? 4.8f : Mathf.Max(11,Position.y*.14f);
+            Fly(motion,delta,MoveScale*(k.shiftKey.isPressed ? baseSpeed*5 : k.ctrlKey.isPressed ? 1.5f : baseSpeed),dt);
         }
     }
 }

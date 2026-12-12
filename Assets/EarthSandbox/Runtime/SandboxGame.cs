@@ -20,9 +20,15 @@ namespace EarthSandbox
 
         void Start()
         {
+            if (!Application.isEditor)
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 120;
+            }
             Eye = new Observer(GetComponent<Camera>());
             View = new EnvironmentView(Eye.Lens);
             Restart();
+            PlayerCheck.Begin(this);
         }
 
         public void Restart()
@@ -38,7 +44,7 @@ namespace EarthSandbox
             World = next;
             simulate = World.Step;
             Clock.Reset();
-            Eye.SetView(World.Basin.Lake + new Vector3(22, 15, -50), World.Basin.Lake + new Vector3(-24, 9, 3));
+            Eye.Visit(World,Lookout.Overview);
             View.Present(World, Eye.Position);
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
@@ -52,6 +58,13 @@ namespace EarthSandbox
             var k = Keyboard.current;
             if (k != null)
             {
+                for (int i=0; i<= (int)Lookout.Aerial; ++i)
+                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
+                if (k.gKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Walk ? CameraMode.Free : CameraMode.Walk);
+                if (k.fKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Fixed ? CameraMode.Free : CameraMode.Fixed);
+                if (k.leftBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Max(1f/32,Clock.Speed*.5f);
+                if (k.rightBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Min(4,Clock.Speed*2);
+                if (k.backslashKey.wasPressedThisFrame) Clock.Speed = 1;
                 if (k.rKey.wasPressedThisFrame) { Restart(); return; }
                 if (k.nKey.wasPressedThisFrame)
                 {
@@ -69,10 +82,14 @@ namespace EarthSandbox
                 if (k.periodKey.wasPressedThisFrame) Clock.SingleStep(simulate);
             }
             Clock.Advance(elapsed, simulate);
+            Eye.Constrain(World);
             World.Surface.Upload(World.Tick);
             World.Forest.Draw(Eye.Lens);
             View.Present(World, Eye.Position);
         }
+
+        internal Action VerifyFrame;
+        void LateUpdate() => VerifyFrame?.Invoke();
 
         void OnApplicationQuit() => quitting = true;
         void OnDestroy()

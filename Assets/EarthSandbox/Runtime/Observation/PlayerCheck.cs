@@ -1,0 +1,212 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Profiling;
+using UnityEngine.Rendering;
+
+namespace EarthSandbox
+{
+    /// <summary>Opt-in Player validation. No frame captures run during timing samples.</summary>
+    internal sealed class PlayerCheck
+    {
+        readonly SandboxGame game;
+        readonly string mode, path;
+        readonly StringBuilder log = new StringBuilder();
+        readonly FrameTiming[] timings = new FrameTiming[1];
+        readonly System.Diagnostics.Process process;
+        int errors;
+        double boot;
+        RenderPipeline.StandardRequest request;
+        RenderTexture buffer;
+        int rendered;
+
+        PlayerCheck(SandboxGame game, string mode, string path)
+        {
+            this.game = game;
+            this.mode = mode;
+            this.path = path;
+            Directory.CreateDirectory(path);
+            process = System.Diagnostics.Process.GetCurrentProcess();
+        }
+
+        public static void Begin(SandboxGame game)
+        {
+            if (Application.isEditor) return;
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args,"-earth-verify");
+            if (i < 0 || i+1 >= args.Length) return;
+            int folder = Array.IndexOf(args,"-earth-out");
+            string output = folder>=0 && folder+1<args.Length ? args[folder+1] :
+                Path.Combine(Application.persistentDataPath,"Check",DateTime.UtcNow.ToString("yyyyMMddHHmmss"));
+            Application.runInBackground = true;
+            var check = new PlayerCheck(game,args[i+1],output);
+            check.buffer = new RenderTexture(Screen.width,Screen.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
+            check.buffer.Create();
+            check.request = new RenderPipeline.StandardRequest { destination = check.buffer };
+            game.Eye.Lens.enabled = false;
+            game.VerifyFrame = check.Render;
+            game.StartCoroutine(check.Run());
+        }
+
+        void Render()
+        {
+            RenderPipeline.SubmitRenderRequest(game.Eye.Lens,request);
+            rendered++;
+        }
+
+        void CountErrors(string message,string stack,LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Assert || type == LogType.Exception) errors++;
+        }
+
+        void Note(FormattableString message)
+        {
+            string line = message.ToString(CultureInfo.InvariantCulture);
+            log.AppendLine(line);
+            Debug.Log("EarthCheck "+line);
+        }
+
+        IEnumerator Run()
+        {
+            Application.logMessageReceived += CountErrors;
+            boot = Time.realtimeSinceStartupAsDouble;
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            {
+                Debug.LogError("EarthCheck requires a graphics device");
+                Application.Quit(2);
+                yield break;
+            }
+            yield return null;
+            Note($"unity={Application.unityVersion} development={Debug.isDebugBuild} mode={mode} pid={process.Id} graphics={SystemInfo.graphicsDeviceType} gpu={SystemInfo.graphicsDeviceName} driver={SystemInfo.graphicsDeviceVersion}");
+            Note($"cpu={SystemInfo.processorType} ramMB={SystemInfo.systemMemorySize} vramMB={SystemInfo.graphicsMemorySize} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} vsync={QualitySettings.vSyncCount} cap={Application.targetFrameRate}");
+            var lens = game.Eye.Lens;
+            var world = game.World;
+            Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
+            double initial = world.Basin.Water.Volume();
+            double at = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume;
+            switch (mode)
+            {
+                case "tour": yield return Tour(); break;
+                case "weather":
+                    world.Weather.Set(new Vector2(-12,5),.94f,.91f);
+                    yield return Measure(360,1080); break;
+                case "quiet": yield return Measure(240,1200); break;
+                default:
+                    Debug.LogError("Unrecognised EarthCheck mode: "+mode);
+                    break;
+            }
+            if (world == game.World)
+            {
+                double added = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume - at;
+                Note($"water={world.Basin.Water.Volume():F4} input={added:F4} residual={world.Basin.Water.Volume()-initial-added:F4} m3");
+            }
+            game.VerifyFrame = null;
+            buffer.Release();
+            UnityEngine.Object.Destroy(buffer);
+            Application.logMessageReceived -= CountErrors;
+            Note($"requests={rendered} mode=HDRP.StandardRequest");
+            Note($"errors={errors} end={Time.realtimeSinceStartupAsDouble:F4}");
+            File.WriteAllText(Path.Combine(path,"report.txt"),log.ToString(),Encoding.UTF8);
+            process.Dispose();
+            Application.Quit(errors==0 ? 0 : 2);
+        }
+
+        IEnumerator Shot(string name)
+        {
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            var previous = RenderTexture.active;
+            var texture = new Texture2D(buffer.width,buffer.height,TextureFormat.RGB24,false);
+            try
+            {
+                RenderTexture.active = buffer;
+                texture.ReadPixels(new Rect(0,0,buffer.width,buffer.height),0,0,false);
+                File.WriteAllBytes(Path.Combine(path,name+".png"),texture.EncodeToPNG());
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                UnityEngine.Object.Destroy(texture);
+            }
+            Note($"shot={name} tick={game.World.Tick} eye={game.Eye.Position} submerged={game.View.Submerged}");
+        }
+
+        IEnumerator Tour()
+        {
+            game.Clock.Pause(true);
+            foreach (Lookout point in Enum.GetValues(typeof(Lookout)))
+            {
+                game.Eye.Visit(game.World,point);
+                yield return Shot(point.ToString());
+                if (point==Lookout.Below && !game.View.Submerged) Debug.LogError("Submerged viewpoint missed the water");
+            }
+            game.Eye.Visit(game.World,Lookout.Pier);
+            game.World.Weather.Set(new Vector2(-12,5),.94f,.91f);
+            long target = game.World.Tick+360;
+            game.Clock.Pause(false);
+            while (game.World.Tick<target) yield return null;
+            game.Clock.Pause(true);
+            yield return Shot("Storm");
+        }
+
+        IEnumerator Measure(int warmup, int ticks)
+        {
+            while (game.World.Tick < warmup)
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                yield return null;
+            }
+
+            var durations = new List<double>(4096);
+            var csv = new StringBuilder(270000);
+            csv.AppendLine("tick,ms,main,render,wait,gpu,limited");
+            int before = rendered;
+            long start = game.World.Tick;
+            double time = Time.realtimeSinceStartupAsDouble, previous = time;
+            long peak = 0, ram = 0;
+            int limited = 0, valid = 0;
+            double main = 0, draw = 0, gpu = 0, wait = 0;
+            while (game.World.Tick-start < ticks)
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                yield return null;
+                double now = Time.realtimeSinceStartupAsDouble;
+                double dt = (now-previous)*1000;
+                previous = now;
+                durations.Add(dt);
+                if (game.Clock.Limited) limited++;
+                FrameTiming ft = default;
+                if (FrameTimingManager.GetLatestTimings(1,timings)>0)
+                {
+                    ft = timings[0];
+                    main += ft.cpuMainThreadFrameTime;
+                    draw += ft.cpuRenderThreadFrameTime;
+                    gpu += ft.gpuFrameTime;
+                    wait += ft.cpuMainThreadPresentWaitTime;
+                    valid++;
+                }
+                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6}\n",
+                    game.World.Tick,dt,ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
+                    ft.gpuFrameTime,game.Clock.Limited?1:0);
+                if (durations.Count%48==1)
+                {
+                    process.Refresh();
+                    peak = Math.Max(peak,process.WorkingSet64);
+                    ram = Math.Max(ram,Profiler.GetTotalAllocatedMemoryLong());
+                }
+            }
+            double wall = previous-time;
+            int count = durations.Count;
+            if (rendered-before < count-1) Debug.LogError("Missing renders in player sample");
+            durations.Sort();
+            int p99 = Mathf.Clamp(Mathf.CeilToInt(.99f*count)-1,0,count-1);
+            Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
+            Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/valid:F3} ms residentMiB={peak>>20} allocatedMiB={ram>>20}");
+            File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
+        }
+    }
+}

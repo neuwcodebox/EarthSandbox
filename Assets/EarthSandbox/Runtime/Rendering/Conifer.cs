@@ -18,9 +18,8 @@ namespace EarthSandbox
 
         public Conifer()
         {
-            Material = EnvironmentView.Make("EarthNeedles");
-            Material.enableInstancing = true;
-            Material.SetTexture("_Pine", Resources.Load<Texture2D>("Surface/Pine"));
+            // The serialized material keeps the instancing variant in non-development Players.
+            Material = new Material(Resources.Load<Material>("Surface/Stand"));
             for (int i = 0; i < Meshes.Length; ++i) Meshes[i] = Make(i % Varieties, i / Varieties);
         }
 
