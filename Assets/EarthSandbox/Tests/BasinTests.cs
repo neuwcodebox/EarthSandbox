@@ -28,6 +28,18 @@ namespace EarthSandbox.Tests
             Assert.AreNotEqual(first.Height(-75, 100), other.Height(-75, 100));
         }
 
+        [Test]
+        public void NegativeOneDoesNotAliasTheZeroSeed()
+        {
+            var options = WorldOptions.Default;
+            options.Seed = 0;
+            var zero = new Geography(options);
+            options.Seed = -1;
+            var other = new Geography(options);
+            Assert.AreNotEqual(zero.Shore(10),other.Shore(10));
+            Assert.AreNotEqual(zero.Lake,other.Lake);
+        }
+
         [TestCase(1729, .48f)]
         [TestCase(4283, .48f)]
         [TestCase(0, 0)]

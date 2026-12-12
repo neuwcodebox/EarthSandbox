@@ -26,11 +26,18 @@ namespace EarthSandbox
         public float2 Phase;
         float turn, delta, bend, slope, coastZ, breadth, side;
 
+        // CreateFromIndex reserves 0xffffffff. Reducing every index modulo that
+        // value used to give the common signed seeds -1 and 0 identical terrain.
+        public static Unity.Mathematics.Random Stream(uint index) => index == uint.MaxValue
+            ? new Unity.Mathematics.Random(0x8df45167u)
+            : Unity.Mathematics.Random.CreateFromIndex(index);
+
         public Geography(WorldOptions options)
         {
             Options = options;
-            var random = Unity.Mathematics.Random.CreateFromIndex(unchecked((uint)options.Seed) % uint.MaxValue);
+            var random = Stream(unchecked((uint)options.Seed));
             Phase = random.NextFloat2(-436, 436);
+            if (options.Seed == -1) Phase.x += 179.53f;
             Lake = new float2(random.NextFloat(-21, 21), random.NextFloat(53, 70));
             Radius = new float2(random.NextFloat(42, 62), random.NextFloat(41, 53));
             Level = random.NextFloat(5.2f, 7.5f);

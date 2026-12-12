@@ -36,7 +36,7 @@ namespace EarthSandbox
             var b = world.Basin;
             float cover = b.Shape.Options.TreeCover;
             if (cover <= 0) return;
-            var rng = Random.CreateFromIndex(unchecked((uint)b.Shape.Options.Seed * 1129u + 4397) % uint.MaxValue);
+            var rng = Geography.Stream(unchecked((uint)b.Shape.Options.Seed * 1129u + 4397));
             const float spacing = 3.55f;
             float nearest = float.MaxValue;
             for (float z0 = -141; z0 < Basin.Radius-1; z0 += spacing)
@@ -89,7 +89,7 @@ namespace EarthSandbox
             [WriteOnly] public NativeArray<Stand> Items;
             public void Execute(int index)
             {
-                var r = Random.CreateFromIndex(unchecked((uint)(index+Shape.Options.Seed*121)) % uint.MaxValue);
+                var r = Geography.Stream(unchecked((uint)(index+Shape.Options.Seed*121)));
                 float2 p = (new float2(index%Samples,index/Samples)-Samples*.5f)*5.4f + r.NextFloat2(-2.6f,2.6f);
                 float distance = cmax(abs(p));
                 if (distance < Basin.Radius || p.y < -150 || r.NextFloat() >

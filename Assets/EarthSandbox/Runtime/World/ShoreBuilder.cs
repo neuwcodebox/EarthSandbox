@@ -8,7 +8,7 @@ namespace EarthSandbox
     {
         public static void Build(Basin basin, PieceStore pieces)
         {
-            var rng = Random.CreateFromIndex(unchecked((uint)basin.Shape.Options.Seed * 179u + 37) % uint.MaxValue);
+            var rng = Geography.Stream(unchecked((uint)basin.Shape.Options.Seed * 179u + 37));
             Bluff(basin, pieces, ref rng);
             Landing(basin, pieces, ref rng);
             Talus(basin, pieces, ref rng);
