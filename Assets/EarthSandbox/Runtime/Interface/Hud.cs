@@ -8,14 +8,14 @@ namespace EarthSandbox
 {
     public sealed partial class Hud : IDisposable
     {
-        enum Page { None, World, Views, Weather, Examples, Help, Settings }
+        enum Page { None, World, Views, Weather, Examples, Help, Settings, Frames }
         readonly SandboxGame game;
         readonly Skin ui;
         readonly WorldMenu worldMenu;
         readonly TextMeshProUGUI seed,clock,rate,notice;
         readonly Glyph pause;
         readonly RectTransform dock, status, shade;
-        readonly RectTransform[] pages=new RectTransform[7];
+        readonly RectTransform[] pages=new RectTransform[8];
         readonly UnityEngine.UI.Button[] choices;
         readonly TextMeshProUGUI[] names;
         readonly Glyph[] icons;
@@ -26,7 +26,7 @@ namespace EarthSandbox
         Page open;
         int generation;
         bool pausedBeforeMenu;
-        public bool Modal => open==Page.World || open==Page.Help || open==Page.Settings;
+        public bool Modal => open==Page.World || open==Page.Help || open==Page.Settings || open==Page.Frames;
         public bool Visible => ui.Root.gameObject.activeSelf;
         public bool PointerBlocked => Modal || Mouse.current==null || ui.Over(Mouse.current.position.ReadValue());
 
@@ -35,21 +35,21 @@ namespace EarthSandbox
             this.game=game;
             ui=new Skin();
             var top=ui.Panel(ui.Root,"World",20,20,242,54);
-            var home=ui.Press(top,"New world",5,5,232,44,()=>Toggle(Page.World));
+            home=ui.Press(top,"New world",5,5,232,44,()=>Toggle(Page.World));
             ui.Icon(home.transform,Mark.World,7,4,36,Sun);
             ui.Label(home.transform,"EarthSandbox",53,2,151,24,19,Paper,true);
             seed=ui.Label(home.transform,"",54,25,150,17,12.5f,Subtle);
             ui.Icon(home.transform,Mark.Down,201,13,18,Subtle);
 
-            var controls=ui.Panel(ui.Root,"Explore",271,20,440,54);
+            var controls=ui.Panel(ui.Root,"Explore",271,20,530,54);
             MenuKey(controls,"시점",Mark.Compass,6,Page.Views);
-            MenuKey(controls,"날씨",Mark.Weather,96,Page.Weather);
-            MenuKey(controls,"실험",Mark.Lab,186,Page.Examples);
+            weatherKey=MenuKey(controls,"날씨",Mark.Weather,96,Page.Weather);
+            exampleKey=MenuKey(controls,"실험",Mark.Lab,186,Page.Examples);
             var meter=ui.Press(controls,"계측",276,6,84,42,()=>{ Close(); ShowMeters(!showingMeters); });
             ui.Icon(meter.transform,Mark.Wave,9,10,22,Subtle);
             ui.Label(meter.transform,"계측",39,0,41,42,15,Paper,true);
-            ui.Separator(controls,365,13,1,28);
-            ui.Symbol(controls,Mark.Help,383,7,40,()=>Toggle(Page.Help),out _);
+            ui.Separator(controls,455,13,1,28);
+            ui.Symbol(controls,Mark.Help,473,7,40,()=>Toggle(Page.Help),out _);
 
             var timing=ui.Panel(ui.Root,"Time",-20,20,427,54,TR);
             ui.Symbol(timing,Mark.Pause,7,7,40,game.TogglePause,out pause,true);
@@ -102,17 +102,19 @@ namespace EarthSandbox
             BuildExamples();
             BuildHelp();
             BuildSettings();
+            BuildHistory(controls);
             worldMenu=new WorldMenu(ui,game,Close);
             pages[(int)Page.World]=worldMenu.Root;
             generation=game.World.Generation;
             Update();
         }
 
-        void MenuKey(RectTransform group,string name,Mark mark,float x,Page page)
+        UnityEngine.UI.Button MenuKey(RectTransform group,string name,Mark mark,float x,Page page)
         {
             var button=ui.Press(group,name,x,6,84,42,()=>Toggle(page));
             ui.Icon(button.transform,mark,9,10,22,Subtle);
             ui.Label(button.transform,name,39,0,41,42,15,Paper,true);
+            return button;
         }
 
         RectTransform Panel(Page page,string name,float x,float y,float w,float h,bool modal=false)
@@ -189,6 +191,12 @@ namespace EarthSandbox
             if (keyboard.f1Key.wasPressedThisFrame) { Toggle(Page.Help); return true; }
             if (!Modal)
             {
+                if (keyboard.lKey.wasPressedThisFrame) { Review(); return true; }
+                if (keyboard.escapeKey.wasPressedThisFrame && game.Reviewing && !game.Input.Selection.Valid)
+                {
+                    game.ReturnToLive();
+                    return true;
+                }
                 if (keyboard.hKey.wasPressedThisFrame) SetVisible(!Visible);
                 if (keyboard.tabKey.wasPressedThisFrame) Toggle(Page.Views);
                 if (keyboard.mKey.wasPressedThisFrame) Toggle(Page.World);
@@ -219,13 +227,14 @@ namespace EarthSandbox
                 ShowMeters(false);
             }
             worldMenu.Update();
+            RefreshHistory();
             var time=game.Clock;
             long tick=time.Tick;
             long hundredths=tick*100/SimulationClock.Frequency;
             clock.SetText("{0:00}:{1:00}.{2:00}",hundredths/6000,hundredths/100%60,hundredths%100);
             pause.Mark=time.Paused ? Mark.Play : Mark.Pause;
-            int queue=game.World.Actions.Pending;
-            bool full=game.World.Actions.SkyFull;
+            int queue=game.Reviewing ? 0 : game.World.Actions.Pending;
+            bool full=!game.Reviewing && game.World.Actions.SkyFull;
             bool note=queue>0 || time.Paused || time.Limited || full;
             if (note!=status.gameObject.activeSelf) status.gameObject.SetActive(note);
             if (note) notice.text=full ? "천체 경로가 가득 찼습니다   ·   진행 후 추가" : queue>0 ? $"입력 {queue}건 대기 중   ·   진행 시 적용   /   Esc 취소" :

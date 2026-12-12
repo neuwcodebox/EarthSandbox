@@ -270,4 +270,109 @@ public static class CheckHud
         if (g.World.Weather.State.TargetRain<.9f) throw new Exception("Storm not applied");
         return $"new world {g.Options.Seed}, generation {g.World.Generation}, rain {g.World.Weather.State.TargetRain}";
     }
+
+    public static async System.Threading.Tasks.Task<string> Recorded()
+    {
+        var g=Game;
+        g.ReturnToLive();
+        g.ReturnToOriginal();
+        g.Hud.SetVisible(true);
+        g.Hud.Close();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        Examples.Begin(g,Example.Immersion);
+        for (int i=0;i<252;i++)
+        {
+            g.AdvanceOne();
+            if (i%32==0) await System.Threading.Tasks.Task.Yield();
+        }
+        var w=g.World;
+        g.Hud.Update();
+        Click("Explore/기록");
+        g.Hud.Update();
+        if (!g.Reviewing || g.World==w || !g.Clock.Paused || g.Clock.Tick!=72) throw new Exception("Open timeline");
+        return $"{g.History.First}..{g.History.Last} at {g.World.Tick}";
+    }
+
+    public static string Marked()
+    {
+        var g=Game;
+        Click("Timeline/Event 0");
+        if (g.History.Marks[0].Kind!=Occurrence.Entry || g.Clock.Tick!=g.History.Marks[0].Tick-15) throw new Exception($"Not before entry: {g.Clock.Tick}");
+        Click("Timeline/Next");
+        if (g.History.Marks[1].Kind!=Occurrence.BedHit || g.Clock.Tick!=g.History.Marks[1].Tick-15) throw new Exception("Not before bed");
+        g.Hud.Update();
+        var slide=Find("Timeline/Seek").GetComponent<Slider>();
+        slide.value=72;
+        Click("Time/Step");
+        if (g.World.Tick!=73 || g.Clock.Tick!=73 || !g.Clock.Paused) throw new Exception("Frame advance");
+        return "entry -> bed -> step 73";
+    }
+
+    public static string Frames()
+    {
+        var g=Game;
+        Click("Timeline/프레임 출력");
+        Find("Frames/In").GetComponent<Slider>().value=57;
+        Find("Frames/Out").GetComponent<Slider>().value=94;
+        if (g.Clock.Tick!=73 || !g.Hud.Modal) throw new Exception("Trim controls");
+        return "0.95..1.56s";
+    }
+
+    public static async System.Threading.Tasks.Task<string> Export()
+    {
+        var g=Game;
+        Click("Frames/PNG 저장");
+        if (!g.Export.Active) throw new Exception("No export "+g.Export.Message);
+        while (g.Export.Active) await System.Threading.Tasks.Task.Yield();
+        if (g.Export.Written!=19 || g.Export.Saved==null || g.Clock.Tick!=73 || !g.Clock.Paused)
+            throw new Exception("Output failure "+g.Export.Message+" count "+g.Export.Written);
+        return g.Export.Saved;
+    }
+
+    public static async System.Threading.Tasks.Task<string> CancelExport()
+    {
+        var g=Game;
+        var x=g.Export;
+        if (x.Begin(-2,52,60,1280) || x.Active || string.IsNullOrEmpty(x.Message))
+            throw new Exception("Accepted invalid range");
+        if (x.Begin(55,80,30,1280,false,System.IO.Path.GetFullPath("Tools/CheckHud.cs")) || x.Active || string.IsNullOrEmpty(x.Message))
+            throw new Exception("Path failure");
+        string fail=x.Message;
+        if (!x.Begin(31,190,60,1280)) throw new Exception(x.Message);
+        while (x.Written<2 && x.Active) await System.Threading.Tasks.Task.Yield();
+        Click("Rendering/Progress/출력 중지   Esc");
+        if (x.Active || x.Saved!=null || x.Written>=x.Count || g.Clock.Tick!=73 || !g.Clock.Paused)
+            throw new Exception("Failed to cancel");
+        return fail+" | "+x.Message+" | tick "+g.Clock.Tick;
+    }
+
+    // Run after the reactivated toolbar has been drawn in the new player loop.
+    public static string ForkEdit()
+    {
+        Click("Tools/Dig");
+        Game.Hud.Update();
+        if (Game.Input.Current!=Tool.Dig) throw new Exception("Edit tools unavailable");
+        return "edited";
+    }
+
+    public static string Fork()
+    {
+        var g=Game;
+        var report=GameObject.Find("Observation/Result");
+        if (report) Click("Result/Close");
+        Click("Timeline/여기서 분기");
+        g.Hud.Update();
+        if (g.Reviewing || !g.InBranch || g.Clock.Tick!=60) throw new Exception("Fork");
+        return $"fork {g.World.Tick}";
+    }
+
+    public static string Source()
+    {
+        var g=Game;
+        Click("Branch/분기 종료 · 원본");
+        g.Hud.Update();
+        if (g.InBranch || g.Reviewing || g.Clock.Tick!=252 || g.World.ReadOnly) throw new Exception("Return");
+        return $"origin {g.World.Tick}";
+    }
 }

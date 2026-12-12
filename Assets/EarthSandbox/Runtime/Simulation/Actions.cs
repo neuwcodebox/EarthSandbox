@@ -9,6 +9,7 @@ namespace EarthSandbox
     }
 
     /// <summary>World-space input after picking and before a physics step. No screen or camera dependency.</summary>
+    [System.Serializable]
     public struct Intervention
     {
         public Tool Tool;

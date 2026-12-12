@@ -93,6 +93,7 @@ namespace EarthSandbox
                 try
                 {
                     History.Display(World,tick);
+                    World.Costs?.Mark(Stage.Record);
                     if (tick>=History.Last) Clock.Pause(true);
                 }
                 catch (Exception e)
@@ -158,7 +159,7 @@ namespace EarthSandbox
 
         public bool Seek(long tick)
         {
-            if (!Reviewing || tick<History.First || tick>History.Last) return false;
+            if (!Reviewing || Export.Active || tick<History.First || tick>History.Last) return false;
             try
             {
                 History.Display(World,tick);
@@ -180,6 +181,7 @@ namespace EarthSandbox
         public void ReturnToLive()
         {
             if (!Reviewing) return;
+            Export.Cancel();
             Hud.Close();
             var saved=present;
             present=null;
@@ -189,7 +191,7 @@ namespace EarthSandbox
 
         public bool Branch()
         {
-            if (!CanBranch) return false;
+            if (!CanBranch || Export.Active) return false;
             if (World.Tick!=RestoreTick && !Seek(RestoreTick)) return false;
             try
             {

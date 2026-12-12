@@ -56,7 +56,7 @@ namespace EarthSandbox
             ui.Separator(readout,20,77,282,1);
             details=ui.Label(readout,"",21,89,280,158,15,Paper,false,TextAlignmentOptions.TopLeft);
             details.lineSpacing=8;
-            var pin=ui.Button(readout,"고정   P",19,244,139,39,AddGauge,true);
+            pin=ui.Button(readout,"고정   P",19,244,139,39,AddGauge,true);
             addCaption=pin.GetComponentInChildren<TextMeshProUGUI>();
             follow=ui.Button(readout,"물체 추적   T",165,244,138,39,Track);
             station=ui.Panel(ui.Root,"Lens",20,-23,260,46,BL);
@@ -66,7 +66,7 @@ namespace EarthSandbox
             flight=ui.Panel(ui.Root,"Entry track",-20,87,327,99,TR);
             ui.Icon(flight,Mark.Entry,17,15,23,Sun);
             flightName=ui.Label(flight,"",48,10,142,34,16,Paper,true);
-            var chase=ui.Button(flight,"천체 추적  F11",190,9,126,34,game.Eye.ToggleEntry);
+            var chase=ui.Button(flight,"천체 추적  F11",190,9,126,34,()=>{ ReleaseLens(); game.Eye.ToggleEntry(); });
             followText=chase.GetComponentInChildren<TextMeshProUGUI>();
             telemetry=ui.Label(flight,"",18,44,299,48,14,Subtle);
             telemetry.lineSpacing=4;
@@ -112,6 +112,7 @@ namespace EarthSandbox
 
         void Track()
         {
+            ReleaseLens();
             var p=game.Input.Selection.Part;
             if (game.Eye.Mode==CameraMode.Follow || p==null || p.Removed) game.Eye.SetMode(CameraMode.Free);
             else game.Eye.SetMode(CameraMode.Follow,p);
@@ -176,6 +177,7 @@ namespace EarthSandbox
             var selection=m.Selection;
             bool inspect=m.Current==Tool.Inspect && selection.Valid;
             readout.gameObject.SetActive(inspect);
+            if (inspect && game.Reviewing) station.gameObject.SetActive(false);
             if (!inspect) return;
             var w=game.World;
             var item=selection.Part;

@@ -12,6 +12,7 @@ namespace EarthSandbox
         public Observer Eye { get; private set; }
         public Manipulator Input { get; private set; }
         public Soundscape Sounds { get; private set; }
+        public FrameExport Export { get; private set; }
         public Hud Hud { get; private set; }
 
         public EnvironmentView View { get; private set; }
@@ -32,6 +33,7 @@ namespace EarthSandbox
             View = new EnvironmentView(Eye.Lens);
             Input = new Manipulator(this);
             Sounds = Soundscape.Create(transform);
+            Export = new FrameExport(this);
             Restart();
             Hud = new Hud(this);
             PlayerCheck.Begin(this);
@@ -44,6 +46,7 @@ namespace EarthSandbox
 
         public void Generate(WorldOptions options)
         {
+            Export?.Cancel();
             if (Reviewing) ReturnToLive();
             var next = new Experiment(++generation, options, View);
             Options = options;
@@ -85,12 +88,22 @@ namespace EarthSandbox
             double elapsed = now - previousFrame;
             previousFrame = now;
             var k = Keyboard.current;
-            bool modal = Hud.Keys(k);
-            if (!modal) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
+            bool exporting=Export.Active;
+            if (exporting)
+            {
+                if (k!=null && k.escapeKey.wasPressedThisFrame) Export.Cancel();
+                else Export.Prepare();
+            }
+            bool modal = exporting || Hud.Keys(k);
+            if (!modal && Hud.LockedToRecord && k!=null &&
+                (k.wKey.isPressed || k.sKey.isPressed || k.aKey.isPressed || k.dKey.isPressed ||
+                k.qKey.isPressed || k.eKey.isPressed || k.fKey.wasPressedThisFrame || k.gKey.wasPressedThisFrame ||
+                k.f11Key.wasPressedThisFrame || Mouse.current?.rightButton.isPressed==true)) Hud.ReleaseLens();
+            if (!modal && !Hud.LockedToRecord) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
             if (k != null && !modal)
             {
                 for (int i=0; i<= (int)Lookout.Village; ++i)
-                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
+                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) { Hud.ReleaseLens(); Eye.Visit(World,(Lookout)i); }
                 if (k.f11Key.wasPressedThisFrame) Eye.ToggleEntry();
                 if (k.gKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Walk ? CameraMode.Free : CameraMode.Walk);
                 if (k.fKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Fixed ? CameraMode.Free : CameraMode.Fixed);
@@ -118,6 +131,7 @@ namespace EarthSandbox
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
             if (Reviewing && PlaybackError!=null) ReturnToLive();
+            if (Hud.LockedToRecord) Eye.Restore(History.RecordedEye);
             Eye.Constrain(World);
             Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
             World.Surface.Upload(World.Tick);
@@ -129,12 +143,17 @@ namespace EarthSandbox
         }
 
         internal Action VerifyFrame;
-        void LateUpdate() => VerifyFrame?.Invoke();
+        void LateUpdate()
+        {
+            if (Export.Active) Export.WriteFrame();
+            VerifyFrame?.Invoke();
+        }
 
         void OnApplicationQuit() => quitting = true;
         void OnDestroy()
         {
             Sounds?.Field?.Reset();
+            Export?.Dispose();
             EndHistory();
             World?.Close(quitting);
             Hud?.Dispose();
