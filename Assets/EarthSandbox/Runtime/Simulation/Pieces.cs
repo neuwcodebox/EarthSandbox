@@ -5,6 +5,7 @@ using UnityEngine;
 namespace EarthSandbox
 {
     public enum PieceKind { Rock, Shingle, Clod, Log, Post, Beam, Board, Tree, Stump, Concrete, Metal, Glass, Ice }
+    public enum Finishing { Natural, DarkWood, Siding, Door, Deck, Steel, Seam, Window, Cement }
     public enum Fixing { Free, Resting, Rooted, Fixed, Supported }
 
     /// <summary>Persistent identity and material state outlive the switch from attached to mobile.</summary>
@@ -17,7 +18,11 @@ namespace EarthSandbox
         public readonly Transform Node;
         public readonly MeshRenderer Renderer;
         public readonly Collider Collider;
-        public readonly float Volume, Density;
+        public readonly float Volume;
+        readonly float density;
+        public Finishing Finish;
+        // A folded roof sheet and hollow steel sections do not fill their outer box.
+        public float Density => Finish==Finishing.Seam ? 128 : Finish==Finishing.Steel ? 1380 : density;
         public readonly Vector3 Origin;
         public readonly bool Fragment;
         public int ParentId=-1;
@@ -31,6 +36,7 @@ namespace EarthSandbox
         internal GameObject Roots;
         public readonly Quaternion Basis;
         public int Left = -1, Right = -1;
+        public HingeJoint Crease;
         public Rigidbody Body { get; internal set; }
         public Fixing Support;
         public float Temperature = 288, Moisture = .12f, Char, Damage, Fuel = 1;
@@ -65,7 +71,7 @@ namespace EarthSandbox
             if (kind==PieceKind.Tree) Crown=new Vector2(0,1);
             Shape = geometry ?? shapes.For(kind, variant);
             Fragment=geometry!=null;
-            Density = kind switch
+            density = kind switch
             {
                 PieceKind.Clod => 1550, PieceKind.Glass => 2480, PieceKind.Concrete => 2290,
                 PieceKind.Metal => 7800, PieceKind.Ice => 916, _ => Wood ? 600 : 2630
@@ -80,7 +86,7 @@ namespace EarthSandbox
             }
             else
             {
-                go = Landscape.Attach(parent, Shape.Mesh, shapes.Material);
+                go = Landscape.Attach(parent, Shape.Mesh, kind==PieceKind.Glass ? shapes.Glass : shapes.Material);
                 Renderer = go.GetComponent<MeshRenderer>();
             }
             Node = go.transform;
@@ -115,6 +121,7 @@ namespace EarthSandbox
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
             block.SetVector("_ESLocal",new Vector4(TextureOffset.x,TextureOffset.y,TextureOffset.z,InitialSize.y));
+            block.SetVector("_ESDetail",new Vector4((int)Finish,Variant,Damage,InitialSize.x));
             Renderer.SetPropertyBlock(block);
         }
     }

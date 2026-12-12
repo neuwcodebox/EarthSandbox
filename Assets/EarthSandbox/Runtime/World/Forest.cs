@@ -60,6 +60,7 @@ namespace EarthSandbox
                 int variety = rng.NextInt(0,Conifer.Varieties);
                 float size = tall*Conifer.Diameter(variety);
                 var rotation = Quaternion.Euler(rng.NextFloat(-3,3),rng.NextFloat(360),rng.NextFloat(-4,4));
+                if (world.Settlement.Cleared(x,z)) continue;
                 Vector3 root = new Vector3(x,h-.27f,z);
                 var stem = world.Pieces.Add(PieceKind.Tree, root + rotation*(Vector3.up*(tall*.5f)),
                     new Vector3(size,tall,size), rotation, Fixing.Rooted, variety);

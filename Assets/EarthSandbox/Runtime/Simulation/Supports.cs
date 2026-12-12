@@ -119,10 +119,40 @@ namespace EarthSandbox
 
         static float Sink(Piece support,Vector3 point)
         {
-            if (support==null || !support.Attached || support.Deflection==0) return 0;
+            if (support==null || !support.Attached || support.Position==support.Origin && support.Rotation==support.Basis) return 0;
             Vector3 local=Quaternion.Inverse(support.Basis)*(point-support.Origin);
             Vector3 at=support.Position+support.Rotation*local;
             return point.y-at.y;
+        }
+
+        // A deformed fastener cannot move an attached floor or rail through the ground.
+        // Test the contact envelope before waking PhysX on a one-sided terrain mesh.
+        void SetPose(Piece item,Vector3 pos,Quaternion rot,float dt)
+        {
+            if ((pos-item.Origin).sqrMagnitude>.0009f || Quaternion.Angle(rot,item.Basis)>.33f)
+            {
+                float lift=Clearance(item,pos,rot);
+                if (lift>0)
+                {
+                    pos.y+=lift;
+                    item.Damage+=Mathf.Min(lift*dt*1.2f,dt);
+                    if (item.Damage>=1) { item.LeftBroken=true; item.RightBroken=true; }
+                }
+            }
+            item.Node.SetPositionAndRotation(pos,rot);
+        }
+
+        public float Clearance(Piece item,Vector3 pos,Quaternion rot)
+        {
+            float lift=0;
+            var m=Matrix4x4.TRS(pos,rot,item.Size);
+            foreach (var corner in item.Shape.Hull)
+            {
+                Vector3 q=m.MultiplyPoint3x4(corner);
+                if (!Basin.Contains(q.x,q.z)) continue;
+                lift=Mathf.Max(lift,world.Basin.Height(q.x,q.z)-q.y);
+            }
+            return lift;
         }
 
         public void Step(float dt)
@@ -149,8 +179,8 @@ namespace EarthSandbox
                 {
                     // A rail or post attached directly to its parent follows the deformed frame.
                     var local = Quaternion.Inverse(left.Basis)*(item.Origin-left.Origin);
-                    item.Node.SetPositionAndRotation(left.Position+left.Rotation*local,
-                        left.Rotation*Quaternion.Inverse(left.Basis)*item.Basis);
+                    SetPose(item,left.Position+left.Rotation*local,
+                        left.Rotation*Quaternion.Inverse(left.Basis)*item.Basis,dt);
                     continue;
                 }
 
@@ -191,7 +221,7 @@ namespace EarthSandbox
                 float angle=Mathf.Atan2(sb-sa,Mathf.Max(.05f,delta.magnitude))*Mathf.Rad2Deg;
                 Vector3 pivot=Vector3.Cross(axis,Vector3.down);
                 var rot=Quaternion.AngleAxis(angle,pivot);
-                item.Node.SetPositionAndRotation(item.Origin-Vector3.up*down,rot*item.Basis);
+                SetPose(item,item.Origin-Vector3.up*down,rot*item.Basis,dt);
             }
             loaded=again;
         }

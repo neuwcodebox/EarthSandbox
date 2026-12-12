@@ -23,12 +23,13 @@ namespace EarthSandbox
         const int Variants = 16;
         readonly Shape[] stones = new Shape[Variants];
         readonly Shape beam, bark, pine;
-        public readonly Material Material;
+        public readonly Material Material, Glass;
         internal readonly Mesh[] Roots={ RootPlate.Make(299),RootPlate.Make(1186),RootPlate.Make(931) };
 
         public ShapeLibrary()
         {
             Material = EnvironmentView.Make("EarthSolid");
+            Glass = EnvironmentView.Make("EarthGlass");
             for (int i = 0; i < Variants; ++i)
                 stones[i] = Build(i);
             beam = Build(-1);
@@ -283,6 +284,7 @@ namespace EarthSandbox
             Recycle(pine.Mesh);
             foreach (var mesh in Roots) Recycle(mesh);
             Recycle(Material);
+            Recycle(Glass);
         }
     }
 }

@@ -31,7 +31,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             return o;
         }
 
-        Texture2D _ESMeadow, _ESMeadowN, _ESMoss, _ESMossN, _ESScree, _ESScreeN, _ESStrata, _ESStrataN;
+        Texture2D _ESTrails, _ESMeadow, _ESMeadowN, _ESMoss, _ESMossN, _ESScree, _ESScreeN, _ESStrata, _ESStrataN;
         SamplerState sampler_ESMeadow;
         #define TEX(map,uv) map.Sample(sampler_ESMeadow,uv).rgb
 
@@ -67,6 +67,11 @@ Shader "EarthSandbox/Coastal rock and soil"
             sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
             float3 ground = lerp(soil, sod, meadow);
 
+            float tread = _ESTrails.SampleLevel(sampler_ESMeadow,p.xz/384.5+.5,0).x * interior;
+            tread = smoothstep(.12,.94,tread + (gravel-.5)*.42) * (1-cut);
+            float3 trodden = TEX(_ESScree,q*.64)*float3(1.73,1.41,1.26);
+            ground = lerp(ground,trodden*(.74+.54*patches),tread);
+            meadow *= 1-tread;
             float3 wt = pow(abs(n),4);
             wt /= max(.0001, wt.x+wt.y+wt.z);
             float3 fold = p * float3(.107,.168,.107);

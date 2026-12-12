@@ -13,7 +13,7 @@ namespace EarthSandbox
     /// </summary>
     sealed partial class Traces : IDisposable
     {
-        enum Medium { Droplet, Bubble, Spray, Dust, Silt, Chip, Sheet, Cavity, Smoke, Ember, Fire, Steam, Trail }
+        enum Medium { Droplet, Bubble, Spray, Dust, Silt, Chip, Sheet, Cavity, Smoke, Ember, Fire, Steam, Trail, Shard, Spark }
         const int Capacity=14500;
         const float Gravity=9.81f;
         const MeshUpdateFlags Fast = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices |
@@ -140,6 +140,20 @@ namespace EarthSandbox
                     case Occurrence.Raise:
                     case Occurrence.Contact:
                         bool wet=e.Depth>.055f && e.At.y<e.Surface-.035f;
+                        if (!wet && !submerged && (e.Kind==Occurrence.Contact || e.Kind==Occurrence.Break))
+                        {
+                            Piece p=world.Pieces[e.Source],q=world.Pieces[e.Target];
+                            bool terrain=q==null && e.Kind==Occurrence.Contact;
+                            if (!terrain || p?.Kind==PieceKind.Glass || p?.Kind==PieceKind.Metal)
+                            {
+                                Piece surface=q?.Wood==true || q?.Kind==PieceKind.Metal || q?.Kind==PieceKind.Glass ? q : p;
+                                if (surface!=null && (surface.Wood || surface.Kind==PieceKind.Glass || surface.Kind==PieceKind.Metal))
+                                {
+                                    if (age<1.45f) Splinters(e,surface,age,detail,ref r);
+                                    break;
+                                }
+                            }
+                        }
                         if (wet==submerged && age<(wet?8:4.8f) && (wet || e.Wetness<.98f || e.Kind==Occurrence.Break))
                             Impact(e,age,detail,wet,ref r);
                         break;

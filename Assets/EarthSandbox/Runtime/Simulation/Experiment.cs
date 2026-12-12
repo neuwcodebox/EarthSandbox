@@ -15,6 +15,7 @@ namespace EarthSandbox
         public readonly PieceStore Pieces;
         public readonly ShapeLibrary Shapes;
         public readonly Forest Forest;
+        public readonly Settlement Settlement;
         public readonly Weather Weather;
         public readonly Actions Actions;
         public readonly Dynamics Dynamics;
@@ -44,6 +45,7 @@ namespace EarthSandbox
                 Shapes = view.Shapes;
                 Pieces = new PieceStore(this, Shapes);
                 ShoreBuilder.Build(Basin, Pieces);
+                Settlement = new Settlement(this);
                 Forest = new Forest(this, view);
                 Weather = new Weather(Basin);
                 Events = new Signals(Basin,Weather);
@@ -85,6 +87,7 @@ namespace EarthSandbox
             if (Root) Root.SetActive(false);
             Dynamics?.Dispose();
             Pieces?.Dispose();
+            Settlement?.Dispose();
             Surface?.Dispose();
             Aeration?.Dispose();
             Sediment?.Dispose();

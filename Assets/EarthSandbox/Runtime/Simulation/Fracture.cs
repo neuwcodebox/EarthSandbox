@@ -133,6 +133,7 @@ namespace EarthSandbox
                 }
                 Piece child=world.Pieces.Add(kind,offset+r*shift,size,r,fixing,p.Variant,geometry:shape);
                 child.Splits=p.Splits+1;
+                child.Finish=p.Finish;
                 child.GrainId=p.GrainId;
                 child.BrokenBoughs=p.BrokenBoughs;
                 child.Bough=p.Bough && upperSide;
@@ -161,11 +162,39 @@ namespace EarthSandbox
                 world.Pieces.Redraw(child);
                 return child;
             }
-            Part(lower,lo,false);
-            Part(upper,hi,true);
+            Piece first=Part(lower,lo,false);
+            Piece second=Part(upper,hi,true);
+            if (torn && p.Kind==PieceKind.Glass && p.Splits==0)
+            {
+                // Continue two diverging cracks from the same point of impact.
+                Split(first,surface,r*new Vector3(-.76f,1,0),drive,energy*.25f);
+                Split(second,surface,r*new Vector3(-1,-.19f,0),drive,energy*.31f);
+            }
+            if (torn && p.Kind==PieceKind.Metal && p.Splits==0 && first.Mobile && second.Mobile)
+                Fold(first,second,surface,drive,r*Grain(p));
             world.Events.Add(Occurrence.Break,surface,torn ? drive : outward*1.7f,
                 scale*.45f,Mathf.Max(energy,p.Mass*3.5f),p.Id,outward);
             return true;
+        }
+
+        // Steel can remain connected across a crease. A second severe load tears the hinge.
+        static void Fold(Piece a,Piece b,Vector3 at,Vector3 drive,Vector3 grain)
+        {
+            Vector3 axis=Vector3.Cross(grain,drive).normalized;
+            if (axis.sqrMagnitude<.5f) axis=a.Node.forward;
+            var joint=a.Node.gameObject.AddComponent<HingeJoint>();
+            joint.connectedBody=b.Body;
+            joint.autoConfigureConnectedAnchor=false;
+            joint.anchor=a.Node.InverseTransformPoint(at);
+            joint.connectedAnchor=b.Node.InverseTransformPoint(at);
+            joint.axis=a.Node.InverseTransformDirection(axis);
+            joint.limits=new JointLimits { min=-68,max=68,bounciness=.012f };
+            joint.useLimits=true;
+            joint.breakForce=(a.Mass+b.Mass)*550;
+            joint.breakTorque=(a.Mass+b.Mass)*157;
+            joint.enablePreprocessing=false;
+            a.Crease=joint;
+            b.Crease=joint;
         }
 
         public bool Impact(Piece p,Vector3 hit,Vector3 velocity,Vector3 normal,float energy)
@@ -183,9 +212,10 @@ namespace EarthSandbox
             if (stress<.11f) return false;
             p.Damage=Mathf.Min(1.5f,p.Damage+stress);
             world.Dynamics.Supports.Invalidate();
+            world.Pieces.Redraw(p);
             if (p.Damage<1) return false;
             Vector3 dir=Vector3.Cross(normal,Quaternion.Euler(11,p.Id*61%180,7)*Vector3.right);
-            if (p.Wood) dir=p.Rotation*Grain(p)+dir*.37f;
+            if (p.Wood || p.Kind==PieceKind.Metal) dir=p.Rotation*Grain(p)+dir*.37f;
             if (p.Kind==PieceKind.Glass) dir=p.Rotation*new Vector3(1,.41f+(p.Id%5)*.2f,0);
             return Split(p,hit,dir.normalized,velocity,energy);
         }

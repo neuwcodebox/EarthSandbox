@@ -9,6 +9,46 @@ namespace EarthSandbox
         static readonly Color32 sand=new Color32(148,123,89,255);
         static readonly Color32 suspended=new Color32(59,55,36,255);
 
+        void Splinters(in Signal e,Piece p,float age,float detail,ref Random r)
+        {
+            bool cracked=e.Kind==Occurrence.Break;
+            bool glass=p.Kind==PieceKind.Glass;
+            bool sparks=p.Kind==PieceKind.Metal;
+            float speed=e.Motion.magnitude;
+            if (!cracked && (glass || speed<4.8f || e.Energy<120)) return;
+            int count=(int)(detail*(glass ? p.Splits==0 ? 114 : 18 : sparks ? 27 : 21)*
+                (cracked ? 1 : .17f));
+            Vector3 axis=e.Motion.normalized;
+            Vector3 normal=p.Wood ? p.Node.up : e.Normal;
+            float size=Mathf.Min(.041f,.012f+e.Radius*.053f);
+            for (int i=0;i<count && !Limited;i++)
+            {
+                float phase=r.NextFloat();
+                Vector3 dir=r.NextFloat3Direction();
+                Vector3 v=dir*r.NextFloat(.26f,1)*Mathf.Clamp(speed*.29f,1.42f,5.65f);
+                v+=axis*(speed*.21f)+Vector3.up*.39f;
+                float span=r.NextFloat(.27f,1.35f)*(sparks ? .24f : 1);
+                float width=size*r.NextFloat(.14f,.64f);
+                if (age>=span) continue;
+                var pos=e.At+dir*phase*size+v*age-Vector3.up*(4.905f*age*age);
+                float opacity=Ease((span-age)*8);
+                if (glass)
+                {
+                    float shine=Mathf.Pow(Mathf.Abs(Mathf.Cos(age*28+phase*86)),9);
+                    Streak(Medium.Shard,pos,v-Vector3.up*(Gravity*age),width*(.38f+shine),
+                        Alpha(new Color32(176,220,233,255),opacity*(.36f+.63f*shine)),phase+age*2.5f,.002f);
+                }
+                else if (sparks)
+                    Streak(Medium.Spark,pos,v-Vector3.up*(Gravity*age),width*.24f,
+                        Alpha(new Color32(255,161,37,255),opacity),phase,.018f);
+                else
+                {
+                    Color32 c=phase>.36f ? new Color32(170,112,58,255) : loam;
+                    Streak(Medium.Chip,pos,normal*4+v*1.54f,width*.48f,Alpha(c,opacity),phase+age*.27f,.004f);
+                }
+            }
+        }
+
         void Impact(in Signal e,float age,float detail,bool wet,ref Random r)
         {
             bool soil=e.Kind==Occurrence.Raise || e.Kind==Occurrence.Excavate;

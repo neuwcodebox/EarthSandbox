@@ -4,6 +4,7 @@ Shader "EarthSandbox/Jointed rock and wood"
     {
         _ESFinish("Finish", Vector) = (0,0,0,0)
         _ESSize("Scale", Vector) = (1,1,1,288)
+        _ESDetail("Treatment", Vector) = (0,0,0,0)
         _ESLocal("Original frame", Vector) = (0,0,0,1)
     }
     SubShader
@@ -15,7 +16,7 @@ Shader "EarthSandbox/Jointed rock and wood"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _ESFinish;
-            float4 _ESSize, _ESLocal;
+            float4 _ESSize, _ESLocal, _ESDetail;
         CBUFFER_END
 
         struct Attributes
@@ -84,7 +85,7 @@ Shader "EarthSandbox/Jointed rock and wood"
             }
             else if (kind == 2)
             {
-                bool vertical = _ESSize.y > _ESSize.x;
+                bool vertical = _ESLocal.w > _ESDetail.w;
                 float2 wood = vertical ? float2(p.x + p.z, p.y) : float2(p.z + p.y, p.x);
                 float2 uv = float2(.1 + wood.x * .482 + floor(variation*4.99)*.2, wood.y*.49 + variation);
                 col = TEX(_ESTimber,uv) * float3(2.18,1.6,1.26) * lerp(.77,1.46,variation);
@@ -92,13 +93,35 @@ Shader "EarthSandbox/Jointed rock and wood"
                 col = lerp(col,float3(.24,.135,.067)*(.92+.22*fine),ends);
                 float2 g = TEX(_ESTimberN,uv).xy * 2 - 1;
                 slope = vertical ? float3(g.x,g.y,g.x) : float3(g.y,g.x,g.x);
-                if (!vertical && _ESSize.z > .19)
+                if (_ESDetail.x<.5 && !vertical && _ESSize.z > .19)
                 {
                     float2 pin = abs(p.xz) - float2(.96,.075);
                     float hole = 1 - smoothstep(.009,.015,length(pin));
                     col *= 1 - .73 * (1 - smoothstep(.008,.031,length(pin)));
                     col = lerp(col,float3(.083,.065,.056),hole);
                     wet = max(wet,hole);
+                }
+                if (_ESDetail.x==1) col *= float3(.31,.37,.42);
+                if (_ESDetail.x>=2)
+                {
+                    bool deck = _ESDetail.x==4;
+                    float2 plane = deck ? p.zx : p.xy;
+                    float joint = plane.x*(deck ? 5.45 : 6.62);
+                    float groove = abs(frac(joint)-.5);
+                    float gap = 1-smoothstep(.016,.03+fwidth(joint)*.39,groove);
+                    float slat = Hash21(float2(floor(joint),variation));
+                    float2 tex = plane*float2(.41,.37) + float2(slat,variation);
+                    float3 woodTex = TEX(_ESTimber,tex);
+                    woodTex = lerp(woodTex,float3(.31,.235,.17),.19);
+                    float3 stain = lerp(float3(2.45,1.54,.93),float3(.95,.63,.47),frac(_ESDetail.y*.53));
+                    if (_ESDetail.x==3) stain=float3(.69,.45,.39);
+                    if (deck) stain=float3(1.92,1.54,1.17);
+                    col = woodTex*stain*(.92+.29*slat)*lerp(1,.36,gap);
+                    float grain = Noise(plane*float2(83,2.85));
+                    col *= .89+.27*grain;
+                    float2 texNormal = TEX(_ESTimberN,tex).xy*2-1;
+                    float bevel = gap*(frac(joint)<.5 ? 1 : -1);
+                    slope = deck ? float3(texNormal.y,0,texNormal.x+bevel*.32) : float3(texNormal.x+bevel*.51,texNormal.y,0);
                 }
                 ao = .76 + grains * .21;
             }
@@ -122,6 +145,31 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float2 az = TEX(_ESGraniteN,uv.xy).xy * 2 - 1;
                 slope = (float3(0,ax.y,ax.x)*wt.x + float3(ay.x,0,ay.y)*wt.y + float3(az,0)*wt.z);
                 slope *= (kind == 3 || kind == 4) ? .033 : 1.43;
+                if (_ESDetail.x==5 || _ESDetail.x==6)
+                {
+                    float coat = Noise(p.xz*3.5+p.y*1.8+variation);
+                    float3 enamel = float3(.038,.048,.052);
+                    if (_ESDetail.x==6)
+                    {
+                        float join = p.x*2.57;
+                        float a = abs(frac(join)-.5);
+                        float rib = 1-smoothstep(.009,.026+fwidth(join)*.45,a);
+                        slope.x += rib*(frac(join)>.5 ? .93 : -.87);
+                        enamel = lerp(float3(.059,.083,.094),float3(.263,.074,.036),step(.58,frac(.33*_ESDetail.y)));
+                        enamel *= 1-rib*.55;
+                    }
+                    float exposed=smoothstep(.85,1.08,coat+.12*fine+.03*grains);
+                    col = enamel*(.48+.62*coat+.24*grains);
+                    col = lerp(col,float3(.29,.104,.026),exposed*.22);
+                    wet=max(.58,wet);
+                }
+                if (kind==5)
+                {
+                    float2 form=float2(p.x+p.z,p.y);
+                    float formwork=abs(frac((form.y+variation)*3)-.5);
+                    col *= .82+.21*fine-.26*(1-smoothstep(.005,.015,formwork));
+                    col *= 1-.39*smoothstep(.75,.93,Noise(float2(form.x*38,form.y*2.1)+variation));
+                }
                 ao = lerp(.67,1,saturate(p.y / _ESSize.y + .59));
             }
             if (i.cut>.5)
@@ -155,7 +203,8 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float3 r = reflect(normalize(i.rws),n);
                 float3 sky = lerp(float3(.046,.082,.056), float3(.41,.65,.94), smoothstep(-.18,.38,r.y));
                 float fresnel = pow(1-abs(dot(n,normalize(i.rws))),4);
-                lit += sky * lerp(kind == 4 ? .43 : .089,.8,fresnel);
+                lit += sky * lerp(kind == 4 ? .43 : kind==3 ? .034 : .089,.49,fresnel);
+                if (kind==3) lit+=float3(.62,.56,.47)*pow(saturate(dot(r,_Sunward)),61)*SunMask(i.rws,n,i.pos.xy);
             }
             float heat = smoothstep(655,1320,_ESSize.w + (mottled-.48)*268);
             lit += heat * heat * float3(8,1.34*heat,.09);

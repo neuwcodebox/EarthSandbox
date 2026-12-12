@@ -83,6 +83,7 @@ namespace EarthSandbox
             traces.Render(world,Submerged);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
+            Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
             Shader.SetGlobalVector("_ESSeason", new Vector4(world.Basin.Shape.Options.Season, 0, 0, 0));
             Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);
         }

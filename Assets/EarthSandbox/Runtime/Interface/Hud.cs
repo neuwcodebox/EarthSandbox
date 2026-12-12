@@ -19,7 +19,7 @@ namespace EarthSandbox
         readonly UnityEngine.UI.Button[] choices;
         readonly TextMeshProUGUI[] names;
         readonly Glyph[] icons;
-        readonly string[] sites={"유역 전경","절벽","부두","수중","소나무 숲","호수 유출구","하구와 바다","상공"};
+        readonly string[] sites={"유역 전경","절벽","부두","수중","소나무 숲","호수 유출구","하구와 바다","상공","강가 취락"};
         readonly Parameter[] weather=new Parameter[4];
         readonly Color[] toolColours={Sea,Sea,Sun,Sun,Sun,Sun,Sun,Sea,Sea,Sea,Sun,Sea,Sun,Sun};
         Tool selected=(Tool)(-1);

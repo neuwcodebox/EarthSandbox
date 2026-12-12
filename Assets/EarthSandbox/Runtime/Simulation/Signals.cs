@@ -10,7 +10,7 @@ namespace EarthSandbox
 
     public readonly struct Signal
     {
-        public readonly int Sequence, Source;
+        public readonly int Sequence, Source, Target;
         public readonly long Tick;
         public readonly float Time, Radius, Energy;
         public readonly Occurrence Kind;
@@ -18,10 +18,11 @@ namespace EarthSandbox
         public readonly float Wetness, Depth, Surface;
 
         public Signal(int sequence,long tick,Occurrence kind,Vector3 point,Vector3 motion,Vector3 normal,
-            float radius,float energy,int source,float phase,Vector3 offset,Vector3 axis,Vector3 wind,float wet,SurfaceSample column)
+            float radius,float energy,int source,float phase,Vector3 offset,Vector3 axis,Vector3 wind,float wet,SurfaceSample column,int target=-1)
         {
             Sequence=sequence;
             Source=source;
+            Target=target;
             Tick=tick;
             Time=(tick-1+Mathf.Clamp01(phase))*SimulationClock.StepSeconds;
             Radius=radius;
@@ -58,12 +59,12 @@ namespace EarthSandbox
         public Signal this[int i] => i>=First && i<Count ? entries[i%Slots] : default;
 
         public void Add(Occurrence kind,Vector3 at,Vector3 motion,float radius,float energy,int source=-1,
-            Vector3 normal=default,float phase=1,Vector3 offset=default,Vector3 axis=default)
+            Vector3 normal=default,float phase=1,Vector3 offset=default,Vector3 axis=default,int target=-1)
         {
             var column=basin.Sample(at);
             float wet=column.Depth>.028f && at.y<=column.Level+.016f ? 1 : atmosphere.At(at).z;
             entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,
-                offset,axis,atmosphere.WindAt(at),wet,column);
+                offset,axis,atmosphere.WindAt(at),wet,column,target);
             Count++;
         }
     }

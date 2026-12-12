@@ -100,6 +100,7 @@ namespace EarthSandbox
         public void Remove(Piece p)
         {
             if (p.Removed) return;
+            if (p.Crease) Object.Destroy(p.Crease);
             p.Removed=true;
             p.Node.gameObject.SetActive(false);
             Supports.Invalidate();
@@ -170,7 +171,7 @@ namespace EarthSandbox
                 world.Pieces.Redraw(p);
             }
             world.Events.Add(atBed ? Occurrence.BedHit : Occurrence.Contact,hit.Point,hit.Velocity,radius,
-                energy,p.Id,hit.Normal);
+                energy,p.Id,hit.Normal,target:other);
             if (atBed) world.Sediment.Stir(hit.Point,radius,energy);
             world.Fracture.Impact(p,hit.Point,-hit.Velocity,hit.Normal,energy);
             if (target!=null && !target.Removed)
@@ -195,6 +196,19 @@ namespace EarthSandbox
             {
                 var p=moving[i];
                 if (p.Removed || !p.Mobile) continue;
+                // A fast thin body or a newly raised bed can cross the back of a triangle
+                // in one step. Recover only a centre already behind the surface.
+                Vector3 centre=p.Body.worldCenterOfMass;
+                if (Basin.Contains(centre.x,centre.z) && centre.y<world.Basin.Height(centre.x,centre.z)-.026f)
+                {
+                    float lift=Supports.Clearance(p,p.Position,p.Rotation);
+                    if (lift>0)
+                    {
+                        p.Body.position+=Vector3.up*(lift+.001f);
+                        var v=p.Body.linearVelocity;
+                        if (v.y<0) p.Body.linearVelocity=new Vector3(v.x,0,v.z);
+                    }
+                }
                 float old=p.Moisture;
                 Water.Measure(p);
                 if (!Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);

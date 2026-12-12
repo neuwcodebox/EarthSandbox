@@ -105,6 +105,15 @@ namespace EarthSandbox
             if (!valid) return;
             var pixels=map.GetRawTextureData<Color32>();
             new Atlas { Model=new Geography(pending), Pixels=pixels }.Schedule(pixels.Length,256).Complete();
+            foreach (var plot in Settlement.Plan(new Geography(pending)))
+            {
+                int x=(int)round((plot.x+Basin.Radius)*(Size-1f)/Basin.Span);
+                int z=(int)round((plot.z+Basin.Radius)*(Size-1f)/Basin.Span);
+                for (int r=-2;r<=2;r++)
+                for (int c=-2;c<=2;c++)
+                    pixels[x+c+(z+r)*Size]=max(abs(r),abs(c))<2 ?
+                        new Color32(255,210,129,255) : new Color32(84,57,37,255);
+            }
             map.Apply(false,false);
         }
 

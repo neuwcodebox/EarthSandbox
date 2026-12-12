@@ -66,6 +66,18 @@ Shader "EarthSandbox/Suspended material"
                     result = lerp(base,result,.22+rim*.79)+glint;
                     alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
                 }
+                else if (medium==13)
+                {
+                    float edge=abs(st.x)+st.y*.35+.28*st.x*frac(phase*13);
+                    clip(.54-edge);
+                    result*=.31+.5*sun+pow(abs(sin(phase*21)),8)*4.6;
+                }
+                else if (medium==14)
+                {
+                    clip(1-r);
+                    result*=3.8;
+                    alpha*=1-r;
+                }
                 else if (medium==5) // a grain with a lit facet
                 {
                     float b = st.x*.37+st.y*.59;

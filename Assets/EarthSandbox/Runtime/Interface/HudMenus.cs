@@ -12,7 +12,7 @@ namespace EarthSandbox
 
         void BuildViews()
         {
-            var panel=Panel(Page.Views,"관측 시점",272,84,333,458);
+            var panel=Panel(Page.Views,"관측 시점",272,84,333,493);
             for (int j=0;j<sites.Length;j++)
             {
                 int index=j;
@@ -24,17 +24,17 @@ namespace EarthSandbox
                 ui.Label(b.transform,sites[j],12,0,200,34,15);
                 ui.Label(b.transform,"F"+(j+2),216,0,84,34,14,Subtle,false,TextAlignmentOptions.MidlineRight);
             }
-            ui.Separator(panel,18,351,297,1);
-            ui.Button(panel,"자유",16,364,94,33,()=>Mode(CameraMode.Free));
-            ui.Button(panel,"지상",118,364,94,33,()=>Mode(CameraMode.Walk));
-            ui.Button(panel,"고정",220,364,94,33,()=>Mode(CameraMode.Fixed));
-            var restore=ui.Button(panel,"저장한 곳으로",170,405,145,35,()=>
+            ui.Separator(panel,18,386,297,1);
+            ui.Button(panel,"자유",16,399,94,33,()=>Mode(CameraMode.Free));
+            ui.Button(panel,"지상",118,399,94,33,()=>Mode(CameraMode.Walk));
+            ui.Button(panel,"고정",220,399,94,33,()=>Mode(CameraMode.Fixed));
+            var restore=ui.Button(panel,"저장한 곳으로",170,440,145,35,()=>
             {
                 if (saved.HasValue) game.Eye.Restore(saved.Value);
                 Close();
             });
             restore.interactable=saved.HasValue;
-            ui.Button(panel,"이 시점 저장",16,405,145,35,()=>
+            ui.Button(panel,"이 시점 저장",16,440,145,35,()=>
             {
                 saved=game.Eye.Pose;
                 restore.interactable=true;

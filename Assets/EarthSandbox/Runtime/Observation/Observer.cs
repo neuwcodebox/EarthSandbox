@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 
 namespace EarthSandbox
 {
-    public enum Lookout { Overview, Cliff, Pier, Below, Pines, Outlet, Coast, Aerial }
+    public enum Lookout { Overview, Cliff, Pier, Below, Pines, Outlet, Coast, Aerial, Village }
     public enum CameraMode { Free, Walk, Fixed, Follow }
 
     public readonly struct LensPose
@@ -114,6 +114,18 @@ namespace EarthSandbox
                     target = b.Mouth;
                     eye = target + new Vector3(13,16,-47);
                     fov = 64;
+                    break;
+                case Lookout.Village:
+                    if (world.Settlement.Plots.Length==0)
+                    {
+                        target=b.Outlet;
+                        eye=target+new Vector3(23,17,-21);
+                        break;
+                    }
+                    target=world.Settlement.Plots[0]+Vector3.up*.71f;
+                    eye=target+world.Settlement.Axes[0]*new Vector3(-6.83f,1.34f,-14.2f);
+                    target+=world.Settlement.Axes[0]*Vector3.back*2.35f;
+                    fov=48;
                     break;
                 case Lookout.Aerial:
                     target = b.Outlet - Vector3.forward*23;
