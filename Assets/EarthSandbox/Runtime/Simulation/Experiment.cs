@@ -10,32 +10,49 @@ namespace EarthSandbox
         public readonly int Generation;
         public readonly GameObject Root;
         public readonly PhysicsScene Physics;
+        public readonly Basin Basin;
+        public readonly Landscape Land;
+        public readonly WaterSurface Surface;
         readonly Scene scene;
         bool disposed;
         public long Tick { get; private set; }
         public float Seconds => Tick * SimulationClock.StepSeconds;
 
-        public Experiment(int generation)
+        public Experiment(int generation, WorldOptions options, EnvironmentView view)
         {
             Generation = generation;
             scene = SceneManager.CreateScene($"Basin {generation}", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
             Physics = scene.GetPhysicsScene();
             Root = new GameObject("Watershed");
             SceneManager.MoveGameObjectToScene(Root, scene);
+            try
+            {
+                Basin = new Basin(options);
+                Land = new Landscape(this, view.Land);
+                Surface = new WaterSurface(this, view.Lake);
+                UnityEngine.Physics.SyncTransforms();
+            }
+            catch { Dispose(); throw; }
         }
 
         public void Step(long tick)
         {
             Physics.Simulate(SimulationClock.StepSeconds);
+            Basin.Flow(SimulationClock.StepSeconds);
             Tick = tick;
         }
 
-        public void Dispose()
+        public void Dispose() => Close(false);
+
+        public void Close(bool quitting)
         {
             if (disposed) return;
             disposed = true;
             if (Root) Root.SetActive(false);
-            if (scene.isLoaded && Application.isPlaying) SceneManager.UnloadSceneAsync(scene);
+            Surface?.Dispose();
+            Land?.Dispose();
+            Basin?.Dispose();
+            if (!quitting && scene.isLoaded && Application.isPlaying) SceneManager.UnloadSceneAsync(scene);
         }
     }
 }

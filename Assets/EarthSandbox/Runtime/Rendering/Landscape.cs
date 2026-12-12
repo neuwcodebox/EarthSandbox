@@ -1,0 +1,191 @@
+using System;
+using System.Runtime.InteropServices;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+using static Unity.Mathematics.math;
+using Object = UnityEngine.Object;
+
+namespace EarthSandbox
+{
+    /// <summary>Tiled triangle surfaces. A collider is recooked only when its triangles change.</summary>
+    public sealed class Landscape : IDisposable
+    {
+        const int Tiles = 12, Detail = (Basin.GroundSide - 1) / Tiles;
+        const int RimSteps = 128, RimSamples = 384;
+        readonly Mesh[] meshes = new Mesh[Tiles * Tiles + 4];
+        readonly MeshCollider[] colliders = new MeshCollider[Tiles * Tiles];
+        readonly Basin basin;
+        readonly bool[] dirty = new bool[Tiles * Tiles];
+        readonly int[] indices = Triangles(Detail, Detail);
+        NativeArray<LandVertex> scratch;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LandVertex
+        {
+            public float3 Position, Normal;
+            public float2 Detail;
+        }
+        static readonly VertexAttributeDescriptor[] Layout =
+        {
+            new VertexAttributeDescriptor(VertexAttribute.Position),
+            new VertexAttributeDescriptor(VertexAttribute.Normal),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2)
+        };
+
+        public Landscape(Experiment world, Material ground)
+        {
+            basin = world.Basin;
+            scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
+            for (int t = 0; t < colliders.Length; t++)
+            {
+                Mesh mesh = meshes[t] = new Mesh { name = "Land" };
+                mesh.SetVertexBufferParams(scratch.Length, Layout);
+                Rebuild(t, true);
+                var tile = Attach(world.Root.transform, mesh, ground);
+                var collider = colliders[t] = tile.AddComponent<MeshCollider>();
+                if (collider.sharedMesh != mesh) collider.sharedMesh = mesh;
+            }
+            MakeHorizon(world.Root.transform, ground);
+        }
+
+        public static GameObject Attach(Transform parent, Mesh mesh, Material material, bool shadows = true)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            return go;
+        }
+
+        public static int[] Triangles(int nx, int nz)
+        {
+            int[] faces = new int[nx * nz * 6];
+            for (int j = 0, f = 0; j < nz; ++j)
+            for (int i = 0; i < nx; ++i)
+            {
+                int a = j * (nx + 1) + i;
+                faces[f++] = a; faces[f++] = a + nx + 1; faces[f++] = a + 1;
+                faces[f++] = a + 1; faces[f++] = a + nx + 1; faces[f++] = a + nx + 2;
+            }
+            return faces;
+        }
+
+        public void Mark(int gx, int gz)
+        {
+            // Include the other tile's normals on shared seams.
+            for (int z = max(0, gz - 2) / Detail; z <= min(Tiles - 1, (gz + 1) / Detail); ++z)
+            for (int x = max(0, gx - 2) / Detail; x <= min(Tiles - 1, (gx + 1) / Detail); ++x)
+                dirty[z * Tiles + x] = true;
+        }
+
+        public void Flush()
+        {
+            for (int i = 0; i < dirty.Length; ++i)
+            {
+                if (!dirty[i]) continue;
+                Rebuild(i, false);
+                dirty[i] = false;
+            }
+        }
+
+        void Rebuild(int t, bool first)
+        {
+            new UpdateTile
+            {
+                X = t % Tiles * Detail, Z = t / Tiles * Detail,
+                Heights = basin.Ground, Initial = basin.Original, Vertices = scratch
+            }.Run();
+
+            var mesh = meshes[t];
+            mesh.SetVertexBufferData(scratch, 0, 0, scratch.Length, 0, MeshUpdateFlags.DontRecalculateBounds);
+            if (first) mesh.triangles = indices;
+            mesh.RecalculateBounds();
+            if (!first) colliders[t].sharedMesh = mesh;
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct UpdateTile : IJob
+        {
+            public int X, Z;
+            [ReadOnly] public NativeArray<float> Heights, Initial;
+            [WriteOnly] public NativeArray<LandVertex> Vertices;
+            public void Execute()
+            {
+                const int n = Basin.GroundSide;
+                for (int z = Z, k = 0; z <= Z + Detail; ++z)
+                for (int x = X; x <= X + Detail; ++x, ++k)
+                {
+                    int i = x + z * n;
+                    float h = Heights[i];
+                    float l = Heights[x > 0 ? i - 1 : i], r = Heights[x < n - 1 ? i + 1 : i];
+                    float b = Heights[z > 0 ? i - n : i], f = Heights[z < n - 1 ? i + n : i];
+                    float bowl = l + r + b + f - 4 * h;
+                    Vertices[k] = new LandVertex
+                    {
+                        Position = new float3(x * Basin.Interval - Basin.Radius, h, z * Basin.Interval - Basin.Radius),
+                        Normal = normalize(new float3(l - r, Basin.Interval * 2, b - f)),
+                        Detail = new float2(Initial[i], clamp(1 - .45f * bowl, .38f, 1))
+                    };
+                }
+            }
+        }
+
+        void MakeHorizon(Transform root, Material mat)
+        {
+            int[] faces = Triangles(RimSamples, RimSteps);
+            using var data = new NativeArray<LandVertex>((RimSamples + 1) * (RimSteps + 1), Allocator.TempJob);
+            for (int side = 0; side < 4; ++side)
+            {
+                new Horizon { Model = basin.Shape, Side = side, Vertices = data }.Schedule(data.Length, 256).Complete();
+                var mesh = new Mesh { name = "Watershed rim" };
+                mesh.SetVertexBufferParams(data.Length, Layout);
+                mesh.SetVertexBufferData(data, 0, 0, data.Length);
+                mesh.triangles = faces;
+                mesh.RecalculateBounds();
+                Attach(root, mesh, mat, false);
+                meshes[colliders.Length + side] = mesh;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Horizon : IJobParallelFor
+        {
+            public Geography Model;
+            public int Side;
+            [WriteOnly] public NativeArray<LandVertex> Vertices;
+            public void Execute(int i)
+            {
+                int x = i % (RimSamples + 1), z = i / (RimSamples + 1);
+                float f = max(0, z - 1f) / (RimSteps - 1);
+                float radius = Basin.Radius + f * (122 + f * f * 5100);
+                float u = (x * (2f / RimSamples) - 1) * radius;
+                float2 p = Side == 0 ? new float2(u, radius) : Side == 1 ? new float2(radius, -u)
+                    : Side == 2 ? new float2(-u, -radius) : new float2(-radius, u);
+                float h = Model.Elevation(p);
+                float delta = .5f + f * f * 8;
+                float3 normal = normalize(new float3(h - Model.Elevation(p + new float2(delta, 0)), delta,
+                    h - Model.Elevation(p + new float2(0, delta))));
+                Vertices[i] = new LandVertex
+                {
+                    Position = new float3(p.x, h - (z == 0 ? 8 : 0), p.y),
+                    Normal = normal, Detail = new float2(h, 1)
+                };
+            }
+        }
+
+        public void Dispose()
+        {
+            if (scratch.IsCreated) scratch.Dispose();
+            foreach (Mesh mesh in meshes) if (mesh) Object.Destroy(mesh);
+        }
+    }
+}

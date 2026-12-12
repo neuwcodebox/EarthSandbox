@@ -1,0 +1,86 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
+using Object = UnityEngine.Object;
+
+namespace EarthSandbox
+{
+    public sealed class EnvironmentView : IDisposable
+    {
+        public readonly Material Land, Lake;
+        readonly Light sun;
+        readonly Fog fog;
+        readonly VolumeProfile volume;
+        public bool Submerged { get; private set; }
+
+        public EnvironmentView(Camera camera)
+        {
+            var data = camera.GetComponent<HDAdditionalCameraData>();
+            data.antialiasing = HDAdditionalCameraData.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            sun = Object.FindAnyObjectByType<Light>();
+            sun.transform.rotation = Quaternion.Euler(32, -52, 0);
+            sun.useColorTemperature = true;
+            sun.colorTemperature = 5150;
+            sun.intensity = 95000;
+            sun.shadows = LightShadows.Soft;
+            Shader.SetGlobalVector("_Sunward", -sun.transform.forward);
+
+            volume = Object.FindAnyObjectByType<Volume>().profile;
+            var exposure = Get<Exposure>();
+            exposure.mode.Override(ExposureMode.Fixed);
+            exposure.fixedExposure.Override(13.55f);
+            Get<MotionBlur>().intensity.Override(0);
+            var shadow = Get<HDShadowSettings>();
+            shadow.maxShadowDistance.Override(285);
+            Get<Tonemapping>().mode.Override(TonemappingMode.ACES);
+            var bloom = Get<Bloom>();
+            bloom.intensity.Override(.13f);
+            bloom.threshold.Override(1.5f);
+            fog = Get<Fog>();
+            fog.enabled.Override(false);
+            fog.enableVolumetricFog.Override(false);
+            fog.baseHeight.Override(15);
+            fog.maximumHeight.Override(510);
+            fog.meanFreePath.Override(640);
+            var ao = Get<ScreenSpaceAmbientOcclusion>();
+            ao.intensity.Override(.9f);
+            ao.radius.Override(1.2f);
+
+            Land = Make("EarthGround");
+            Lake = Make("EarthWater");
+            foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
+            {
+                Shader.SetGlobalTexture("_ES" + key, Resources.Load<Texture2D>("Surface/" + key));
+                Shader.SetGlobalTexture("_ES" + key + "N", Resources.Load<Texture2D>("Surface/" + key + "Normal"));
+            }
+        }
+
+        T Get<T>() where T : VolumeComponent => volume.TryGet<T>(out var component) ? component : volume.Add<T>();
+
+        public static Material Make(string name)
+        {
+            var shader = Resources.Load<Shader>("Shaders/" + name);
+            if (!shader) throw new InvalidOperationException("Missing shader " + name);
+            return new Material(shader) { name = name };
+        }
+
+        public void Present(Experiment world, Vector3 eye)
+        {
+            var water = world.Basin.Sample(eye);
+            Submerged = water.Depth > .01f && eye.y < water.Level;
+            Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, .22f, .12f));
+            Shader.SetGlobalVector("_ESSeason", new Vector4(world.Basin.Shape.Options.Season, 0, 0, 0));
+            fog.enabled.value = Submerged;
+            fog.meanFreePath.value = Submerged ? 19 : 640;
+            fog.colorMode.Override(Submerged ? FogColorMode.ConstantColor : FogColorMode.SkyColor);
+            fog.color.Override(new Color(.055f, .26f, .28f, 1));
+        }
+
+        public void Dispose()
+        {
+            Object.Destroy(Land);
+            Object.Destroy(Lake);
+        }
+    }
+}

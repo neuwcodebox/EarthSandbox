@@ -1,0 +1,129 @@
+Shader "EarthSandbox/Coastal rock and soil"
+{
+    SubShader
+    {
+        Tags { "RenderPipeline"="HDRenderPipeline" "Queue"="Geometry" "RenderType"="Opaque" }
+        HLSLINCLUDE
+        #pragma target 4.5
+        #include "EarthCommon.hlsl"
+
+        struct Attributes
+        {
+            float3 position : POSITION;
+            float3 normal : NORMAL;
+            float2 extra : TEXCOORD0;
+        };
+        struct Varyings
+        {
+            float4 pos : SV_Position;
+            float3 rws : TEXCOORD0;
+            float3 normal : TEXCOORD1;
+            float2 extra : TEXCOORD2;
+        };
+
+        Varyings Vert(Attributes a)
+        {
+            Varyings o;
+            o.rws = TransformObjectToWorld(a.position);
+            o.pos = TransformWorldToHClip(o.rws);
+            o.normal = TransformObjectToWorldNormal(a.normal);
+            o.extra = a.extra;
+            return o;
+        }
+
+        Texture2D _ESMeadow, _ESMeadowN, _ESMoss, _ESMossN, _ESScree, _ESScreeN, _ESStrata, _ESStrataN;
+        SamplerState sampler_ESMeadow;
+        #define TEX(map,uv) map.Sample(sampler_ESMeadow,uv).rgb
+
+        float4 Earth(Varyings i) : SV_Target
+        {
+            float3 p = GetAbsolutePositionWS(i.rws);
+            float3 n = normalize(i.normal);
+            float2 q = p.xz + p.y * float2(.034,.082);
+            float broad = Noise(q * .036);
+            float patches = Noise(q * .21 + 13.5);
+            float gravel = Noise(q * 1.38);
+            float irregular = .44 * broad + .35 * patches + .21 * gravel;
+            float4 water = WaterAt(p.xz);
+            float interior = 1 - step(192.1, max(abs(p.x),abs(p.z)));
+            float waterline = lerp(0,water.r,interior);
+            float delta = p.y - waterline + 5 * interior * saturate(-water.g);
+            float coast = 1 - smoothstep(-.55,.6, delta - .70 - irregular * .8);
+            float wet = 1 - smoothstep(.02,.31, delta + .12 * (gravel - .5));
+            float cut = smoothstep(.08,.85, i.extra.x - p.y);
+            float rock = 1 - smoothstep(.47,.85,n.y + (irregular - .5) * .4);
+            rock = max(rock,smoothstep(1.1,3,i.extra.x - p.y));
+            float meadow = smoothstep(.57,.86, n.y + .46 * (irregular - .5)) * (1-coast) * (1-cut);
+
+            float2 floorUV = q * .237;
+            float3 soil = TEX(_ESScree, floorUV);
+            soil *= lerp(float3(.74,.69,.6),float3(1.85,1.76,1.59),coast) * lerp(.82,1.14,patches);
+            float3 moss = TEX(_ESMoss, floorUV * .82);
+            float3 grass = TEX(_ESMeadow, q * .116);
+            float beds = smoothstep(.14,.8, irregular + (grass.g - .11)*1.8);
+            float3 sod = lerp(moss * float3(.8,1.28,.81), grass * float3(.96,1.16,1.06), beds);
+            sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
+            float3 ground = lerp(soil, sod, meadow);
+
+            float3 wt = pow(abs(n),4);
+            wt /= max(.0001, wt.x+wt.y+wt.z);
+            float3 fold = p * float3(.107,.168,.107);
+            fold.y += p.x * .013 + p.z * .008 + .093 * patches;
+            float3 stone = TEX(_ESStrata, fold.zy) * wt.x + TEX(_ESStrata, fold.xz)*wt.y + TEX(_ESStrata,fold.xy)*wt.z;
+            float seam = sin(p.y * 2.38 + p.x * .29 + p.z * .14 + irregular * 5.3 + broad*6);
+            stone *= float3(.71,.96,1.25) * (1.04 - .26 * smoothstep(.73,1,seam) * patches);
+            stone *= .86 + broad * .45 + .28 * (moss.g-.2);
+            float3 colour = lerp(ground, stone, rock);
+            float snow = smoothstep(188,266,p.y+103*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
+            colour = lerp(colour, float3(.84,.87,.91), snow);
+            colour *= lerp(1,.49,wet);
+            float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;
+            float3 fineN = float3(perturb.x, 0, perturb.y);
+            float2 a = TEX(_ESStrataN,fold.zy).xy * 2 - 1;
+            float2 b = TEX(_ESStrataN,fold.xz).xy * 2 - 1;
+            float2 c = TEX(_ESStrataN,fold.xy).xy * 2 - 1;
+            float3 cliffN = float3(0,a.y,a.x)*wt.x + float3(b.x,0,b.y)*wt.y + float3(c.xy,0)*wt.z;
+            float3 normal = normalize(n + lerp(fineN * .74, cliffN * 1.14, rock));
+            float3 lit = SurfaceLight(colour, normal, n, i.rws, i.pos.xy, i.extra.y, wet);
+            return float4(lit,1);
+        }
+        ENDHLSL
+
+        Pass
+        {
+            Name "DepthForwardOnly"
+            Tags { "LightMode"="DepthForwardOnly" }
+            ZWrite On
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Depth
+            float4 Depth(Varyings i) : SV_Target { return PackNormalES(i.normal); }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ForwardOnly"
+            Tags { "LightMode"="ForwardOnly" }
+            ZWrite On
+            ZTest LEqual
+            Stencil { WriteMask 3 Ref 0 Comp Always Pass Replace }
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Earth
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On
+            ColorMask 0
+            Cull Off
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Shadow
+            float4 Shadow(Varyings i) : SV_Target { return 0; }
+            ENDHLSL
+        }
+    }
+}

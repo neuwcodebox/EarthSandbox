@@ -1,0 +1,157 @@
+using System;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using static Unity.Mathematics.math;
+
+namespace EarthSandbox
+{
+    public struct SurfaceSample
+    {
+        public float Level, Depth, Silt;
+        public Vector3 Current;
+    }
+
+    /// <summary>Shared, editable bed and hydraulic domain. Origin is the centre of the catchment.</summary>
+    public sealed class Basin : IDisposable
+    {
+        public const int Radius = 192, Span = Radius * 2, Side = Span + 1;
+        public const int GroundSide = Span * 2 + 1;
+        public const float Interval = .5f;
+        public readonly Geography Shape;
+        public readonly WaterGrid Water;
+        public readonly Vector3 Lake, Bluff, Pier, Outlet, Mouth, Grove;
+        public NativeArray<float> Ground, Original;
+        public double SpringVolume { get; private set; }
+
+        public Basin(WorldOptions options)
+        {
+            Shape = new Geography(options);
+            Water = new WaterGrid(Side, Side, 1) { SeaBoundary = true, Friction = .12f };
+            Ground = new NativeArray<float>(GroundSide * GroundSide, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            Original = new NativeArray<float>(Ground.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            try
+            {
+                new Generate { Values = Ground, Model = Shape }.Schedule(Ground.Length, 256).Complete();
+                Ground.CopyTo(Original);
+                for (int z = 0; z < Side; z++)
+                {
+                    float stage = Shape.Stage(z - Radius);
+                    for (int x = 0; x < Side; x++)
+                        Water.Fill(x + z * Side, Ground[2 * x + 2 * z * GroundSide], stage);
+                }
+                Lake = new Vector3(Shape.Lake.x, Shape.Level, Shape.Lake.y);
+                Bluff = FindBank(Lake.z + Shape.Radius.y * .035f, -1, Shape.Level);
+                Pier = FindBank(Lake.z - Shape.Radius.y * .6f, -1, Shape.Level + .6f);
+                Grove = FindBank(Lake.z + Shape.Radius.y * .19f, 1, Shape.Level + 3.8f);
+                Outlet = ChannelPoint(Shape.Outlet - 13);
+                Mouth = ChannelPoint(Shape.Mouth);
+            }
+            catch { Dispose(); throw; }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Generate : IJobParallelFor
+        {
+            public Geography Model;
+            [WriteOnly] public NativeArray<float> Values;
+            public void Execute(int i)
+            {
+                float2 p = new float2(i % GroundSide, i / GroundSide) * Interval - Radius;
+                Values[i] = Model.Elevation(p);
+            }
+        }
+
+        Vector3 FindBank(float z, int sign, float elevation)
+        {
+            float x = Lake.x;
+            while (abs(x) < Radius - 2 && Height(x, z) < elevation) x += sign * .125f;
+            return new Vector3(x, Height(x, z), z);
+        }
+
+        Vector3 ChannelPoint(float z) => new Vector3(Shape.Channel(z), Shape.Stage(z), z);
+
+        public static bool Contains(float x, float z) => abs(x) <= Radius && abs(z) <= Radius;
+
+        public static int Cell(float x, float z)
+        {
+            return clamp((int)round(x) + Radius, 0, Span) + clamp((int)round(z) + Radius, 0, Span) * Side;
+        }
+
+        public static Vector2 XZ(int cell) => new Vector2(cell % Side - Radius, cell / Side - Radius);
+
+        public float Height(float x, float z)
+        {
+            // Same diagonal as the collider, including halfway across a freshly cut tile edge.
+            float gx = clamp((x + Radius) * 2, 0, GroundSide - 1);
+            float gz = clamp((z + Radius) * 2, 0, GroundSide - 1);
+            int ix = min((int)gx, GroundSide - 2), iz = min((int)gz, GroundSide - 2);
+            int i = ix + iz * GroundSide;
+            float u = gx - ix, v = gz - iz;
+            float a = Ground[i], b = Ground[i + 1], c = Ground[i + GroundSide], d = Ground[i + GroundSide + 1];
+            return u + v <= 1 ? a + u * (b - a) + v * (c - a)
+                              : d + (1 - u) * (c - d) + (1 - v) * (b - d);
+        }
+
+        public Vector3 Normal(float x, float z)
+        {
+            return new Vector3(Height(x - .5f, z) - Height(x + .5f, z), 1,
+                Height(x, z - .5f) - Height(x, z + .5f)).normalized;
+        }
+
+        public SurfaceSample Sample(Vector3 p)
+        {
+            float gx = clamp(p.x + Radius, 0, Span), gz = clamp(p.z + Radius, 0, Span);
+            int ix = min((int)gx, Span - 1), iz = min((int)gz, Span - 1), i = ix + iz * Side;
+            float u = gx - ix, v = gz - iz;
+            float weight = 0, level = 0;
+            float floor = Height(p.x, p.z);
+            for (int j = 0; j < 4; ++j)
+            {
+                int k = i + (j & 1) + (j >> 1) * Side;
+                if (Water.Cells[k].Depth < .0005f) continue;
+                float w = ((j & 1) == 0 ? 1 - u : u) * (j < 2 ? 1 - v : v);
+                level += w * Water.Surface(k);
+                weight += w;
+            }
+            if (weight < .001f) return new SurfaceSample { Level = floor };
+            level /= weight;
+            float depth = max(0, level - floor);
+            int index = Cell(p.x, p.z);
+            Column c = Water.Cells[index];
+            float scale = .5f / max(.09f, c.Depth);
+            return new SurfaceSample
+            {
+                Level = level, Depth = depth, Silt = c.Silt / max(.01f, c.Depth),
+                Current = new Vector3(c.X + Water.Cells[max(0, index - 1)].X, 0,
+                    c.Z + Water.Cells[max(0, index - Side)].Z) * scale
+            };
+        }
+
+        public void Flow(float dt)
+        {
+            // A distributed spring feeds the lake. The outlet is free to close or move.
+            int spring = Cell(Lake.x, Lake.z + Shape.Radius.y * .42f);
+            float volume = 13 * dt;
+            for (int z = -5; z <= 5; ++z)
+            for (int x = -5; x <= 5; ++x)
+            {
+                int i = spring + x + z * Side;
+                var c = Water.Cells[i];
+                c.Depth += volume / 121;
+                Water.Cells[i] = c;
+            }
+            SpringVolume += volume;
+            Water.Step(dt);
+        }
+
+        public void Dispose()
+        {
+            if (Original.IsCreated) Original.Dispose();
+            if (Ground.IsCreated) Ground.Dispose();
+            Water.Dispose();
+        }
+    }
+}

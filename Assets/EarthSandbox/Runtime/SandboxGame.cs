@@ -11,6 +11,8 @@ namespace EarthSandbox
         public Experiment World { get; private set; }
         public Observer Eye { get; private set; }
 
+        public EnvironmentView View { get; private set; }
+        public WorldOptions Options { get; private set; } = WorldOptions.Default;
         int generation;
         Action<long> simulate;
         bool quitting;
@@ -19,16 +21,25 @@ namespace EarthSandbox
         void Start()
         {
             Eye = new Observer(GetComponent<Camera>());
+            View = new EnvironmentView(Eye.Lens);
             Restart();
         }
 
         public void Restart()
         {
-            var next = new Experiment(++generation);
+            Generate(Options);
+        }
+
+        public void Generate(WorldOptions options)
+        {
+            var next = new Experiment(++generation, options, View);
+            Options = options;
             World?.Dispose();
             World = next;
             simulate = World.Step;
             Clock.Reset();
+            Eye.SetView(World.Basin.Lake + new Vector3(22, 15, -50), World.Basin.Lake + new Vector3(-24, 9, 3));
+            View.Present(World, Eye.Position);
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
 
@@ -42,16 +53,26 @@ namespace EarthSandbox
             if (k != null)
             {
                 if (k.rKey.wasPressedThisFrame) { Restart(); return; }
+                if (k.nKey.wasPressedThisFrame)
+                {
+                    var next = Options;
+                    next.Seed = unchecked(next.Seed + 1);
+                    Generate(next);
+                    return;
+                }
                 if (k.spaceKey.wasPressedThisFrame) Clock.Pause(!Clock.Paused);
                 if (k.periodKey.wasPressedThisFrame) Clock.SingleStep(simulate);
             }
             Clock.Advance(elapsed, simulate);
+            World.Surface.Upload(World.Tick);
+            View.Present(World, Eye.Position);
         }
 
         void OnApplicationQuit() => quitting = true;
         void OnDestroy()
         {
-            if (!quitting) World?.Dispose();
+            World?.Close(quitting);
+            View?.Dispose();
         }
     }
 }

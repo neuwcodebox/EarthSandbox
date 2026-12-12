@@ -1,0 +1,97 @@
+using System;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+using static Unity.Mathematics.math;
+
+namespace EarthSandbox
+{
+    public sealed class WaterSurface : IDisposable
+    {
+        readonly Mesh lake, ocean;
+        readonly Texture2D field;
+        readonly WaterGrid water;
+        long version = -1;
+
+        public WaterSurface(Experiment world, Material material)
+        {
+            water = world.Basin.Water;
+            field = new Texture2D(Basin.Side, Basin.Side, TextureFormat.RGBAFloat, false, true)
+            {
+                name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
+            };
+            lake = Grid(Basin.Span, 1, Vector3.zero, "Liquid");
+            ocean = Grid(128, 76, new Vector3(0, -1, -4800), "Offshore swell");
+            Landscape.Attach(world.Root.transform, lake, material, false);
+            Landscape.Attach(world.Root.transform, ocean, material, false);
+            Upload(world.Tick);
+        }
+
+        static Mesh Grid(int count, float step, Vector3 center, string name)
+        {
+            var m = new Mesh { indexFormat = IndexFormat.UInt32, name = name };
+            var points = new Vector3[(count + 1) * (count + 1)];
+            for (int i = 0; i < points.Length; ++i)
+                points[i] = center + step * new Vector3(i % (count + 1) - count / 2, 0, i / (count + 1) - count / 2);
+            m.vertices = points;
+            m.triangles = Landscape.Triangles(count, count);
+            m.bounds = new Bounds(center, new Vector3(count * step, 500, count * step));
+            return m;
+        }
+
+        public void Upload(long tick)
+        {
+            if (version == tick) return;
+            version = tick;
+            new Pack
+            {
+                Bed = water.Bed, Cells = water.Cells, Output = field.GetRawTextureData<float4>()
+            }.Schedule(water.Cells.Length, 512).Complete();
+            field.Apply(false, false);
+            Shader.SetGlobalTexture("_ESWater", field);
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Pack : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float> Bed;
+            [ReadOnly] public NativeArray<Column> Cells;
+            [WriteOnly] public NativeArray<float4> Output;
+
+            public void Execute(int i)
+            {
+                var c = Cells[i];
+                if (c.Depth > .0005f)
+                {
+                    float inv = 1 / max(.1f, c.Depth);
+                    Output[i] = new float4(Bed[i] + c.Depth, c.Depth, c.X * inv, c.Z * inv);
+                    return;
+                }
+                // Continue the last wetted height for one vertex so the real bank clips the sheet.
+                float level = 0;
+                int count = 0;
+                int x = i % Basin.Side;
+                for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    int j = i + dx + dz * Basin.Side;
+                    if (x + dx < 0 || x + dx >= Basin.Side || j < 0 || j >= Cells.Length || Cells[j].Depth <= .0005f) continue;
+                    level += Cells[j].Depth + Bed[j];
+                    ++count;
+                }
+                Output[i] = new float4(count == 0 ? Bed[i] - 1.4f : level / count, count == 0 ? -1 : 0, 0, 0);
+            }
+        }
+
+        public void Dispose()
+        {
+            Object.Destroy(lake);
+            Object.Destroy(ocean);
+            Object.Destroy(field);
+        }
+    }
+}

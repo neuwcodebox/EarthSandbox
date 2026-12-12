@@ -25,6 +25,7 @@ namespace EarthSandbox
         public NativeArray<Column> Cells;
         public NativeArray<float> Bed;
         NativeArray<float2> limiter;
+        NativeArray<int2> bounds;
         NativeArray<float> northSilt, seaFlux;
         NativeArray<double> result;
         public bool SeaBoundary;
@@ -43,6 +44,7 @@ namespace EarthSandbox
             Cells = new NativeArray<Column>(n, Allocator.Persistent);
             Bed = new NativeArray<float>(n, Allocator.Persistent);
             limiter = new NativeArray<float2>(n, Allocator.Persistent);
+            bounds = new NativeArray<int2>(height, Allocator.Persistent);
             northSilt = new NativeArray<float>(width, Allocator.Persistent);
             seaFlux = new NativeArray<float>(width, Allocator.Persistent);
             result = new NativeArray<double>(3, Allocator.Persistent);
@@ -71,7 +73,7 @@ namespace EarthSandbox
             int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * MaxDepth) / (.42f * Spacing)));
             var job = new Integrate
             {
-                Cells = Cells, Bed = Bed, Scale = limiter, NorthSilt = northSilt, SeaFlux = seaFlux, Result = result,
+                Cells = Cells, Bed = Bed, Scale = limiter, Rows = bounds, NorthSilt = northSilt, SeaFlux = seaFlux, Result = result,
                 W = Width, H = Height, Sea = SeaBoundary, Damping = Friction,
                 Substeps = steps, Dt = seconds / steps, Dx = Spacing
             };
@@ -86,6 +88,7 @@ namespace EarthSandbox
         {
             if (Cells.IsCreated) Cells.Dispose();
             if (Bed.IsCreated) Bed.Dispose();
+            if (bounds.IsCreated) bounds.Dispose();
             if (limiter.IsCreated) limiter.Dispose();
             if (northSilt.IsCreated) northSilt.Dispose();
             if (seaFlux.IsCreated) seaFlux.Dispose();
@@ -98,6 +101,7 @@ namespace EarthSandbox
             public NativeArray<Column> Cells;
             [ReadOnly] public NativeArray<float> Bed;
             public NativeArray<float2> Scale;
+            public NativeArray<int2> Rows;
             public NativeArray<float> NorthSilt, SeaFlux;
             public NativeArray<double> Result;
             public int W, H, Substeps;
@@ -123,6 +127,21 @@ namespace EarthSandbox
                 return math.clamp(flux, -limit, limit);
             }
 
+            bool Empty(int i)
+            {
+                Column c = Cells[i];
+                return c.Depth == 0 && c.X == 0 && c.Z == 0;
+            }
+
+            int2 ActiveSpan(int row)
+            {
+                var current = Rows[row];
+                var south = Rows[math.max(0, row - 1)];
+                var north = Rows[math.min(row + 1, H - 1)];
+                return new int2(math.max(0, math.min(current.x - 1, math.min(south.x, north.x))),
+                    math.min(W, math.max(current.y + 1, math.max(south.y, north.y))));
+            }
+
             public void Execute()
             {
                 float ratio = Dt / Dx;
@@ -130,59 +149,77 @@ namespace EarthSandbox
                 float deepest = 0;
                 for (int step = 0; step < Substeps; ++step)
                 {
-                    for (int z = 0, i = 0; z < H; ++z)
-                    for (int x = 0; x < W; ++x, ++i)
+                    // Include dry receiving cells; no camera or arbitrary distance threshold is involved.
+                    for (int z = 0; z < H; ++z)
                     {
-                        var c = Cells[i];
-                        float floor = Bed[i];
-                        c.X = x + 1 < W ? Discharge(c.X, floor, c.Depth, i + 1) : 0;
-                        c.Z = z + 1 < H ? Discharge(c.Z, floor, c.Depth, i + W) : 0;
-                        Cells[i] = c;
-                        // West and south faces are already evaluated. Limit ALL outgoing faces together.
-                        float outflow = math.max(0, c.X) + math.max(0, c.Z);
-                        if (x != 0) outflow -= math.min(0, Cells[i - 1].X);
-                        if (z != 0) outflow -= math.min(0, Cells[i - W].Z);
-                        else if (Sea)
+                        int l = 0, r = W, first = z * W;
+                        if (!Sea || z != 0)
                         {
-                            // Outgoing long-wave characteristic referenced to mean sea level.
-                            SeaFlux[x] = -(floor + c.Depth) * math.sqrt(math.max(0, -9.81f * floor));
-                            outflow -= math.min(0, SeaFlux[x]);
+                            while (l < W && Empty(first + l)) ++l;
+                            while (r > 0 && Empty(first + r - 1)) --r;
                         }
-                        float scale = outflow * ratio > c.Depth ? c.Depth / (outflow * ratio) : 1;
-                        Scale[i] = new float2(scale, c.Silt > 0 && c.Depth > 0 ? c.Silt / c.Depth : 0);
+                        Rows[z] = new int2(l, r);
+                    }
+
+                    for (int z = 0; z < H; ++z)
+                    {
+                        int2 span = ActiveSpan(z);
+                        for (int x = span.x, i = z * W + x; x < span.y; ++x, ++i)
+                        {
+                            var c = Cells[i];
+                            float floor = Bed[i];
+                            c.X = x + 1 < W ? Discharge(c.X, floor, c.Depth, i + 1) : 0;
+                            c.Z = z + 1 < H ? Discharge(c.Z, floor, c.Depth, i + W) : 0;
+                            Cells[i] = c;
+                            // West and south faces are already evaluated. Limit ALL outgoing faces together.
+                            float outflow = math.max(0, c.X) + math.max(0, c.Z);
+                            if (x != 0) outflow -= math.min(0, Cells[i - 1].X);
+                            if (z != 0) outflow -= math.min(0, Cells[i - W].Z);
+                            else if (Sea)
+                            {
+                                // Outgoing long-wave characteristic referenced to mean sea level.
+                                SeaFlux[x] = -(floor + c.Depth) * math.sqrt(math.max(0, -9.81f * floor));
+                                outflow -= math.min(0, SeaFlux[x]);
+                            }
+                            float scale = outflow * ratio > c.Depth ? c.Depth / (outflow * ratio) : 1;
+                            Scale[i] = new float2(scale, c.Silt > 0 && c.Depth > 0 ? c.Silt / c.Depth : 0);
+                        }
                     }
 
                     float eastSilt = 0;
-                    for (int z = 0, i = 0; z < H; ++z)
-                    for (int x = 0; x < W; ++x, ++i)
+                    for (int z = 0; z < H; ++z)
                     {
-                        var c = Cells[i];
-                        float2 sx = Scale[c.X < 0 ? i + 1 : i];
-                        float2 sz = Scale[c.Z < 0 ? i + W : i];
-                        c.X *= sx.x;
-                        c.Z *= sz.x;
-                        float west = x == 0 ? 0 : Cells[i - 1].X;
-                        float south = z == 0 ? 0 : Cells[i - W].Z;
-                        float loadX = c.X * sx.y, loadZ = c.Z * sz.y;
-                        float incoming = (x == 0 ? 0 : eastSilt) + (z == 0 ? 0 : NorthSilt[x]);
-                        if (Sea && z == 0)
+                        int2 span = ActiveSpan(z);
+                        for (int x = span.x, i = z * W + x; x < span.y; ++x, ++i)
                         {
-                            south = SeaFlux[x];
-                            if (south < 0)
+                            var c = Cells[i];
+                            float2 sx = Scale[c.X < 0 ? i + 1 : i];
+                            float2 sz = Scale[c.Z < 0 ? i + W : i];
+                            c.X *= sx.x;
+                            c.Z *= sz.x;
+                            float west = x == 0 ? 0 : Cells[i - 1].X;
+                            float south = z == 0 ? 0 : Cells[i - W].Z;
+                            float loadX = c.X * sx.y, loadZ = c.Z * sz.y;
+                            float incoming = (west == 0 ? 0 : eastSilt) + (south == 0 ? 0 : NorthSilt[x]);
+                            if (Sea && z == 0)
                             {
-                                south *= Scale[i].x;
-                                float exported = south * Scale[i].y;
-                                incoming += exported;
-                                sediment += ratio * exported;
+                                south = SeaFlux[x];
+                                if (south < 0)
+                                {
+                                    south *= Scale[i].x;
+                                    float exported = south * Scale[i].y;
+                                    incoming += exported;
+                                    sediment += ratio * exported;
+                                }
+                                net += ratio * south;
                             }
-                            net += ratio * south;
+                            c.Silt = math.max(0, c.Silt + ratio * (incoming - loadX - loadZ));
+                            eastSilt = loadX;
+                            NorthSilt[x] = loadZ;
+                            c.Depth = math.max(0, c.Depth + ratio * ((west - c.X) + (south - c.Z)));
+                            deepest = math.max(deepest, c.Depth);
+                            Cells[i] = c;
                         }
-                        c.Silt = math.max(0, c.Silt + ratio * (incoming - loadX - loadZ));
-                        eastSilt = loadX;
-                        NorthSilt[x] = loadZ;
-                        c.Depth = math.max(0, c.Depth + ratio * ((west - c.X) + (south - c.Z)));
-                        deepest = math.max(deepest, c.Depth);
-                        Cells[i] = c;
                     }
                 }
                 Result[0] = net;

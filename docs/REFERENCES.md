@@ -85,3 +85,17 @@
 
 - [Unity 6.7 LTS](https://unity.com/blog/unity-6.7-lts-is-now-available) · [Unity Pipeline](https://docs.unity.com/en-us/unity-cli/unity-pipeline/unity-pipeline-package) — 실제 패치와 패키지는 새 프로젝트에서 확인한다.
 - [WorldLab의 Codex 설정](https://github.com/neuwcodebox/WorldLab/blob/HEAD/.codex/config.toml) · [별도 실행본 검증](https://github.com/neuwcodebox/WorldLab/blob/HEAD/tests/unity/viewer_player.py) — 현재 열려 있는 에디터와 검증용 실행을 분리하는 방법을 참고한다.
+
+## 빌드에 포함한 표면 자료
+
+유역과 물체의 형태는 절차적으로 만든다. 표면의 작은 결에는 [Poly Haven의 CC0 자산](https://polyhaven.com/license)에서 받은 1K JPG 확산색과 OpenGL 노멀 맵을 쓴다. 파일은 원본 MD5와 대조했으며, 원본의 두 맵을 각각 아래 이름과 그 이름에 `Normal`을 붙인 이름으로 `Assets/EarthSandbox/Resources/Surface`에 보관한다.
+
+| 이름 | 원본 |
+|---|---|
+| Strata | [Rock Face 03](https://polyhaven.com/a/rock_face_03) |
+| Granite | [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) |
+| Meadow | [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) |
+| Moss | [Coast Sand Rocks 02](https://polyhaven.com/a/coast_sand_rocks_02) |
+| Scree | [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) |
+| Bark | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) |
+| Timber | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) |
