@@ -129,6 +129,8 @@ namespace EarthSandbox
             };
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
+            var hot=Vector3.Scale(ContactLocal,Size)+TextureOffset;
+            block.SetVector("_ESHotSpot",new Vector4(hot.x,hot.y,hot.z,Heat.Flame));
             block.SetVector("_ESLocal",new Vector4(TextureOffset.x,TextureOffset.y,TextureOffset.z,InitialSize.y));
             block.SetVector("_ESDetail",new Vector4((int)Finish,Variant,Damage,InitialSize.x));
             Renderer.SetPropertyBlock(block);

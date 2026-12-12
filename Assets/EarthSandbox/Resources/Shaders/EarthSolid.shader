@@ -5,6 +5,7 @@ Shader "EarthSandbox/Jointed rock and wood"
         _ESFinish("Finish", Vector) = (0,0,0,0)
         _ESSize("Scale", Vector) = (1,1,1,288)
         _ESDetail("Treatment", Vector) = (0,0,0,0)
+        _ESHotSpot("Heat origin", Vector) = (0,0,0,0)
         _ESLocal("Original frame", Vector) = (0,0,0,1)
     }
     SubShader
@@ -16,7 +17,7 @@ Shader "EarthSandbox/Jointed rock and wood"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _ESFinish;
-            float4 _ESSize, _ESLocal, _ESDetail;
+            float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
         CBUFFER_END
 
         struct Attributes
@@ -138,7 +139,6 @@ Shader "EarthSandbox/Jointed rock and wood"
                 if (kind == 3) col = float3(.097,.126,.137)*(.7+.56*mottled);
                 if (kind == 4) col = float3(.028,.062,.085);
                 if (kind == 5) col = (.39+.55*stone)*float3(.48,.47,.45);
-                if (kind == 6) col = (.51+.72*stone)*float3(.57,.78,.91);
                 if (kind == 7) col = TEX(_ESScree,q*.27) * float3(.64,.55,.48);
                 float2 ax = TEX(_ESGraniteN,uv.zy).xy * 2 - 1;
                 float2 ay = TEX(_ESGraniteN,uv.xz).xy * 2 - 1;
@@ -162,6 +162,34 @@ Shader "EarthSandbox/Jointed rock and wood"
                     col = enamel*(.48+.62*coat+.24*grains);
                     col = lerp(col,float3(.29,.104,.026),exposed*.22);
                     wet=max(.58,wet);
+                }
+                if (kind==6)
+                {
+                    float2 u=p.xz+p.y*.19+variation*12;
+                    float3 inclusions=CloudNoise(u*.34,.19);
+                    float2 fracture=u*2.49+.065*inclusions.xz;
+                    float2 base=floor(fracture);
+                    float2 site=frac(fracture);
+                    float nearest=3,second=3;
+                    [unroll] for (int v=-1;v<=1;v++)
+                    [unroll] for (int h=-1;h<=1;h++)
+                    {
+                        float2 r=float2(v,h);
+                        float2 j=float2(Hash21(base+r),Hash21(base+r+51));
+                        float2 q2=r+.13+.74*j-site;
+                        float ds=dot(q2,q2);
+                        second=min(second,max(nearest,ds));
+                        nearest=min(nearest,ds);
+                    }
+                    float edge=second-nearest;
+                    float crack=1-smoothstep(.002,.018+fwidth(edge)*.23,edge);
+                    float white=pow(saturate(.54*inclusions.x+.68*inclusions.z+.2*fine),4);
+                    float frost=smoothstep(.74,.95,inclusions.x*.59+fine*.54);
+                    float trapped=smoothstep(.82,.95,Noise(u*183))*inclusions.z;
+                    float border=1-abs(mainN.y);
+                    float3 cold=lerp(float3(.027,.126,.173),float3(.41,.64,.71),white);
+                    col=lerp(cold,float3(.62,.77,.82),saturate(crack*.67+trapped+frost*.8+border*.28));
+                    slope=(inclusions-.5)*.029+(fine-.5)*.042+crack*.046;
                 }
                 if (kind==5)
                 {
@@ -193,9 +221,17 @@ Shader "EarthSandbox/Jointed rock and wood"
                     col *= .89+smoothstep(.71,1,fine)*.93;
                 }
             }
-            float burnt = smoothstep(.0,.61,_ESFinish.w + .45 * (mottled-.5) * saturate(_ESFinish.w*5));
+            float3 fromHeat = (p-_ESHotSpot.xyz)/max(.38,_ESSize.xyz);
+            float range=length(fromHeat);
+            float front=_ESFinish.w*1.82+.13-range+.38*(grains-.5)+.14*(fine-.5);
+            float burnt=smoothstep(-.14,.076,front)*saturate(_ESFinish.w*15);
+            float ash=Noise(q*57)*.46+fine*.54;
+            float edge=1-smoothstep(.08,.53,abs(front));
+            float glow=smoothstep(541,1095,_ESSize.w);
+            float dark=burnt*smoothstep(.59,.79,ash+.31*_ESFinish.w);
+            col*=1-.43*burnt;
             col *= lerp(1,.47,wet);
-            col = lerp(col,float3(.017,.014,.012)*(.57 + grains),burnt);
+            col = lerp(col,float3(.014,.011,.009)*(.52 + grains)+dark*.043,burnt);
             float3 normal = normalize(n + TransformObjectToWorldDir(slope,false) / max(.01,max(_ESSize.x,max(_ESSize.y,_ESSize.z))));
             float3 lit = SurfaceLight(col,normal,n,i.rws,i.pos.xy,ao,wet);
             if (kind == 3 || kind == 4 || kind == 6)
@@ -204,10 +240,28 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float3 sky = lerp(float3(.046,.082,.056), float3(.41,.65,.94), smoothstep(-.18,.38,r.y));
                 float fresnel = pow(1-abs(dot(n,normalize(i.rws))),4);
                 lit += sky * lerp(kind == 4 ? .43 : kind==3 ? .034 : .089,.49,fresnel);
+                if (kind==6)
+                {
+                    float depth=max(0,water.x-world.y);
+                    float3 slab=lerp(float3(.039,.136,.169),float3(.013,.075,.104),saturate(depth*5));
+                    lit=lerp(lit+slab,lit*1.97+.11*SkyGradient(normal),saturate(1.64*col.r));
+                    lit+=float3(1.29,1.32,1.33)*pow(saturate(dot(r,_Sunward)),89)*SunMask(i.rws,n,i.pos.xy);
+                }
                 if (kind==3) lit+=float3(.62,.56,.47)*pow(saturate(dot(r,_Sunward)),61)*SunMask(i.rws,n,i.pos.xy);
             }
-            float heat = smoothstep(655,1320,_ESSize.w + (mottled-.48)*268);
-            lit += heat * heat * float3(8,1.34*heat,.09);
+            if (kind==1 || kind==2)
+            {
+                float vein=CloudNoise(q*.89,.2).z;
+                float coal=pow(saturate(.53*vein+.62*fine+.04*grains),11);
+                float radiant=burnt*(.071+edge*.81)*(.031+coal);
+                lit+=glow*glow*float3(1.26,.072,.006)*radiant;
+            }
+            else if (_ESSize.w>622)
+            {
+                float heat=smoothstep(671,1560,_ESSize.w+(mottled-.48)*416);
+                float hot=saturate(1.03-range*.71)*(.16+.84*smoothstep(.46,.79,ash));
+                lit+=hot*heat*heat*float3(4.56,1.06*heat,.067);
+            }
             return float4(lit,1);
         }
         ENDHLSL

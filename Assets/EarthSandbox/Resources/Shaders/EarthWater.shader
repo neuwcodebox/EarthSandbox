@@ -115,7 +115,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 float2 waterNoise = CloudNoise(p.xz*.073 - t*.008,.78).xz-.5;
                 float2 advected = p.xz + .63*waterNoise - column.zw*.23;
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
-                float agitation = surface.r;
+                float4 heat=i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
+                float rolling=smoothstep(.026,.059,heat.x+(turbulence.x-.5)*.012)*(1-step(.01,heat.w));
+                float agitation = surface.r+rolling*.38;
                 float dirt = surface.g*surface.g*saturate(4.7/(.84+column.y));
                 float2 ripple = Slopes(p.xz, t, column.zw, wind);
                 if (rain>.005 && range < 75)
@@ -130,6 +132,12 @@ Shader "EarthSandbox/Inland and coastal water"
                 }
                 float rough = (.024 + .104 * min(1.8,length(wind)) + min(.11,length(column.zw)*.04)) / (1 + .014 * range);
                 ripple += waterNoise*.58 + 5.2*agitation*(turbulence.xz-.5);
+                if (rolling>.001)
+                {
+                    float3 bubbles=CloudNoise(p.xz*1.54+t*.53,.24);
+                    ripple+=rolling*7.6*(bubbles.xy-.5);
+                    agitation+=rolling*.64*smoothstep(.58,.84,bubbles.z);
+                }
                 float3 n = normalize(waveN + rough * float3(ripple.x,0,ripple.y));
                 float shadow = SunMask(i.rws, float3(0,1,0), i.pos.xy);
                 float2 refractUV = clamp(uv + float2(n.x, n.z) * .055 * saturate(path*.5),.001,.999);
@@ -159,7 +167,17 @@ Shader "EarthSandbox/Inland and coastal water"
                 deep = lerp(deep,float3(.177,.111,.049)*(.45+.8*shadow),saturate(2.4*dirt));
                 float3 transmittance = exp(-(float3(.72,.37,.31)+4.2*dirt)*path);
                 float3 result = lerp(deep,through,transmittance);
-                result = lerp(result,reflected,fresnel);
+                result=lerp(result,reflected,fresnel);
+                if (_ESGlowCount>0)
+                {
+                    result+=FireLight(p,n)*float3(.011,.016,.017);
+                    [loop] for (int j=0;j<_ESGlowCount;j++)
+                    {
+                        float3 delta=_ESGlow[j].xyz-p;
+                        float strength=_ESGlow[j].w/(.43+dot(delta,delta));
+                        result+=float3(1,.28,.038)*pow(saturate(dot(r,normalize(delta))),53)*strength*1.58;
+                    }
+                }
                 float power = lerp(1010,265,smoothstep(22,150,range));
                 float shine = pow(saturate(dot(r,_Sunward)),power);
                 result += shadow * float3(6.8,6.2,4.9) * shine*(power/1010);

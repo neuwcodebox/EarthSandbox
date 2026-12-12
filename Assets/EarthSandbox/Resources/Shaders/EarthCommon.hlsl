@@ -61,13 +61,33 @@ float3 SkyGradient(float3 r)
     float storm = saturate(max(_ESCloud.z*_ESCloud.z*.66,_ESSky.y*.83));
     return lerp(sky,float3(.35,.436,.55)*(1.32-.69*clear),storm);
 }
-Texture2D<float4> _ESWater, _ESOptics;
+Texture2D<float4> _ESWater, _ESOptics, _ESHeat;
+float4 _ESGlow[7];
+int _ESGlowCount;
 float _ESImmersion;
 SamplerState sampler_ESWater;
 
 float2 BasinUV(float2 p)
 {
     return p / 385.0 + .5;
+}
+
+float4 HeatAt(float2 p)
+{
+    return _ESHeat.SampleLevel(sampler_ESWater,BasinUV(p),0);
+}
+
+float3 FireLight(float3 p,float3 n)
+{
+    float strength=0;
+    [loop] for (int k=0;k<_ESGlowCount;k++)
+    {
+        float3 toLight=_ESGlow[k].xyz-p;
+        float sq=dot(toLight,toLight);
+        float facing=saturate(dot(n,toLight)*rsqrt(sq+.002)*.86+.18);
+        strength+=facing*max(0,1/(sq+.28)-.0078)*_ESGlow[k].w;
+    }
+    return min(19,strength)*float3(1,.293,.055);
 }
 
 float4 WaterAt(float2 p)
@@ -145,6 +165,8 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     float3 direct = float3(1.76,1.48,1.14) * shadow * lerp(.7,1,ssao);
     float shine = pow(saturate(dot(n, halfDir)), lerp(18, 100, wet));
     float3 c = albedo * (indirect + ndl * direct) + shine * lerp(.009,.22,wet) * ndl * direct;
+    [branch] if (_ESGlowCount>0)
+        c+=FireLight(w,n)*(albedo+.009+.041*wet);
     if (_ESView.y > .5)
     {
         float4 opt = SurfaceAt(w.xz);

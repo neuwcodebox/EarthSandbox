@@ -22,6 +22,8 @@ namespace EarthSandbox
 
         const int Variants = 16;
         readonly Shape[] stones = new Shape[Variants];
+        readonly Shape[] floes=new Shape[64];
+        readonly Bounds[] forms=new Bounds[64];
         readonly Shape beam, bark, pine;
         public readonly Material Material, Glass;
         internal readonly Mesh[] Roots={ RootPlate.Make(299),RootPlate.Make(1186),RootPlate.Make(931) };
@@ -44,8 +46,8 @@ namespace EarthSandbox
                 case PieceKind.Rock:
                 case PieceKind.Shingle:
                 case PieceKind.Clod:
-                case PieceKind.Ice:
                     return stones[variant & (Variants - 1)];
+                case PieceKind.Ice: return Floe(variant,out _);
                 case PieceKind.Log:
                 case PieceKind.Post:
                 case PieceKind.Stump:
@@ -67,6 +69,40 @@ namespace EarthSandbox
                 Offset=offset;
                 Exposed=exposed;
             }
+        }
+
+        // Adjacent cells use opposite sides of the same bisector. Jittered sites
+        // break up the regular grid and a narrow wet seam allows free drift.
+        internal Shape Floe(int cell,out Bounds form)
+        {
+            int x=cell%Basin.Side,z=cell/Basin.Side;
+            static int Tile(int u,int v) => (u&7)+8*(v&7);
+            static Vector3 Site(int u,int v)
+            {
+                var random=Geography.Stream((uint)Tile(u,v)*37379+5127);
+                return new Vector3(random.NextFloat(-.235f,.235f),0,random.NextFloat(-.235f,.235f));
+            }
+            int tile=Tile(x,z);
+            if (floes[tile]==null)
+            {
+                Vector3 site=Site(x,z);
+                var planes=new List<Cut> {new Cut(Vector3.up,.5f),new Cut(Vector3.down,.5f)};
+                for (int u=-2;u<=2;u++)
+                for (int v=-2;v<=2;v++)
+                {
+                    if ((u|v)==0 || u*u+v*v>4) continue;
+                    Vector3 d=new Vector3(u,0,v)+Site(x+u,z+v)-site;
+                    float bevel=.012f+.05f*Mathf.Abs(d.x*d.z);
+                    planes.Add(new Cut(d+Vector3.up*bevel,d.magnitude*.5f-.024f));
+                }
+                var shape=Make(-4,planes,true,out form);
+                shape.Mesh.name="Floe "+tile;
+                form.center+=site;
+                forms[tile]=form;
+                floes[tile]=shape;
+            }
+            form=forms[tile];
+            return floes[tile];
         }
 
         static Shape Build(int variant)
@@ -243,9 +279,9 @@ namespace EarthSandbox
             mesh.SetNormals(normals);
             mesh.SetUVs(0,attributes);
             mesh.SetTriangles(indices, 0);
-            int nx = variant == -1 ? 7 : variant <= -2 ? 4 : 5;
-            int ny = variant == -1 ? 3 : variant <= -2 ? 9 : 5;
-            int nz = variant == -1 ? 3 : variant <= -2 ? 4 : 5;
+            int nx = variant == -4 ? 8 : variant == -1 ? 7 : variant <= -2 ? 4 : 5;
+            int ny = variant == -4 ? 4 : variant == -1 ? 3 : variant <= -2 ? 9 : 5;
+            int nz = variant == -4 ? 8 : variant == -1 ? 3 : variant <= -2 ? 4 : 5;
             var samples = new List<Vector3>();
             var feet = new List<Vector3>();
             for (int j=0;j<ny;j++)
@@ -280,6 +316,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             foreach (var s in stones) Recycle(s.Mesh);
+            foreach (var f in floes) if (f!=null) Recycle(f.Mesh);
             Recycle(beam.Mesh);
             Recycle(bark.Mesh);
             Recycle(pine.Mesh);

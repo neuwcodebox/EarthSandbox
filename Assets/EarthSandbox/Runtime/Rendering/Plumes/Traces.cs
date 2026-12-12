@@ -92,6 +92,7 @@ namespace EarthSandbox
             up=pose.up;
             forward=pose.forward;
             submerged=underwater;
+            Burning(world);
             var log=world.Events;
             float now=world.Seconds;
             for (int j=log.Count-1;j>=log.First && !Limited;j--)

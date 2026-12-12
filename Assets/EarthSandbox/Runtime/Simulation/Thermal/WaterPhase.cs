@@ -119,15 +119,22 @@ namespace EarthSandbox
         {
             var col=basin.Water.Cells[i];
             if (col.Depth<.084f) return false;
-            var shape=world.Shapes.For(PieceKind.Ice,i);
-            Vector3 size=new Vector3(.962f,1,.957f);
+            var shape=world.Shapes.Floe(i,out var form);
+            Vector3 size=form.size;
             float available=Min(col.Depth*.72f,reserve);
             size.y=Min(.29f,available/(shape.Fill*.916f*size.x*size.z));
-            Vector3 origin=point-Vector3.up*(size.y*.37f);
-            int count=world.Physics.OverlapBox(origin,new Vector3(.489f,size.y*.58f,.489f),
+            Vector3 origin=point+form.center-Vector3.up*(size.y*.41f);
+            int count=world.Physics.OverlapBox(origin,new Vector3(size.x*.49f,size.y*.58f,size.z*.49f),
                 nearby,Quaternion.identity,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-            for (int k=0;k<count;k++) if (world.Pieces.Find(nearby[k])!=null) return false;
+            for (int k=0;k<count;k++)
+            {
+                var p=world.Pieces.Find(nearby[k]);
+                if (p==null) continue;
+                if (p.Kind!=PieceKind.Ice || (p.Position-origin).sqrMagnitude<.34f) return false;
+                if ((p.Origin-p.Position).sqrMagnitude>.007f && nearby[k].bounds.Contains(origin)) return false;
+            }
             var ice=world.Dynamics.Spawn(PieceKind.Ice,origin,size,Quaternion.identity,variant:i);
+            ice.Collider.contactOffset=.003f;
             ice.Temperature=HeatTransfer.Freezing-4;
             ice.Moisture=1;
             ice.Latent=0;

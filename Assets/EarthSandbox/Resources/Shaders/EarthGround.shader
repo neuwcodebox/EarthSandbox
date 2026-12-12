@@ -98,7 +98,38 @@ Shader "EarthSandbox/Coastal rock and soil"
             float2 c = TEX(_ESStrataN,fold.xy).xy * 2 - 1;
             float3 cliffN = float3(0,a.y,a.x)*wt.x + float3(b.x,0,b.y)*wt.y + float3(c.xy,0)*wt.z;
             float3 normal = normalize(n + lerp(fineN * .74, cliffN * 1.14, rock));
-            float3 lit = SurfaceLight(colour, normal, n, i.rws, i.pos.xy, i.extra.y, wet);
+            float4 heat=HeatAt(p.xz)*interior;
+            float3 glowing=0;
+            if (heat.y+heat.w+heat.z>.001 || heat.x>.29)
+            {
+                float2 thermalUV=q+float2(.52,.81)*p.y*(1-smoothstep(.25,.88,n.y));
+                float2 spot=thermalUV*.72;
+                float3 grain=CloudNoise(spot*.42,.37);
+                float edge=.54*gravel+.23*grain.x+.23*grain.z;
+                float charred=smoothstep(.017,.36,heat.y*(.52+1.06*edge)+heat.z*.08);
+                float grey=smoothstep(.48,.84,edge)*smoothstep(.58,.93,heat.y);
+                float3 ash=soil*float3(.071,.074,.081)+float3(.006,.004,.004);
+                colour=lerp(colour,ash+grey*.069,charred);
+                float fire=smoothstep(.152,.538,heat.x)*(heat.z+.032*charred);
+                glowing=float3(1.39,.094,.004)*fire*pow(saturate(grain.z+.14*grain.x),12);
+                if (heat.w>.01 || heat.x>.61)
+                {
+                    float lava=smoothstep(.52,.83,heat.w);
+                    float t=.19*_ESView.x;
+                    float2 warp=thermalUV*.21;
+                    float3 sheet=CloudNoise(warp+float2(t,t*.43),.38);
+                    float3 veins=CloudNoise(warp*2.54+sheet.xy*.13*lava,.16);
+                    float crust=smoothstep(.018,.42,heat.w*1.28+max(0,heat.x-.55)*.6);
+                    float3 basalt=stone*.139+float3(.013,.009,.008);
+                    colour=lerp(colour,basalt*(.78+.53*grain.z),crust);
+                    float a=saturate(.53*veins.z+.31*veins.x+.28*grain.z);
+                    float incandescent=smoothstep(.33,.76,heat.x+.18*(edge-.52));
+                    float flow=incandescent*smoothstep(.63-.092*lava,1.01,a+.12*heat.x);
+                    glowing+=float3(4.36,.81*flow+.028,.034)*flow*flow;
+                }
+            }
+            float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);
+            lit+=glowing*saturate(1-length(i.rws)*.0016);
             return float4(lit,1);
         }
         ENDHLSL

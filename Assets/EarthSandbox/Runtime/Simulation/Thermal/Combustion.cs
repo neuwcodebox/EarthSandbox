@@ -26,6 +26,12 @@ namespace EarthSandbox
             return Vector3.Lerp(p.HotFace,basePoint+p.Node.up*(p.Size.y*.73f),v);
         }
 
+        public static float PlumeSize(Piece p)
+        {
+            if (p.Kind==PieceKind.Tree) return Clamp(p.Size.y*.14f,.39f,2.14f)*Lerp(.43f,1,Clamp01(p.Char*4));
+            return Clamp(.18f+Pow(p.Volume,1f/3f)*.74f,.19f,1.34f);
+        }
+
         void MaterialStep()
         {
             LitPieces=0;
@@ -64,7 +70,7 @@ namespace EarthSandbox
             float coefficient=p.Wood ? 1 : p.Kind==PieceKind.Metal ? .91f : .78f;
             float steam=HeatTransfer.Advance(ref p.Heat,amount,Dt,ambient,weather.State.Humidity,
                 wind.magnitude,air.w,immersed,HeatTransfer.BurnTime(p),coefficient);
-            p.Steam=Clamp01(p.Steam+steam*5-Dt*1.64f);
+            p.Steam=Clamp01(p.Steam+steam*12-Dt*1.64f);
             if (p.Temperature>=HeatTransfer.Fusion(p.Kind))
             {
                 Liquefy(p);
@@ -106,6 +112,8 @@ namespace EarthSandbox
                 Surface(pos,.86f,power,p.Temperature);
             }
             if (p.Char!=previousChar && p.Support==Fixing.Supported) world.Dynamics.Supports.Invalidate();
+            if (!under && (p.Heat.Burning || p.Char>0 || p.Steam>0))
+                Emit(FireCentre(p),p.Id,PlumeSize(p),p.Heat.Flame,p.Char,p.Temperature,p.Steam,p.Kind==PieceKind.Tree);
             world.Pieces.Redraw(p);
             return p.Heat.Burning || Abs(p.Temperature-ambient)>.95f || p.Steam>0;
         }
@@ -161,6 +169,7 @@ namespace EarthSandbox
         void Airborne()
         {
             Drift();
+            CarrySmoke();
             for (int i=embers.Count-1;i>=0;i--)
             {
                 var c=embers[i];

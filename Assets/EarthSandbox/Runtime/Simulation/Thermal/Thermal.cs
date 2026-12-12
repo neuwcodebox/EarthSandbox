@@ -252,6 +252,8 @@ namespace EarthSandbox
                 world.Events.Add(c.Heat.Burning ? Occurrence.Flame : Occurrence.Extinguish,p,Vector3.zero,.62f,
                     c.Heat.Temperature,-1,Vector3.up);
             }
+            if (basin.Water.Cells[i].Depth<=.019f)
+                Emit(p,i,.73f,c.Heat.Flame,c.Heat.Char,c.Heat.Temperature,c.Steam,false);
             if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,c,wind);
             changed=true;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||

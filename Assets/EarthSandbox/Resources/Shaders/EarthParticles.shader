@@ -66,6 +66,63 @@ Shader "EarthSandbox/Suspended material"
                     result = lerp(base,result,.22+rim*.79)+glint;
                     alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
                 }
+                else if (medium==9)
+                {
+                    clip(1-r);
+                    float core=smoothstep(.75,.03,r);
+                    result=lerp(float3(1.82,.083,.006),float3(7.6,1.98,.12),phase*core);
+                    alpha*=saturate(1.31-r*1.3);
+                }
+                else if (medium==10)
+                {
+                    float y=st.y*.5+.5;
+                    float t=_ESView.x*(.92+.32*phase);
+                    float2 a=st*float2(.14,.116)+float2(phase*17,phase*2-t*.41);
+                    float3 plume=CloudNoise(a,.22);
+                    float2 bend=(plume.xy-.5)*float2(.186,.221);
+                    float2 b=st*float2(.382,.179)+bend+float2(phase+t*.061,-t*.51);
+                    float3 flame=CloudNoise(b,.03);
+                    float3 curl=CloudNoise(b*2.12+plume.yx*.14-float2(phase*5,t*.31),.13);
+                    float turbulence=dot(float3(plume.x,flame.x,curl.x),float3(.43,.39,.18));
+                    float x=abs(st.x+(plume.y-.5)*(.24+y*1.03)+(flame.y-.5)*.46);
+                    float fold=saturate(.96-x*(1.09+y*.73));
+                    float bias=abs(flame.x-.44)*.47;
+                    float heat=fold*.54+1.02*turbulence+.21*flame.z-.62*y-bias;
+                    float sheet=smoothstep(.637,.847,heat);
+                    float filament=smoothstep(.73,1.021,heat+curl.x*.071);
+                    float core=smoothstep(.94,1.27,heat+.12*curl.z);
+                    float root=smoothstep(.017,.25,y+.061*(curl.y-.53));
+                    float feather=root*(1-smoothstep(.78,.986,y))*(1-smoothstep(.58,.98,abs(st.x)));
+                    float contact=smoothstep(0,.17,gap);
+                    alpha*=feather*(sheet*.59+.068*smoothstep(.32,.65,heat))*contact;
+                    result=lerp(float3(1.42,.049,.004),float3(3.57,.439,.013),filament);
+                    result+=float3(2.75,1.12,.104)*core;
+                }
+                else if (medium==8 || medium==11)
+                {
+                    clip(1-r);
+                    float2 tex=st*.133+phase*5;
+                    float t=_ESView.x;
+                    float3 f=CloudNoise(tex+float2(.021,-.031)*t,.45);
+                    float3 fine=CloudNoise(tex*2.73+f.yx*.119-t*.048,.48);
+                    float micro=CloudNoise(tex*7.7+f.xz*.128+t*.036,.14).x;
+                    float opacity=smoothstep(.18,.81,.46*f.x+.29*fine.x+.25*micro+.056*f.z);
+                    float a=1-r;
+                    float edge=saturate(.59+st.y*.33+f.y*.47+fine.y*.21-.52*opacity);
+                    float cloudlight=.68+edge*.55;
+                    alpha*=a*a*opacity*saturate(gap*2.8);
+                    if (medium==8)
+                    {
+                        result*=ambient*.56+light*(.21+.52*edge+.45*scatter);
+                        result*=cloudlight*(.63+.74*phase);
+                        result+=float3(.028,.023,.019)*edge;
+                        if (_ESGlowCount>0) result+=FireLight(p,float3(0,-1,0))*.053;
+                    }
+                    else
+                    {
+                        result*=ambient+light*(.68+.32*edge+.24*scatter);
+                    }
+                }
                 else if (medium==13)
                 {
                     float edge=abs(st.x)+st.y*.35+.28*st.x*frac(phase*13);

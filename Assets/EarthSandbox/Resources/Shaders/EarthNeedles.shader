@@ -77,7 +77,10 @@ Shader "EarthSandbox/Conifers"
                     if (((uint)i.segment.w & (1u << branch))!=0u) discard;
                 }
                 float cutoff = lerp(.38,.26,saturate(length(i.rws)/140));
-                clip(c.a - cutoff - (1-saturate(i.state.w*2))*.77);
+                float charred=smoothstep(.2,.88,i.state.x);
+                float loss=smoothstep(.035,.69,i.leaf.w-i.state.x);
+                float shed=charred*(.19+.92*Hash21(floor(i.uv*14)+i.shade+floor(i.leaf.w*13)))*(1-loss);
+                clip(c.a-cutoff-max(shed,(1-saturate(i.state.w*2))*.77));
             }
             return c;
         }
@@ -107,10 +110,21 @@ Shader "EarthSandbox/Conifers"
             }
             float wet = saturate(max(i.state.y,AirAt(GetAbsolutePositionWS(i.rws).xz).z));
             col *= lerp(1,.56,wet);
-            col = lerp(col, col*.115+float3(.008,.006,.005),saturate(i.state.x*1.6));
+            float3 world=GetAbsolutePositionWS(i.rws);
+            float2 projected=world.xz*.61+world.y*float2(.48,.88);
+            float irregular=CloudNoise(projected*.057,.8).x;
+            float charring=i.state.x*2.43-i.leaf.w+.52*(irregular-.5);
+            float burnt=smoothstep(-.12,.22,charring)*saturate(i.state.x*16);
+            col=lerp(col, col*.078+float3(.019,.016,.014),burnt*.92);
             float3 c = SurfaceLight(col,nn,n,i.rws,i.pos.xy,ao,wet*.44);
             c += col*float3(1.31,1.03,.49)*trans;
-            c += float3(2.9,.39,.034)*smoothstep(680,1150,i.state.z)*saturate(1-length(i.rws)*.002);
+            if (i.state.z>518)
+            {
+                float coal=CloudNoise(projected*.53,.25).z;
+                float rim=1-smoothstep(.018,.31,abs(charring-.095));
+                float glow=burnt*rim*pow(saturate(coal+.28*irregular),5);
+                c+=float3(1.62,.12,.008)*glow*smoothstep(558,1130,i.state.z);
+            }
             return float4(c,1);
         }
         ENDHLSL

@@ -38,7 +38,7 @@ namespace EarthSandbox
         {
             var at=p.Position;
             if (p.Mobile && at.y-basin.Sample(at).Level>Max(p.Size.y*.5f,.4f)) return;
-            float spread=Clamp(Sqrt(p.Volume/.74f),.93f,24);
+            float spread=Clamp(Sqrt(p.Volume/2.95f),.93f,17);
             int radius=CeilToInt(spread);
             int cx=RoundToInt(at.x)+Edge,cz=RoundToInt(at.z)+Edge;
             float weight=0;
@@ -49,18 +49,30 @@ namespace EarthSandbox
                 if (cx+dx<=0 || cx+dx>=N-1 || cz+dz<=0 || cz+dz>=N-1) continue;
                 float w=DistanceWeight(dx*dx+dz*dz,spread);
                 if (w<=0) continue;
-                if (pass==0) { weight+=w; continue; }
                 int i=cx+dx+(cz+dz)*N;
+                // The centre of each column is unmodified until its own pass.
+                // Deposit only below the source and favour the lower side of the slope.
+                float h=basin.Height(cx+dx-Edge,cz+dz-Edge);
+                float drop=at.y-h;
+                w*=Clamp01((drop+.21f)/Max(.41f,p.Size.y*.49f))*
+                    Clamp01(1.33f-Max(0,drop-p.Size.y)*.93f/spread);
+                if (w<=0) continue;
+                if (pass==0) { weight+=w; continue; }
                 ref Cell c=ref Wake(i);
                 float volume=Max(0,Shift(i,p.Volume*(w/weight)));
                 c.Liquid+=volume;
                 PouredRock+=volume;
                 Flowing+=volume;
-                c.Heat.Temperature=Max(c.Heat.Temperature,p.Temperature);
+                float mixed=Lerp(c.Heat.Temperature,p.Temperature,Clamp01(volume/(.009f+c.Liquid)));
+                c.Heat.Temperature=Max(c.Heat.Temperature,mixed);
                 c.Heat.Fuel=0;
                 c.Heat.Moisture=0;
             }
-            if (weight<=0) return;
+            if (weight<=0)
+            {
+                if (p.Attached) world.Dynamics.Release(p);
+                return;
+            }
             if (p.Heated) p.Steam=0;
             world.Dynamics.Remove(p);
             world.Events.Add(Occurrence.Melt,at,Vector3.down,spread,p.Temperature,p.Id,Vector3.up);
