@@ -47,13 +47,7 @@ Shader "EarthSandbox/Entry wake"
                 float r2=dot(uv,uv);
                 float distanceM=length(i.relative);
                 float high=smoothstep(0,20000,_WorldSpaceCameraPos.y);
-                float shadow=1;
-                if (p.y>750 && _WorldSpaceCameraPos.y<725)
-                {
-                    float2 intercept=_WorldSpaceCameraPos.xz+i.relative.xz*(725-_WorldSpaceCameraPos.y)/max(1,i.relative.y);
-                    float f=CloudNoise((intercept-_ESCloud.xy)*.00043,.8).r;
-                    shadow=1-.94*smoothstep(.77,1.023,f+.52*_ESCloud.z);
-                }
+                float shadow=ThroughCloud(_WorldSpaceCameraPos,i.relative);
                 shadow*=lerp(1,.23,_ESView.y);
                 if (layer==0)
                 {

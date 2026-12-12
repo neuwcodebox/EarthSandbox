@@ -41,37 +41,27 @@ Shader "EarthSandbox/Clouds"
             float atmosphere = exp(-max(0,eye.y-800)*.000092);
             c *= atmosphere;
             c += sun*(.54*pow(mu,80) + 6*pow(mu,1360) + 113*smoothstep(.999972,.999993,mu));
-            if (d.y > .003 && eye.y < 950)
+            if (d.y>.005 && eye.y<4300)
             {
-                float angle = max(.033,d.y);
-                float2 p = eye.xz + d.xz*(725-eye.y)/angle;
-                float2 uv = (p-_ESCloud.xy)*.00043;
-                float2 high = d.xz*(1.1/angle) + (eye.xz-_ESCloud.xy*1.52)*.00031;
-                float edge = smoothstep(.005,.24,d.y);
-                float cirrus = CloudNoise(high*float2(.37,1.65),.17).r;
-                float veil = smoothstep(.53,.91,cirrus) * .35 * edge;
-                c = lerp(c,base*.57 + sun*.66,veil);
-                float cover = _ESCloud.z;
-                float3 f = CloudNoise(uv,0);
-                float3 f2 = CloudNoise(uv*3.92 + _ESCloud.xy*.000063,0);
-                float3 f3 = CloudNoise(uv*14.1-f.g*.12,0);
-                float humidity = f.r + (f2.r-.5)*.31 + (f3.r-.5)*.083;
-                humidity += .59*cover + .11*(1-f2.b)-.105;
-                float thick = smoothstep(.696,.955,humidity);
-                float alpha = smoothstep(.66,.867,humidity)*saturate(edge*1.38);
-                float2 sunward = normalize(_Sunward.xz)*.028;
-                float future = CloudNoise(uv+sunward,.85).r;
-                float relief = saturate(.4+(f.r-future)*2.3+.48*(f3.b-.57)+.41*(f2.b-.58));
-                float3 shade = lerp(float3(.526,.589,.713),float3(.156,.203,.255),saturate(cover*cover*.91));
-                float3 white = sun*(1.28+relief*1.38+pow(mu,5)*2.41);
-                float3 cloud = lerp(shade,white,saturate(.68*relief+.67*(1-thick))*(1-.78*cover*cover));
-                cloud += pow(mu,8)*3.4*alpha*(1-alpha);
-                c = lerp(c,cloud,alpha);
-                float nearRain = ShowerAt(eye.xz+d.xz*(95-eye.y)/angle);
-                c = lerp(c,float3(.142,.189,.246)+.19*f2.r,smoothstep(.02,.71,nearRain)*.87);
+                float2 p=eye.xz+d.xz*((4630-eye.y)/max(.055,d.y));
+                float2 high=(p-_ESCloud.xy*1.67)*.000127;
+                float3 wisps=CloudNoise(high*.71,.81);
+                float2 strokes=high*float2(.64,2.24)+.23*wisps.xz;
+                float cirrus=CloudNoise(strokes,.92).r;
+                float veil=smoothstep(.50,.88,.68*cirrus+.38*wisps.x)*.25*smoothstep(.09,.51,d.y);
+                c=lerp(c,base*.55+sun*.77,veil);
+            }
+            if (d.y < -.005) c = lerp(c,float3(.084,.154,.203),smoothstep(.01,.32,-d.y));
+            if (eye.y<3560)
+                c=LowClouds(c,d,eye,i.pos.xy,mu,10200);
+            if (_ESShower.w>.001 && d.y>.001 && eye.y<189)
+            {
+                float2 water=eye.xz+d.xz*(189-eye.y)/max(.041,d.y);
+                float rain=ShowerAt(water);
+                float plume=CloudNoise((water-_ESCloud.xy)*.0027,.79).x;
+                c=lerp(c,float3(.142,.189,.246)+.164*plume,smoothstep(.02,.71,rain)*.87);
             }
             c = lerp(c,float3(.32,.4,.49),saturate(.92*_ESSky.y*(1-.32*d.y)));
-            if (d.y < -.005) c = lerp(c,float3(.084,.154,.203),smoothstep(.01,.32,-d.y));
             if (eye.y>780) c=Orbital(d,eye,c);
             else if (_ESDirect.w>.01) c+=float3(.11,.145,.18)*_ESDirect.w*(.028+pow(saturate(dot(d,_ESDirect.xyz)),5));
             if (_ESView.y > .5) c = lerp(float3(.024,.104,.12),c,float3(.37,.67,.68));

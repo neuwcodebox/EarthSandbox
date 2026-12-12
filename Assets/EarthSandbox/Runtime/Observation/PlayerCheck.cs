@@ -140,6 +140,10 @@ namespace EarthSandbox
                     world.Weather.Set(new Vector2(-12,5),.94f,.91f);
                     yield return Measure(360,1080); break;
                 case "quiet": yield return Measure(240,1200); break;
+                case "sky":
+                    var lake=world.Basin.Lake;
+                    game.Eye.SetView(lake+new Vector3(0,43,-2),lake+new Vector3(23,124,124),65);
+                    yield return Measure(240,900); break;
                 case "coast":
                     var b=world.Basin;
                     float x=81,z=-Basin.Radius+1;

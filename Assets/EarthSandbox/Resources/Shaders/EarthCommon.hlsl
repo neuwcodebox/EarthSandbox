@@ -57,13 +57,13 @@ float3 CloudNoise(float2 p, float level)
     return _ESFractus.SampleLevel(sampler_ESFractus,p,level).rgb;
 }
 
+#include "Clouds.hlsl"
+
 float CloudShade(float3 world)
 {
-    float h = 725-world.y;
-    float2 p = world.xz + _Sunward.xz*h/max(.25,_Sunward.y);
-    float2 uv = (p-_ESCloud.xy)*.00043;
-    float f = CloudNoise(uv,1.8).x;
-    float shadow = .37*smoothstep(.77,.98,f+.51*_ESCloud.z);
+    float h=CloudBottom+.258*CloudHeight-world.y;
+    float3 samplePoint=world+_Sunward*(h/max(.25,_Sunward.y));
+    float shadow=.412*smoothstep(-.042,.144,CloudCoreAt(samplePoint,1.3));
     float low = max(_ESCloud.w,ShowerAt(world.xz));
     return lerp(1 - (1-shadow)*(1-saturate(.37*_ESCloud.z*_ESCloud.z))*(1-low*.69),0,
         smoothstep(500,900,world.y));

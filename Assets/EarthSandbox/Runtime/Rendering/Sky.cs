@@ -18,6 +18,7 @@ namespace EarthSandbox
         readonly Material dome, rain;
         readonly Mesh drops;
         readonly Texture2D noiseMap, winds, waves;
+        readonly Texture3D billows;
         readonly GameObject sky, shower;
         Weather last;
         long version;
@@ -39,6 +40,8 @@ namespace EarthSandbox
             new CloudTexture { Data = noiseMap.GetPixelData<Color32>(0) }.Schedule(Resolution*Resolution,256).Complete();
             noiseMap.Apply(true,true);
             Shader.SetGlobalTexture("_ESFractus",noiseMap);
+            billows=MakeBillows();
+            Shader.SetGlobalTexture("_ESBillows",billows);
             winds = FlowMap("Local gusts and rain");
             waves = FlowMap("Wind over water");
         }
@@ -96,6 +99,60 @@ namespace EarthSandbox
             }
         }
 
+        // A small, periodic distribution of puffs. The sky reuses this volume at
+        // different frequencies. Only its sampling coordinates change with wind.
+        const int Size=96;
+        static Texture3D MakeBillows()
+        {
+            var texture=new Texture3D(Size,Size,Size,
+                UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm,
+                UnityEngine.Experimental.Rendering.TextureCreationFlags.MipChain)
+            {
+                name="Cloud billows",wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Bilinear
+            };
+            new VolumeTexture { Data=texture.GetPixelData<Color32>(0) }.Schedule(Size*Size*Size,256).Complete();
+            texture.Apply(true,true);
+            return texture;
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct VolumeTexture : IJobParallelFor
+        {
+            [WriteOnly] public NativeArray<Color32> Data;
+
+            // Cell centres are periodic. Use the real offset to the neighbouring
+            // cell but only wrap the hash, so distances also agree at tile edges.
+            static float Billow(float3 p,int cells)
+            {
+                p*=cells;
+                var index=(int3)floor(p);
+                var f=p-index;
+                float best=1;
+                for (int z=-1;z<=1;z++)
+                for (int y=-1;y<=1;y++)
+                for (int x=-1;x<=1;x++)
+                {
+                    var shift=new int3(x,y,z);
+                    uint seed=hash((index+shift)&(cells-1));
+                    var jitter=(float3)(new uint3(seed,seed>>10,seed>>20)&1023u)*(.94f/1023);
+                    best=min(best,lengthsq(f-shift-(jitter+.03f)));
+                }
+                return saturate(1.18f-sqrt(best)*1.33f);
+            }
+
+            static byte Encode(float value) => (byte)(saturate(value)*255+.5f);
+
+            public void Execute(int i)
+            {
+                var p=(new float3(i%Size,i/Size%Size,i/(Size*Size))+.5f)/Size;
+                float broad=noise.pnoise(p*4,4);
+                float fine=noise.pnoise(p*8+.317f,8);
+                float a=Billow(p,4),b=Billow(p,8),c=Billow(p,16);
+                float bulk=.5f+.398f*broad+.112f*fine+.35f*(a-.5f);
+                Data[i]=new Color32(Encode(bulk),Encode(.69f*b+.31f*c),Encode(c),Encode(.5f+.59f*fine));
+            }
+        }
+
         static Mesh MakeRain()
         {
             const int count=14200;
@@ -130,6 +187,7 @@ namespace EarthSandbox
             Object.Destroy(rain);
             Object.Destroy(drops);
             Object.Destroy(noiseMap);
+            Object.Destroy(billows);
             Object.Destroy(winds);
             Object.Destroy(waves);
         }

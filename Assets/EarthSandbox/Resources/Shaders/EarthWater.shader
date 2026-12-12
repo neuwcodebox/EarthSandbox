@@ -340,6 +340,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float flecks=saturate(.63+.53*turbulence.x+.47*(swirls.y-.58));
                 result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow)*lightness,foam*flecks*.86);
                 result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));
+                result=AerialClouds(result,i.rws,i.pos.xy);
                 [branch] if (_WorldSpaceCameraPos.y>780)
                     result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);
                 return float4(result,1);

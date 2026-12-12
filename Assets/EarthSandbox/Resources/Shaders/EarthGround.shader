@@ -169,6 +169,7 @@ Shader "EarthSandbox/Coastal rock and soil"
                 lit+=SkyGradient(reflect(-eye,dampN))*wet*wet*fresnel*i.extra.y*(.42+.55*patches);
             }
             lit+=glowing*saturate(1-length(i.rws)*.0016);
+            lit=AerialClouds(lit,i.rws,i.pos.xy);
             [branch] if (_WorldSpaceCameraPos.y>780)
                 lit=Orbital(normalize(i.rws),_WorldSpaceCameraPos,lit);
             return float4(lit,1);
