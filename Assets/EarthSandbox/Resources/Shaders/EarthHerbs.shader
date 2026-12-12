@@ -12,9 +12,7 @@ Shader "EarthSandbox/Ground cover"
         HLSLINCLUDE
         #pragma target 4.5
         #include "EarthCommon.hlsl"
-        Texture2D<float> _ESHeight,_ESBed;
-        Texture2D _ESTrails;
-        SamplerState sampler_ESTrails;
+        #include "SurfaceRoot.hlsl"
 
         struct InputData
         {
@@ -37,18 +35,11 @@ Shader "EarthSandbox/Ground cover"
             Varyings o=(Varyings)0;
             float3 rel=TransformObjectToWorld(float3(a.blade.x,0,a.blade.y));
             float2 root=GetAbsolutePositionWS(rel).xz;
-            float2 grid=clamp((root+192)*2,0,767.999);
-            int2 cell=(int2)floor(grid);
-            float2 uv=frac(grid);
-            float h00=_ESHeight.Load(int3(cell,0));
-            float h10=_ESHeight.Load(int3(cell+int2(1,0),0));
-            float h01=_ESHeight.Load(int3(cell+int2(0,1),0));
-            float h11=_ESHeight.Load(int3(cell+1,0));
-            float bed=_ESBed.Load(int3(cell,0));
-            float h=uv.x+uv.y<=1 ? h00+(h10-h00)*uv.x+(h01-h00)*uv.y :
-                h11+(h01-h11)*(1-uv.x)+(h10-h11)*(1-uv.y);
+            float2 gradient;
+            float disturbed;
+            float h=ContactHeight(root,gradient,disturbed);
             float stage=MeanWaterLevel(root.y);
-            float slope=2*length(float2(h10,h01)-h00);
+            float slope=length(gradient);
             float path=_ESTrails.SampleLevel(sampler_ESTrails,root/384.5+.5,0).r;
             float3 tuft=CloudNoise(root*.018,.7);
             float breakup=CloudNoise(root*.138,.63).x;
@@ -58,7 +49,7 @@ Shader "EarthSandbox/Ground cover"
             float reed=smoothstep(.08,.42,hrel)*(1-smoothstep(.53,1.92,hrel))*smoothstep(.34,.76,lush);
             float cover=lerp(.61,1.16,_ESSeason.y)*(.71+.44*_ESSeason.z);
             float mass=cover*(lush*meadow*(1-smoothstep(.49,1.14,slope))+reed*.76);
-            float altered=saturate(1-abs(bed-h00)*14);
+            float altered=saturate(1-disturbed*14);
             float4 heat=HeatAt(root);
             float4 air=AirAt(root);
             float charred=saturate(heat.y*1.53*lerp(.68,1.43,breakup)+heat.w*4);
@@ -79,7 +70,11 @@ Shader "EarthSandbox/Ground cover"
             float3 p=basePoint;
             float3 local=a.position-float3(a.blade.x,0,a.blade.y);
             float3 d=TransformObjectToWorldDir(local,false);
-            d.y*=.49+lush*.83+reed*.96;
+            float group=CloudNoise(root*.062,.12).x;
+            float fringe=lerp(.61,1.36,smoothstep(.34,.81,group));
+            d.y*=.56+lush*.72+reed*fringe;
+            if (a.blade.w<1.5)
+                d.xz*=1+reed*(.18+fringe*.57);
             float weather=air.w*.22+air.z*.12;
             float phase=dot(root,float2(.69,.47));
             float gust=_ESView.x*2.62-phase;
@@ -99,11 +94,11 @@ Shader "EarthSandbox/Ground cover"
             o.pos=TransformWorldToHClip(o.rws);
             float straw=saturate(a.tint.r*.69+(.41-lush)*.82+smoothstep(.59,.94,_ESSeason.x)*.66
                 +(1-_ESSeason.z)*.27+heat.x*.92);
-            float3 green=lerp(float3(.04,.086,.021),float3(.145,.224,.048),tuft.x);
+            float3 green=lerp(float3(.066,.105,.026),float3(.238,.264,.086),tuft.x);
             float3 gold=float3(.36,.201,.063)*(.66+.55*tuft.y);
             float3 alb=lerp(green,gold,smoothstep(.04,.97,straw));
             alb*=.74+.78*a.tint.g;
-            if (a.blade.w>1.5) alb*=float3(.73,.95,1.56);
+            if (a.blade.w>1.5) alb*=float3(.67,.88,1.02);
             alb=lerp(alb,float3(.021,.014,.008),smoothstep(.012,.41,charred));
             o.colour=float4(alb,air.z);
             o.stem=float4(height,a.blade.w,a.tint.g,charred);
@@ -112,13 +107,13 @@ Shader "EarthSandbox/Ground cover"
         float4 Earth(Varyings i) : SV_Target
         {
             float height=saturate(i.stem.x);
-            float ao=.18+height*.82;
+            float ao=.31+height*.69;
             float3 n=normalize(cross(ddy(i.rws),ddx(i.rws)));
             n=n.y<0 ? -n : n;
             float3 upward=normalize(lerp(n,float3(0,1,0),.67));
             float wet=i.colour.a;
             float3 leaf=i.colour.rgb;
-            leaf*=lerp(.36,1.08,sqrt(height))*lerp(1,.61,wet);
+            leaf*=lerp(.47,1.13,sqrt(height))*lerp(1,.61,wet);
             if (i.stem.y>.5 && i.stem.y<1.5)
                 leaf=lerp(leaf,float3(.329,.244,.103),smoothstep(.83,.99,height)*i.stem.z*(1-i.stem.w));
             float3 lit=SurfaceLight(leaf,upward,upward,i.rws,i.pos.xy,ao,wet*.31);
