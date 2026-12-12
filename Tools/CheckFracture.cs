@@ -125,6 +125,10 @@ public static class CheckFracture
         input.Select(Tool.Hand);
         input.Settings.Power=2;
         input.Settings.Seconds=.38f;
+        for (int i=0;i<12 && input.Trace(new Ray(eye,point-eye)).Part!=p;i++)
+            eye=point+Quaternion.Euler(0,30,0)*(eye-point);
+        if (input.Trace(new Ray(eye,point-eye)).Part!=p) throw new Exception("No free line to this trunk");
+        g.Eye.SetView(eye,bottom+Vector3.up,48);
         input.Handle(new Ray(eye,point-eye),false,true,false);
         input.Handle(new Ray(eye,point-eye+new Vector3(-1.8f,2.58f,0)),false,false,true);
         if (w.Actions.Pending!=1) throw new Exception("Missing hand gesture");

@@ -18,8 +18,22 @@ namespace EarthSandbox
         readonly GroveBatch[] batches;
         readonly GroveBatch sprays;
         public IReadOnlyList<Piece> Trees => stems;
+        readonly Experiment world;
+        readonly List<Plant> nursery=new List<Plant>();
+        readonly Collider[] visitors=new Collider[32];
+        public float Cover { get; private set; }
         public int Fringe => distant.Count;
         public Piece Focal { get; private set; }
+
+        struct Plant
+        {
+            public Vector3 Root,Size;
+            public Quaternion Rotation;
+            public float Distance,Chance;
+            public int Variety;
+            public Piece Tree;
+            public bool Hidden;
+        }
 
         struct Stand
         {
@@ -30,17 +44,15 @@ namespace EarthSandbox
 
         public Forest(Experiment world, EnvironmentView view)
         {
+            this.world=world;
             var library = view.Trees;
             sprays=new GroveBatch(library.Material,library.Sprig);
             batches = new GroveBatch[library.Meshes.Length];
             for (int i = 0; i < batches.Length; ++i)
                 batches[i] = new GroveBatch(library.Material, library.Meshes[i]);
             var b = world.Basin;
-            float cover = b.Shape.Options.TreeCover;
-            if (cover <= 0) return;
             var rng = Geography.Stream(unchecked((uint)b.Shape.Options.Seed * 1129u + 4397));
             const float spacing = 3.55f;
-            float nearest = float.MaxValue;
             for (float z0 = -141; z0 < Basin.Radius-1; z0 += spacing)
             for (float x0 = -Basin.Radius+2; x0 < Basin.Radius-1; x0 += spacing)
             {
@@ -52,29 +64,81 @@ namespace EarthSandbox
                 if (abs(z-b.Bluff.z)<18 && abs(x-b.Bluff.x)<7.5f) continue;
                 float2 p = new float2(x,z);
                 float d = lengthsq(p-new float2(b.Grove.x,b.Grove.z));
-                float probability = Density(p,b.Shape.Phase,cover);
-                if (d < 16*16) probability = max(probability, .98f * cover);
-                if (rng.NextFloat() > probability) continue;
+                float chance=rng.NextFloat();
                 float tall = rng.NextFloat(5.7f,15.8f) * (1-.26f*noise.snoise(.025f*p));
                 if (d < 8*8) tall = max(9,tall);
                 int variety = rng.NextInt(0,Conifer.Varieties);
                 float size = tall*Conifer.Diameter(variety);
                 var rotation = Quaternion.Euler(rng.NextFloat(-3,3),rng.NextFloat(360),rng.NextFloat(-4,4));
                 if (world.Settlement.Cleared(x,z)) continue;
-                Vector3 root = new Vector3(x,h-.27f,z);
-                var stem = world.Pieces.Add(PieceKind.Tree, root + rotation*(Vector3.up*(tall*.5f)),
-                    new Vector3(size,tall,size), rotation, Fixing.Rooted, variety);
-                stem.Moisture = .11f + .28f*b.Shape.Options.Climate;
-                stems.Add(stem);
-                if (d < nearest)
+                nursery.Add(new Plant { Root=new Vector3(x,h-.27f,z),Size=new Vector3(size,tall,size),
+                    Rotation=rotation,Distance=d,Chance=chance,Variety=variety });
+            }
+            Physics.SyncTransforms();
+            SetCover(b.Shape.Options.TreeCover);
+        }
+
+        bool Occupied(in Plant plant)
+        {
+            var basin=world.Basin;
+            Vector3 p=plant.Root;
+            if (Mathf.Abs(basin.Height(p.x,p.z)-p.y-.27f)>.19f || basin.Sample(p).Depth>.08f) return true;
+            Vector3 axis=plant.Rotation*Vector3.up;
+            int n=world.Physics.OverlapCapsule(p+axis*.38f,p+axis*plant.Size.y,plant.Size.x*.56f,visitors);
+            for (int i=0;i<n;i++)
+            {
+                var part=world.Pieces.Find(visitors[i]);
+                if (part!=null && part.Support!=Fixing.Rooted) return true;
+            }
+            return false;
+        }
+
+        // Every potential plot has an independent cover threshold. Retain altered trees,
+        // fallen wood and stumps. Repeated thinning/restoration reuses the same colliders.
+        public void SetCover(float value)
+        {
+            var b=world.Basin;
+            var shape=b.Shape;
+            Cover=shape.Options.TreeCover=saturate(value);
+            float nearest=float.MaxValue;
+            Focal=null;
+            for (int k=0;k<nursery.Count;k++)
+            {
+                var plant=nursery[k];
+                var tree=plant.Tree;
+                if (tree!=null && (!plant.Hidden && tree.Removed || tree.Support!=Fixing.Rooted)) continue;
+                float2 point=new float2(plant.Root.x,plant.Root.z);
+                float chance=Density(point,shape.Phase,Cover);
+                if (plant.Distance<16*16) chance=max(chance,.98f*Cover);
+                bool retain=tree!=null && (tree.Damage>0 || tree.Char>0 || tree.Temperature>343);
+                bool present=plant.Chance<chance || retain;
+                if (present && (tree==null || plant.Hidden) && Occupied(plant)) continue;
+                if (tree==null)
                 {
-                    nearest = d;
-                    Focal = stem;
+                    if (!present) continue;
+                    Vector3 centre=plant.Root+plant.Rotation*Vector3.up*(plant.Size.y*.5f);
+                    tree=plant.Tree=world.Pieces.Add(PieceKind.Tree,centre,plant.Size,plant.Rotation,Fixing.Rooted,plant.Variety);
+                    tree.Moisture=.11f+.28f*b.Shape.Options.Climate;
+                    stems.Add(tree);
+                }
+                else if (present==plant.Hidden)
+                {
+                    tree.Removed=plant.Hidden=!present;
+                    tree.Node.gameObject.SetActive(present);
+                    tree.WindLoad=0;
+                }
+                nursery[k]=plant;
+                if (present && plant.Distance<nearest)
+                {
+                    nearest=plant.Distance;
+                    Focal=tree;
                 }
             }
-            using var buffer = new NativeArray<Stand>(Rim.Samples * Rim.Samples,Allocator.TempJob);
-            new Rim { Shape=b.Shape, Items=buffer }.Schedule(buffer.Length,128).Complete();
-            foreach (var item in buffer) if (item.Height > 0) distant.Add(item);
+            distant.Clear();
+            if (Cover<=0) return;
+            using var buffer=new NativeArray<Stand>(Rim.Samples*Rim.Samples,Allocator.TempJob);
+            new Rim { Shape=shape, Items=buffer }.Schedule(buffer.Length,128).Complete();
+            foreach (var item in buffer) if (item.Height>0) distant.Add(item);
         }
 
         public void Register(Piece fragment)

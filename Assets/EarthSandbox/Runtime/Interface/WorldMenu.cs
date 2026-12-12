@@ -21,7 +21,7 @@ namespace EarthSandbox
         readonly TextMeshProUGUI hint;
         readonly Texture2D map;
         readonly Parameter[] rows = new Parameter[6];
-        readonly UnityEngine.UI.Button create;
+        readonly UnityEngine.UI.Button create,plant;
         readonly Action dismiss;
         public readonly RectTransform Root;
         WorldOptions pending;
@@ -62,7 +62,12 @@ namespace EarthSandbox
             for (int i=0;i<rows.Length;i++)
                 rows[i]=new Parameter(skin,panel,384,134+52*i,338);
             skin.Separator(panel,24,455,708,1);
-            hint=skin.Label(panel,"",28,466,427,46,14,Subtle);
+            hint=skin.Label(panel,"",28,466,287,46,14,Subtle);
+            plant=skin.Button(panel,"식생만 적용",318,471,132,40,()=>
+            {
+                dismiss();
+                game.Plant(pending.TreeCover);
+            });
             skin.Button(panel,"기본값",462,471,110,40,()=>Set(WorldOptions.Default));
             create=skin.Button(panel,"세계 생성",584,471,144,40,Generate,true);
             Root.gameObject.SetActive(false);
@@ -100,7 +105,11 @@ namespace EarthSandbox
             if (!redraw || !Root.gameObject.activeInHierarchy) return;
             redraw=false;
             bool valid=int.TryParse(seed.text,out pending.Seed);
-            hint.text=valid ? "세계 생성을 누르면 현재 실험과 기록이 초기화됩니다." : "시드에는 32비트 정수를 입력하세요.";
+            bool thinning=valid && !Mathf.Approximately(pending.TreeCover,game.Options.TreeCover);
+            plant.interactable=thinning;
+            hint.text=!valid ? "시드에는 32비트 정수를 입력하세요." : thinning ?
+                "식생만 적용하면 현재 지형과 실험이 유지됩니다." :
+                "세계 생성 시 실험과 기록이 초기화됩니다.";
             create.interactable=valid;
             if (!valid) return;
             var pixels=map.GetRawTextureData<Color32>();

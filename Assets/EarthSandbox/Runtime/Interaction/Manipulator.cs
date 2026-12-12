@@ -269,7 +269,8 @@ namespace EarthSandbox
                     break;
                 case Tool.Log:
                 case Tool.Stone:
-                    var shape=game.View.Shapes.For(Current==Tool.Log ? PieceKind.Log : PieceKind.Rock,4+game.World.Pieces.Count%12);
+                    a.Variant=game.World.Actions.NextVariant;
+                    var shape=game.View.Shapes.For(Current==Tool.Log ? PieceKind.Log : PieceKind.Rock,a.Variant);
                     float bottom=0;
                     foreach (var v in shape.Hull) bottom=Mathf.Min(bottom,(a.Rotation*Vector3.Scale(a.Size,v)).y);
                     a.Point=Hover.Point+Vector3.up*(s.Power-bottom);

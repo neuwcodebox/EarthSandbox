@@ -127,7 +127,7 @@ namespace EarthSandbox
             float radius=a.Radius;
             if (a.Tool==Tool.Log || a.Tool==Tool.Stone)
             {
-                Solid(world.Shapes.For(a.Tool==Tool.Log ? PieceKind.Log : PieceKind.Rock,4+world.Pieces.Count%12),a);
+                Solid(world.Shapes.For(a.Tool==Tool.Log ? PieceKind.Log : PieceKind.Rock,a.Variant),a);
                 Circle(world.Basin,p,radius,0,false,false,.87f);
                 for (int i=0;i<10;i++)
                     Line(Vector3.Lerp(a.Point,p,i*.1f),Vector3.Lerp(a.Point,p,i*.1f+.055f),1.5f,.86f);

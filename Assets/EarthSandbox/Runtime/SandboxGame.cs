@@ -54,6 +54,17 @@ namespace EarthSandbox
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
 
+        public void Plant(float density)
+        {
+            Input.Cancel();
+            World.Forest.SetCover(density);
+            var options=Options;
+            options.TreeCover=World.Forest.Cover;
+            Options=options;
+            Physics.SyncTransforms();
+            previousFrame=Time.realtimeSinceStartupAsDouble;
+        }
+
         public void AdvanceOne() => Clock.SingleStep(simulate);
 
         void Update()

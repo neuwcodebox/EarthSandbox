@@ -12,6 +12,7 @@ namespace EarthSandbox
     public struct Intervention
     {
         public Tool Tool;
+        public int Variant;
         public Vector3 Point, Direction;
         public Vector3[] Path;
         public Quaternion Rotation;
@@ -21,6 +22,7 @@ namespace EarthSandbox
         public Intervention(Tool tool,Vector3 point,float radius,float strength=1)
         {
             Tool=tool;
+            Variant=-1;
             Point=point;
             Direction=Vector3.zero;
             Path=null;
@@ -52,6 +54,9 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
+        int placements,scheduled;
+        public int NextVariant => 4+(int)((unchecked((uint)world.Basin.Shape.Options.Seed)+
+            (uint)(placements+scheduled))%12);
         public int Pending => waiting.Count + world.Fracture.Pending;
         public int Active => running.Count;
         public Piece LastPlacement { get; private set; }
@@ -63,6 +68,11 @@ namespace EarthSandbox
         {
             if (!action.Valid) return false;
             if (action.Path!=null) action.Path=(Vector3[])action.Path.Clone();
+            if (action.Tool==Tool.Stone || action.Tool==Tool.Log)
+            {
+                if (action.Variant<0) action.Variant=NextVariant;
+                scheduled++;
+            }
             waiting.Enqueue(action);
             return true;
         }
@@ -70,6 +80,7 @@ namespace EarthSandbox
         public void CancelPending()
         {
             waiting.Clear();
+            scheduled=0;
             world.Fracture.Cancel();
         }
         public void StopSources()
@@ -103,9 +114,11 @@ namespace EarthSandbox
             {
                 case Tool.Stone:
                 case Tool.Log:
+                    placements++;
+                    scheduled--;
                     var kind=a.Tool==Tool.Stone ? PieceKind.Rock : PieceKind.Log;
                     LastPlacement=world.Dynamics.Spawn(kind,at,a.Size,a.Rotation,a.Direction,
-                        variant:4+world.Pieces.Count%12);
+                        variant:a.Variant);
                     break;
 
                 case Tool.Dig:

@@ -24,7 +24,7 @@ public static class CheckHud
         };
         var hits=new List<RaycastResult>();
         EventSystem.current.RaycastAll(pointer,hits);
-        if (hits.Count==0 || hits[0].gameObject!=obj) throw new Exception($"Hit {(hits.Count==0 ? "nothing" : hits[0].gameObject.name)} instead of {path}");
+        if (hits.Count==0 || hits[0].gameObject!=obj) throw new Exception($"Hit {(hits.Count==0 ? "nothing" : hits[0].gameObject.name)} instead of {path} at {pointer.position}, screen {Screen.width}x{Screen.height}");
         ExecuteEvents.Execute(obj,pointer,ExecuteEvents.pointerDownHandler);
         ExecuteEvents.Execute(obj,pointer,ExecuteEvents.pointerUpHandler);
         if (!ExecuteEvents.Execute(obj,pointer,ExecuteEvents.pointerClickHandler)) throw new Exception("Ignored "+path);
@@ -73,6 +73,69 @@ public static class CheckHud
         Click("New Basin/Basin Design/세계 생성");
         if (g.Hud.Modal || g.World.Generation!=id+1 || g.Options.Seed!=4283) throw new Exception("Generation not applied");
         return $"created {g.World.Generation}";
+    }
+
+    public static async System.Threading.Tasks.Task<string> Thin()
+    {
+        var g=Game;
+        g.Hud.SetVisible(true);
+        g.Hud.Close();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var p=w.Forest.Focal;
+        w.Actions.Submit(new Intervention(Tool.Cut,p.Position-p.Node.up*(p.Size.y*.36f),.24f){Target=p.Id});
+        w.Actions.Submit(new Intervention(Tool.Dig,w.Basin.Outlet,1.5f,1.53f));
+        w.Actions.Submit(new Intervention(Tool.Rain,w.Basin.Lake,17,1){Duration=4});
+        g.AdvanceOne();
+        g.Eye.Visit(w,Lookout.Pines);
+        g.Hud.Update();
+        int frame=Time.frameCount;
+        do { await System.Threading.Tasks.Task.Yield(); } while (Time.frameCount==frame);
+        Click("World/New world");
+        var sliders=Find("New Basin/Basin Design").GetComponentsInChildren<Slider>();
+        sliders[2].value=0;
+        g.Hud.Update();
+        if (!Find("New Basin/Basin Design/식생만 적용").GetComponent<Button>().interactable) throw new Exception("No apply");
+        return $"simulation {w.Tick}, physical trees {w.Forest.Trees.Count}, cut {p.Removed}";
+    }
+
+    public static string ApplyCover()
+    {
+        var g=Game;
+        var w=g.World;
+        var b=w.Basin;
+        var h=b.Ground.ToArray();
+        double water=b.Water.Volume();
+        var tick=w.Tick;
+        float shower=w.Weather.State.ShowerTime;
+        int revision=w.Terrain.Revision, next=w.Actions.NextVariant;
+        int size=w.Pieces.Count;
+        int Count()
+        {
+            int count=0;
+            foreach (var p in w.Forest.Trees)
+                if (!p.Removed && p.Support==Fixing.Rooted && p.Kind==PieceKind.Tree) count++;
+            return count;
+        }
+        var saved=w.Settlement.FrontWindow;
+        int initial=Count();
+        Click("New Basin/Basin Design/식생만 적용");
+        int bare=Count();
+        if (bare!=0 || w.Dynamics.Bodies.Count==0 || !saved.Attached || g.Hud.Modal)
+            throw new Exception($"Trees {bare} bodies {w.Dynamics.Bodies.Count} window={saved.Attached}");
+        var before=w.Pieces.LastAdded;
+        g.Plant(.27f);
+        int sparse=Count();
+        g.Plant(WorldOptions.Default.TreeCover);
+        int restored=Count();
+        if (w.Pieces.Count!=size || restored!=initial || !before.Mobile)
+            throw new Exception($"Restoration {size} {w.Pieces.Count} {restored}/{initial} mobile={before.Mobile}");
+        for (int k=0;k<h.Length;k++) if (h[k]!=b.Ground[k]) throw new Exception("Planting sculpted the ground");
+        if (g.World!=w || w.Tick!=tick || w.Terrain.Revision!=revision || water!=b.Water.Volume() ||
+            w.Weather.State.ShowerTime!=shower || next!=w.Actions.NextVariant)
+            throw new Exception("Changed experiment");
+        return $"trees {initial} -> {bare} -> {sparse} -> {restored}, {size} objects, tick {tick} shower {shower:F3} terrain {revision} water {water:F4}";
     }
 
     public static string Weather()
