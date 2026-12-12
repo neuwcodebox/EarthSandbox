@@ -88,7 +88,9 @@ namespace EarthSandbox
             Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
             double initial = world.Basin.Water.Volume();
             double at = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume;
-            switch (mode)
+            bool bare=mode.EndsWith("Bare",StringComparison.Ordinal);
+            if (bare) game.SetRecording(false);
+            switch (bare ? mode.Substring(0,mode.Length-4) : mode)
             {
                 case "tour": yield return Tour(); break;
                 case "weather":
@@ -114,6 +116,13 @@ namespace EarthSandbox
                             { Target=rock.Id,Duration=4.8f });
                     });
                     break;
+                case "entry":
+                    yield return Measure(240,1140,()=>Examples.Begin(game,Example.Entry)); break;
+                case "quake":
+                    yield return Measure(240,780,()=>Examples.Begin(game,Example.Quake)); break;
+                case "replay":
+                    yield return Review();
+                    break;
                 case "mixed":
                     yield return Measure(240,1200,()=>
                     {
@@ -136,6 +145,8 @@ namespace EarthSandbox
                 Note($"water={world.Basin.Water.Volume():F4} input={added:F4} phase={stored:F4} residual={world.Basin.Water.Volume()+stored-initial-added:F4} m3");
                 Note($"events={world.Events.Count} terrain={world.Terrain.Revision} active={world.Dynamics.Awake} pieces={world.Pieces.Count}");
             }
+            Note($"history={game.Recording} range={game.History.First}..{game.History.Last} retainedMiB={game.History.Bytes/1048576f:F2} audioBlocks={game.Sounds.Blocks} direct={game.Sounds.Field.Direct} echoes={game.Sounds.Field.Echoes}");
+            if (game.History.Error!=null) Debug.LogError(game.History.Error);
             game.VerifyFrame = null;
             buffer.Release();
             UnityEngine.Object.Destroy(buffer);
@@ -183,6 +194,47 @@ namespace EarthSandbox
             while (game.World.Tick<target) yield return null;
             game.Clock.Pause(true);
             yield return Shot("Storm");
+        }
+
+        IEnumerator Review()
+        {
+            var original=game.World;
+            while (original.Tick<180) yield return null;
+            Examples.Begin(game,Example.Rockfall);
+            long start=original.Tick;
+            while (original.Tick<start+660) yield return null;
+            game.Clock.Pause(true);
+            long last=original.Tick;
+            var head=original.Pieces.Headstone.Position;
+            double volume=original.Basin.Water.Volume();
+            double time=Time.realtimeSinceStartupAsDouble;
+            if (!game.Review() || !game.Seek(start))
+            {
+                Debug.LogError("Player review failed");
+                yield break;
+            }
+            Note($"reviewOpenMs={(Time.realtimeSinceStartupAsDouble-time)*1000:F1} first={game.History.First} last={last}");
+            game.Eye.Visit(game.World,Lookout.Below);
+            game.Clock.Speed=1;
+            game.Clock.Pause(false);
+            yield return Measure(0,624);
+            game.Clock.Pause(true);
+            if (!game.Seek(start+174) || !game.Branch())
+            {
+                Debug.LogError("Player branch failed");
+                yield break;
+            }
+            var site=game.World.Basin.Pier+Vector3.right*33;
+            float level=game.World.Basin.Height(site.x,site.z);
+            game.World.Actions.Submit(new Intervention(Tool.Dig,site,3,1.5f));
+            game.AdvanceOne();
+            float cut=level-game.World.Basin.Height(site.x,site.z);
+            var point=game.BranchPoint;
+            game.ReturnToOriginal();
+            if (cut<1 || game.World!=original || game.Clock.Tick!=last ||
+                original.Pieces.Headstone.Position!=head || volume!=original.Basin.Water.Volume())
+                Debug.LogError("Original changed after branch");
+            Note($"branch={point} depth={cut:F3}m restored={game.Clock.Tick} at={head:F3}");
         }
 
         IEnumerator Measure(int warmup, int ticks, Action begin=null)
