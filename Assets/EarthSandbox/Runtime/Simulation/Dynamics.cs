@@ -171,7 +171,7 @@ namespace EarthSandbox
                 world.Events.Add(Occurrence.Entry,entry,hit.Velocity,radius,energy,p.Id,Vector3.up,phase);
                 p.LastEntry=world.Tick;
                 p.InWater=true;
-                p.Moisture=1;
+                p.WetAt(surface.Level,0,world.Tick);
                 world.Pieces.Redraw(p);
             }
             world.Events.Add(atBed ? Occurrence.BedHit : Occurrence.Contact,hit.Point,hit.Velocity,radius,
@@ -214,8 +214,9 @@ namespace EarthSandbox
                     }
                 }
                 float old=p.Moisture;
+                float stamp=p.Damp.State.x;
                 Water.Measure(p);
-                if (!Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);
+                if (stamp!=p.Damp.State.x || !Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);
             }
             Water.Publish();
             for (int i=0;i<impacts.Count;i++) Resolve(impacts[i]);

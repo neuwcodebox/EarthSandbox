@@ -26,6 +26,7 @@ namespace EarthSandbox
             public Quaternion Rotation;
             public Fixing Support;
             public HeatState Heat;
+            public Stain Damp;
             public float Volume,Damage,Held,Wind,Fluid,Shock,Deflection,Strain,HitTime,Flux,Steam,Latent;
             public bool LeftBroken,RightBroken,Removed,InWater,Uprooted,Heated,Sleeping;
             public long Entered,Broken;
@@ -44,7 +45,7 @@ namespace EarthSandbox
             bool moving=Mobile;
             return new Pose
             {
-                Id=Id,Position=Position,Rotation=Rotation,Size=Size,Volume=Volume,Support=Support,Heat=Heat,
+                Id=Id,Position=Position,Rotation=Rotation,Size=Size,Volume=Volume,Support=Support,Heat=Heat,Damp=Damp,
                 Removed=Removed,Damage=Damage,Held=SupportedFraction,Deflection=Deflection,Strain=StrainRate,
                 Wind=WindLoad,Uprooted=Uprooted,BrokenBoughs=BrokenBoughs,LeftBroken=LeftBroken,RightBroken=RightBroken,
                 Contact=ContactLocal,Heated=Heated,Flux=Flux,Steam=Steam,Latent=Latent,
@@ -59,7 +60,7 @@ namespace EarthSandbox
         {
             bool paint=Removed!=p.Removed || Support!=p.Support || Moisture!=p.Heat.Moisture || Char!=p.Heat.Char ||
                 Heat.Flame!=p.Heat.Flame || Temperature!=p.Heat.Temperature || Damage!=p.Damage ||
-                Volume!=p.Volume || ContactLocal!=p.Contact || FrameDirty;
+                Volume!=p.Volume || ContactLocal!=p.Contact || Damp.State!=p.Damp.State || FrameDirty;
             if (Volume!=p.Volume) Node.localScale=p.Size;
             Size=p.Size;
             Volume=p.Volume;
@@ -75,6 +76,7 @@ namespace EarthSandbox
             LeftBroken=p.LeftBroken;
             RightBroken=p.RightBroken;
             Heat=p.Heat;
+            Damp=p.Damp;
             Heated=p.Heated;
             Flux=p.Flux;
             Steam=p.Steam;

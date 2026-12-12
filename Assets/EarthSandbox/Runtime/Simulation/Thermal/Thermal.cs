@@ -185,17 +185,17 @@ namespace EarthSandbox
             iceBudget=3;
             if (weather.State.TargetRain>.001f || weather.State.ShowerTime>0 || weather.State.Rain>.01f)
                 lastRain=tick;
-            if (tick-lastRain<60*130)
-                for (int i=(int)(tick%30);i<world.Pieces.Count;i+=30)
-                {
-                    Piece p=world.Pieces[i];
-                    if (p.Heated || p.Removed || p.InWater) continue;
-                    var air=weather.At(p.Support==Fixing.Rooted ? p.Origin : p.Position);
-                    float old=p.Moisture;
-                    float target=Max(.05f+.12f*weather.State.Humidity,air.z);
-                    p.Moisture=MoveTowards(old,target,air.w*.26f+.009f);
-                    if (p.Renderer && Abs(old-p.Moisture)>.002f) world.Pieces.Redraw(p);
-                }
+            bool rained=tick-lastRain<60*130;
+            for (int i=(int)(tick%30);i<world.Pieces.Count;i+=30)
+            {
+                Piece p=world.Pieces[i];
+                if (p.Heated || p.Removed || p.InWater || (!rained && p.Damp.State.x<=0)) continue;
+                var air=weather.At(p.Support==Fixing.Rooted ? p.Origin : p.Position);
+                float old=p.Moisture;
+                float target=Max(.05f+.12f*weather.State.Humidity,air.z);
+                p.Moisture=MoveTowards(old,target,air.w*.26f+.009f);
+                if (p.Renderer && Abs(old-p.Moisture)>.002f) world.Pieces.Redraw(p);
+            }
             int index=(int)(tick&(Groups-1));
             if (index==0)
             {

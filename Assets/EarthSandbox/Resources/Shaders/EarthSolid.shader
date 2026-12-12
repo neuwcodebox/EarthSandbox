@@ -4,6 +4,9 @@ Shader "EarthSandbox/Jointed rock and wood"
     {
         _ESAnchored("Supported", Float) = 0
         _ESFormation("Formation frame", Vector) = (0,0,0,0)
+        _ESRecent("Recent waterline", Vector) = (0,0,0,0)
+        _ESDeepest("Highest waterline", Vector) = (0,0,0,0)
+        _ESDipped("Contact history", Vector) = (0,0,0,0)
         _ESFinish("Finish", Vector) = (0,0,0,0)
         _ESSize("Scale", Vector) = (1,1,1,288)
         _ESDetail("Treatment", Vector) = (0,0,0,0)
@@ -20,6 +23,7 @@ Shader "EarthSandbox/Jointed rock and wood"
         CBUFFER_START(UnityPerMaterial)
             float _ESAnchored;
             float4 _ESFinish, _ESFormation;
+            float4 _ESRecent, _ESDeepest, _ESDipped;
             float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
         CBUFFER_END
 
@@ -67,7 +71,7 @@ Shader "EarthSandbox/Jointed rock and wood"
             float kind = _ESFinish.x;
             float variation = _ESFinish.y;
             float4 water = WaterAt(world.xz);
-            float wet = max(_ESFinish.z,smoothstep(-.23,.04,water.x - world.y - 4*saturate(-water.y)));
+            float wet = smoothstep(-.16,.023,water.x-world.y-4*saturate(-water.y));
             wet = max(wet,AirAt(world.xz).z);
             float3 col, slope;
             float ao = 1;
@@ -76,6 +80,17 @@ Shader "EarthSandbox/Jointed rock and wood"
             float grains = Noise(q * 4.7);
             float fine = Noise(q * 23);
             float mottled = .47 * broad + .34 * grains + .19 * fine;
+            if (_ESDipped.x>0)
+            {
+                float4 local=float4(p,1);
+                float2 immersionLine=float2(dot(_ESRecent,local),dot(_ESDeepest,local));
+                float wick=(mottled-.5)*.12+.047*(fine-.5);
+                float2 damp=smoothstep(-.085,.018,immersionLine+wick)*(1-smoothstep(3,31,_ESView.x-_ESDipped.xy));
+                float warmth=1-smoothstep(340,397,_ESSize.w);
+                wet=max(wet,max(damp.x,damp.y)*warmth);
+                wet=max(wet,min(_ESFinish.z,_ESDipped.w));
+            }
+            else wet=max(wet,_ESFinish.z);
             if (kind == 1)
             {
                 float2 side = float2(atan2(p.x,p.z) * .159155 + .5, p.y * .6875) + variation;
@@ -261,6 +276,13 @@ Shader "EarthSandbox/Jointed rock and wood"
             col = lerp(col,float3(.014,.011,.009)*(.52 + grains)+dark*.043,burnt);
             float3 normal = normalize(n + TransformObjectToWorldDir(slope,false) / max(.01,max(_ESSize.x,max(_ESSize.y,_ESSize.z))));
             float3 lit = SurfaceLight(col,normal,n,i.rws,i.pos.xy,ao,wet);
+            if (_ESView.y<.5 && wet>.21 && kind<3 && world.y>water.x-.08)
+            {
+                float3 eye=normalize(-i.rws);
+                float3 film=normalize(lerp(n,normal,.43));
+                float fresnel=.011+.19*pow(1-saturate(dot(eye,film)),4);
+                lit+=SkyGradient(reflect(-eye,film))*wet*wet*fresnel*ao*(.52+.72*mottled);
+            }
             if (kind == 3 || kind == 4 || kind == 6)
             {
                 float3 r = reflect(normalize(i.rws),n);

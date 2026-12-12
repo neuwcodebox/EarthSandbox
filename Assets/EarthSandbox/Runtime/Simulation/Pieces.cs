@@ -54,6 +54,43 @@ namespace EarthSandbox
         public Vector3 HotFace => Node.TransformPoint(ContactLocal);
         public float SupportedFraction = 1;
         public float Submerged, LastImpact, Deflection;
+
+        // Record the two most informative waterlines in the material's frame:
+        // the largest immersed section and the most recent contact. Both rotate
+        // with the piece, including when that section later splits.
+        public struct Stain
+        {
+            public Vector4 Recent,Deepest,State; // contact times, peak fraction, dry moisture
+        }
+        public Stain Damp;
+
+        internal void WetAt(float level,float fraction,long tick)
+        {
+            if (Kind==PieceKind.Ice) return;
+            float now=tick*SimulationClock.StepSeconds;
+            float amount=Mathf.Clamp01(fraction);
+            var state=Damp.State;
+            bool first=state.x<=0 || now-state.x>32;
+            if (first) state.w=Moisture;
+            float moisture=Mathf.Clamp01(.14f+.91f*Mathf.Sqrt(amount));
+            Moisture=Mathf.Max(Moisture,moisture);
+            // Let the shader draw the exact moving intersection every frame.
+            // Refresh the trail only at meaningful changes or while it ages.
+            if (!first && now-state.x<.095f && amount<state.z+.045f) return;
+            var up=Quaternion.Inverse(Rotation)*Vector3.up;
+            float offset=level-Position.y;
+            if (amount>.985f) offset=Size.magnitude*.6f;
+            var line=new Vector4(-up.x,-up.y,-up.z,offset+Vector3.Dot(up,TextureOffset));
+            Damp.Recent=line;
+            state.x=now;
+            if (first || amount>state.z || now-state.y>=30)
+            {
+                Damp.Deepest=line;
+                state.y=now;
+                state.z=amount;
+            }
+            Damp.State=state;
+        }
         public float ContactTime = -100;
         internal Vector3 LastContact;
         internal int LastTarget = -1;
@@ -154,6 +191,9 @@ namespace EarthSandbox
                 PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
             };
             block.SetFloat("_ESAnchored",Attached ? 1 : 0);
+            block.SetVector("_ESRecent",Damp.Recent);
+            block.SetVector("_ESDeepest",Damp.Deepest);
+            block.SetVector("_ESDipped",Damp.State);
             if (finish==0) block.SetVector("_ESFormation",Formation);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));

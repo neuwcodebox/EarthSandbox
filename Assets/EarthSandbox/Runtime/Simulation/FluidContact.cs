@@ -243,7 +243,7 @@ namespace EarthSandbox
                 if (c.Depth>.025f && p.y<=c.Level)
                 {
                     piece.InWater=true;
-                    piece.Moisture=1;
+                    piece.WetAt(c.Level,0,log.Tick);
                     return;
                 }
             }
@@ -310,7 +310,7 @@ namespace EarthSandbox
                     float radius = Mathf.Clamp(Mathf.Pow(piece.Volume,1f/3f)*.67f,.055f,8);
                     float phase = 1 + gap/Mathf.Max(.005f,speed*SimulationClock.StepSeconds);
                     piece.InWater = true;
-                    piece.Moisture = 1;
+                    piece.WetAt(point.y,underwater/piece.Volume,log.Tick);
                     if (speed>.56f && log.Tick-piece.LastEntry>8)
                     {
                         var offset=centre-point;
@@ -331,6 +331,11 @@ namespace EarthSandbox
             }
             // A slowly tipping large rock touches the strand before the broad face
             // enters. Continue to use the actually wetted section as it sweeps forward.
+            if (underwater>0 && (piece.InWater || underwater>.05f*piece.Volume))
+            {
+                float level=surfaceWeight>.003f ? cut.y/surfaceWeight : basin.Sample(centre).Level;
+                piece.WetAt(level,underwater/piece.Volume,log.Tick);
+            }
             float dv=underwater-piece.Submerged;
             if (piece.InWater && dv>.00045f && surfaceWeight>.003f && log.Tick-piece.LastEntry>6 &&
                 (log.Tick+piece.Id)%4==0 && !piece.Body.IsSleeping())
@@ -347,7 +352,6 @@ namespace EarthSandbox
                 }
             }
             piece.Submerged = underwater;
-            if (underwater>0) piece.Moisture=1;
         }
 
         void Splash(Vector3 point,float radius,float down,float volume)

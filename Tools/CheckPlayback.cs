@@ -38,6 +38,7 @@ public static class CheckPlayback
         public bool Removed;
         public Fixing Support;
         public float Kelvins,Char,Burn,Damage;
+        public Piece.Stain Wet;
     }
     sealed class State
     {
@@ -86,7 +87,7 @@ public static class CheckPlayback
             {
                 var p=w.Pieces[i];
                 Pieces[i]=new Part {Position=p.Position,Rotation=p.Rotation,Support=p.Support,
-                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,
+                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,Wet=p.Damp,
                     Velocity=p.Mobile?p.Body.linearVelocity:default};
             }
         }
@@ -114,7 +115,7 @@ public static class CheckPlayback
                 var b=w.Pieces[i];
                 if (a.Removed!=b.Removed || b.Removed==b.Node.gameObject.activeSelf ||
                     a.Support!=b.Support || a.Size!=b.Size || a.Kelvins!=b.Temperature || a.Char!=b.Char || a.Burn!=b.Heat.Flame ||
-                    a.Damage!=b.Damage || Vector3.Distance(a.Position,b.Position)>.0001f ||
+                    a.Damage!=b.Damage || !a.Wet.Equals(b.Damp) || Vector3.Distance(a.Position,b.Position)>.0001f ||
                     Mathf.Abs(Quaternion.Dot(a.Rotation,b.Rotation))<.999998f)
                     throw new Exception($"pose {Tick} #{i}/{b.Kind} {a.Removed}/{b.Removed} {a.Support}/{b.Support} {a.Position:F4}/{b.Position:F4} heat {a.Kelvins}/{b.Temperature}, damage {a.Damage}/{b.Damage}");
                 if (full && !w.ReadOnly && !b.Removed && a.Support==Fixing.Free &&
