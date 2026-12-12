@@ -196,5 +196,15 @@ namespace EarthSandbox
             if (WaterWind.IsCreated) WaterWind.Dispose();
             if (tally.IsCreated) tally.Dispose();
         }
+
+        internal void Record(RecordBuffer r,long tick)
+        {
+            State=r.Value(State);
+            RainVolume=r.Value(RainVolume);
+            Revision=r.Value(Revision);
+            if (!r.Key && tick%Stride!=0) return;
+            r.Native(Air);
+            r.Native(WaterWind);
+        }
     }
 }

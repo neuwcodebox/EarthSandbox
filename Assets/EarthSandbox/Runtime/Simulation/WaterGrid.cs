@@ -227,5 +227,14 @@ namespace EarthSandbox
                 Result[2] = deepest;
             }
         }
+
+        internal void Record(RecordBuffer r)
+        {
+            BoundaryVolume=r.Value(BoundaryVolume);
+            BoundarySediment=r.Value(BoundarySediment);
+            MaxDepth=r.Value(MaxDepth);
+            SeaBoundary=r.Value(SeaBoundary);
+            Friction=r.Value(Friction);
+        }
     }
 }

@@ -393,5 +393,19 @@ namespace EarthSandbox
         }
 
         public float Occupancy(int index) => occupied[index];
+
+        internal void Record(RecordBuffer r)
+        {
+            Displacement=r.Value(Displacement);
+            if (!r.Key) return;
+            if (!r.Write) foreach (int i in previous) occupied[i]=0;
+            r.Items(previous);
+            var samples=RecordBuffer.Scratch<float>(previous.Count);
+            if (r.Write)
+                for (int i=0;i<previous.Count;i++) samples[i]=occupied[previous[i]];
+            r.Data(samples,previous.Count);
+            if (!r.Write)
+                for (int i=0;i<previous.Count;i++) occupied[previous[i]]=samples[i];
+        }
     }
 }

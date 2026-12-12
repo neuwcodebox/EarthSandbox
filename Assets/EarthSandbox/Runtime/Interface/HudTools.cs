@@ -193,7 +193,7 @@ namespace EarthSandbox
             {
                 pointName.text=partNames[(int)item.Kind]+(item.Removed ? "  ·  소실" : item.Heat.Burning ? "  ·  연소 중" :
                     item.Char>.025f ? $"  ·  탄화 {item.Char*100:0}%" : "   #"+item.Id);
-                float speed=item.Mobile ? item.Body.linearVelocity.magnitude : 0;
+                float speed=item.Mobile ? item.Body.linearVelocity.magnitude : item.RecordedVelocity.magnitude;
                 details.text=$"지지    {fixNames[(int)item.Support]}    {item.SupportedFraction*100:0} %\n질량    {item.Mass:0.#} kg\n속력    {speed:0.00} m/s\n잠김    {item.Submerged/item.Volume*100:0.#} %\n온도    {item.Temperature-273.15f:0.#} °C\n수분    {item.Moisture*100:0}%      손상    {Mathf.Min(1,item.Damage)*100:0}%";
             }
             else

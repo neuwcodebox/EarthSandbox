@@ -93,7 +93,7 @@ namespace EarthSandbox
         public void Select(Tool tool)
         {
             Cancel();
-            Current=tool;
+            Current=game.Reviewing ? Tool.Inspect : tool;
         }
 
         public void Cancel()
@@ -102,6 +102,13 @@ namespace EarthSandbox
             path.Clear();
             anchor=default;
             preview.Clear();
+        }
+
+        internal void Restore(Tool tool,AimPoint selection)
+        {
+            Reset();
+            Current=tool;
+            Selection=selection;
         }
 
         public void Deselect() => Selection=default;

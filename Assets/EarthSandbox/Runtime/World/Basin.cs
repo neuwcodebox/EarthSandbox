@@ -158,5 +158,11 @@ namespace EarthSandbox
             if (Ground.IsCreated) Ground.Dispose();
             Water.Dispose();
         }
+
+        internal void Record(RecordBuffer r)
+        {
+            SpringVolume=r.Value(SpringVolume);
+            Water.Record(r);
+        }
     }
 }

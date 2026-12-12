@@ -63,6 +63,29 @@ namespace EarthSandbox
             }
         }
 
+        internal System.Action Bookmark()
+        {
+            var pose=Pose;
+            var rotation=Lens.transform.rotation;
+            var previous=(Observer)MemberwiseClone();
+            return ()=>
+            {
+                Lens.transform.SetPositionAndRotation(pose.Eye,rotation);
+                Lens.fieldOfView=pose.Fov;
+                yaw=previous.yaw;
+                pitch=previous.pitch;
+                velocity=previous.velocity;
+                previousTarget=previous.previousTarget;
+                Following=previous.Following;
+                Mode=previous.Mode;
+                departure=previous.departure;
+                orbit=previous.orbit;
+                flightScale=previous.flightScale;
+                approach=previous.approach;
+                aligned=previous.aligned;
+            };
+        }
+
         public void ToggleEntry()
         {
             if (Mode==CameraMode.Entry) Restore(departure);

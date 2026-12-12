@@ -52,7 +52,7 @@ namespace EarthSandbox
             ui.Symbol(controls,Mark.Help,383,7,40,()=>Toggle(Page.Help),out _);
 
             var timing=ui.Panel(ui.Root,"Time",-20,20,427,54,TR);
-            ui.Symbol(timing,Mark.Pause,7,7,40,()=>game.Clock.Pause(!game.Clock.Paused),out pause,true);
+            ui.Symbol(timing,Mark.Pause,7,7,40,game.TogglePause,out pause,true);
             ui.Symbol(timing,Mark.Step,50,7,40,game.AdvanceOne,out _);
             ui.Separator(timing,94,13,1,28);
             ui.Symbol(timing,Mark.Prev,100,9,36,()=>SetRate(.5f),out _);
@@ -128,6 +128,7 @@ namespace EarthSandbox
 
         void Toggle(Page page)
         {
+            if (game.Reviewing && (page==Page.Weather || page==Page.Examples || page==Page.World)) return;
             if (open==page) { Close(); return; }
             Close();
             if (!Visible) SetVisible(true);
@@ -170,7 +171,8 @@ namespace EarthSandbox
         void Restart()
         {
             Close();
-            game.Restart();
+            if (game.Reviewing) game.Seek(game.History.First);
+            else game.Restart();
         }
 
         void SetRate(float factor) => game.Clock.Speed=Mathf.Clamp(game.Clock.Speed*factor,1f/32,4);
@@ -193,7 +195,7 @@ namespace EarthSandbox
                 if (keyboard.xKey.wasPressedThisFrame) game.World.Actions.StopSources();
                 if (keyboard.tKey.wasPressedThisFrame) Track();
                 if (keyboard.iKey.wasPressedThisFrame) ShowMeters(!showingMeters);
-                if (keyboard.pKey.wasPressedThisFrame) AddGauge();
+                if (!game.Reviewing && keyboard.pKey.wasPressedThisFrame) AddGauge();
                 if (keyboard.bKey.wasPressedThisFrame) Toggle(Page.Examples);
             }
             return Modal;

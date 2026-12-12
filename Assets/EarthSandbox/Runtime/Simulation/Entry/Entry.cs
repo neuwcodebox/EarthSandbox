@@ -219,5 +219,33 @@ namespace EarthSandbox
             }
             world.Aeration.Deposit(at,span,1.38f);
         }
+
+        internal void Record(RecordBuffer r)
+        {
+            Path.Record(r);
+            Last=r.Value(Last);
+            Wet=r.Value(Wet);
+            Solid=r.Value(Solid);
+            Crossed=r.Value(Crossed);
+            Struck=r.Value(Struck);
+            Dispersed=r.Value(Dispersed);
+            Split=r.Value(Split);
+            LightEnd=r.Value(LightEnd);
+            LightAt=r.Value(LightAt);
+            Limit=r.Value(Limit);
+            Excavated=r.Value(Excavated);
+            Rebuilt=r.Value(Rebuilt);
+            Ballistic=r.Value(Ballistic);
+            r.Items(strikes);
+            if (!r.Key) return;
+            r.Items(arrivals);
+            int n=r.Value(cavities.Count);
+            if (!r.Write) cavities.Clear();
+            for (int i=0;i<n;i++)
+            {
+                if (r.Write) cavities[i].Save(r);
+                else cavities.Add(new Excavation(r,world.Pieces));
+            }
+        }
     }
 }

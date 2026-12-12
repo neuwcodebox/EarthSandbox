@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using EarthSandbox;
+using UnityEngine;
+using Object=UnityEngine.Object;
+using Watch=System.Diagnostics.Stopwatch;
+
+// Run from Play Mode, outside an export. Capture independently from the
+// recorder, then compare all terrain vertices, water columns and piece IDs.
+public static class CheckPlayback
+{
+    static SandboxGame Game => Object.FindAnyObjectByType<SandboxGame>();
+    static void Require(bool ok,string message)
+    {
+        if (!ok) throw new Exception(message);
+    }
+    static SandboxGame Reset(int seed=1729)
+    {
+        var g=Game;
+        g.ReturnToLive();
+        g.ReturnToOriginal();
+        g.Hud.Close();
+        var options=WorldOptions.Default;
+        options.Seed=seed;
+        g.Generate(options);
+        g.SetRecording(true);
+        g.Clock.Pause(true);
+        return g;
+    }
+    struct Part
+    {
+        public Vector3 Position,Velocity,Size;
+        public Quaternion Rotation;
+        public bool Removed;
+        public Fixing Support;
+        public float Kelvins,Char,Burn,Damage;
+    }
+    sealed class State
+    {
+        public readonly long Tick;
+        public readonly int Signals,Smoke,Heated,Entry,Flight,Crossed,Marks,Burning,Airborne,Working;
+        public readonly float Cover;
+        public readonly double Volume,Occupied,HeatWater;
+        public readonly float[] Ground,Depth,Bed;
+        public readonly Part[] Pieces;
+        public readonly Signal[] Events;
+        public readonly Reading? Gauge;
+        public readonly WeatherState Weather;
+        public readonly long Last;
+
+        public State(Experiment w)
+        {
+            Tick=w.Tick;
+            Cover=w.Forest.Cover;
+            Ground=w.Basin.Ground.ToArray();
+            Bed=w.Basin.Water.Bed.ToArray();
+            var water=w.Basin.Water.Cells;
+            Depth=new float[water.Length];
+            for (int i=0;i<Depth.Length;i++) Depth[i]=water[i].Depth;
+            Volume=w.Basin.Water.Volume();
+            Occupied=w.Dynamics.Water.Displacement;
+            HeatWater=w.Thermal.HeldWater;
+            Smoke=w.Thermal.Smoke.Count;
+            Heated=w.Thermal.Heated.Count;
+            Marks=w.Thermal.Marks.Count;
+            Burning=w.Thermal.Burning;
+            Entry=w.Entry.Struck;
+            Flight=w.Entry.Path.WakeCount;
+            Crossed=w.Entry.Crossed;
+            Airborne=w.Entry.Path.Active.Count;
+            Working=w.Entry.Working;
+            Weather=w.Weather.State;
+            Gauge=w.Gauges[0]?.Latest;
+            Last=w.Gauges[0]?.End??-1;
+            Signals=w.Events.Count;
+            Events=new Signal[Signals-w.Events.First];
+            for (int i=w.Events.First;i<Signals;i++) Events[i-w.Events.First]=w.Events[i];
+            Pieces=new Part[w.Pieces.Count];
+            for (int i=0;i<Pieces.Length;i++)
+            {
+                var p=w.Pieces[i];
+                Pieces[i]=new Part {Position=p.Position,Rotation=p.Rotation,Support=p.Support,
+                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,
+                    Velocity=p.Mobile?p.Body.linearVelocity:default};
+            }
+        }
+
+        public float Check(Experiment w,bool full=false)
+        {
+            if (Tick!=w.Tick || w.Events.Count!=Signals) throw new Exception($"time/events {Tick} / {w.Tick} : {Signals} / {w.Events.Count}");
+            if (w.Forest.Cover!=Cover || !Weather.Equals(w.Weather.State)) throw new Exception("forest/weather "+Tick);
+            if (w.Thermal.Burning!=Burning || w.Thermal.Smoke.Count!=Smoke || w.Thermal.Heated.Count!=Heated ||
+                w.Thermal.Marks.Count!=Marks || w.Thermal.HeldWater!=HeatWater) throw new Exception("heat "+Tick);
+            if (Entry!=w.Entry.Struck || Flight!=w.Entry.Path.WakeCount || Crossed!=w.Entry.Crossed ||
+                Airborne!=w.Entry.Path.Active.Count || full && Working!=w.Entry.Working) throw new Exception("flight "+Tick);
+            if (Last!=(w.Gauges[0]?.End??-1) || !Nullable.Equals(Gauge,w.Gauges[0]?.Latest)) throw new Exception("gauge "+Tick);
+            if (Occupied!=w.Dynamics.Water.Displacement) throw new Exception("displacement "+Tick);
+            for (int i=0;i<Events.Length;i++)
+            {
+                var a=Events[i];
+                var b=w.Events[i+w.Events.First];
+                if (a.Kind!=b.Kind || a.Tick!=b.Tick || a.Source!=b.Source || !a.At.Equals(b.At) || a.Time!=b.Time)
+                    throw new Exception($"signal {Tick}:{i}");
+            }
+            for (int i=0;i<Pieces.Length;i++)
+            {
+                var a=Pieces[i];
+                var b=w.Pieces[i];
+                if (a.Removed!=b.Removed || b.Removed==b.Node.gameObject.activeSelf ||
+                    a.Support!=b.Support || a.Size!=b.Size || a.Kelvins!=b.Temperature || a.Char!=b.Char || a.Burn!=b.Heat.Flame ||
+                    a.Damage!=b.Damage || Vector3.Distance(a.Position,b.Position)>.0001f ||
+                    Mathf.Abs(Quaternion.Dot(a.Rotation,b.Rotation))<.999998f)
+                    throw new Exception($"pose {Tick} #{i}/{b.Kind} {a.Removed}/{b.Removed} {a.Support}/{b.Support} {a.Position:F4}/{b.Position:F4} heat {a.Kelvins}/{b.Temperature}, damage {a.Damage}/{b.Damage}");
+                if (full && !w.ReadOnly && !b.Removed && a.Support==Fixing.Free &&
+                    (!b.Mobile || Vector3.Distance(a.Velocity,b.Body.linearVelocity)>.0005f))
+                    throw new Exception("velocity "+Tick+" #"+i);
+            }
+            for (int i=Pieces.Length;i<w.Pieces.Count;i++)
+                if (!w.Pieces[i].Removed || w.Pieces[i].Node.gameObject.activeSelf) throw new Exception("future fragment "+i);
+            float max=0;
+            var basin=w.Basin;
+            for (int i=0;i<Ground.Length;i++)
+                if (basin.Ground[i]!=Ground[i]) throw new Exception($"ground {Tick} #{i}");
+            for (int i=0;i<Depth.Length;i++)
+            {
+                if (Bed[i]!=basin.Water.Bed[i]) throw new Exception($"bed {Tick} #{i}");
+                max=Mathf.Max(max,Mathf.Abs(basin.Water.Cells[i].Depth-Depth[i]));
+            }
+            if (!float.IsFinite(max) || max>(full?0:.00025f)) throw new Exception($"water {Tick} max {max:E4}");
+            if (full && Volume!=basin.Water.Volume()) throw new Exception("volume "+Tick);
+            return max;
+        }
+    }
+
+    public static async Task<string> Compare(string tag,int seed,int[] ticks,int fork)
+    {
+        var g=Reset(seed);
+        var w=g.World;
+        var b=w.Basin;
+        var record=g.History;
+        var saved=new Dictionary<int,State>();
+        void Prime()
+        {
+            if (tag=="cliff") Examples.Begin(g,Example.Rockfall);
+            if (tag=="pier") Examples.Begin(g,Example.Pier);
+            if (tag=="sky") Examples.Begin(g,Example.Entry);
+            if (tag=="forest") Examples.Begin(g,Example.Wildfire);
+            if (tag=="quake") Examples.Begin(g,Example.Quake);
+            if (tag=="cover") Examples.Begin(g,Example.Immersion);
+            if (tag=="water")
+            {
+                Examples.Begin(g,Example.Immersion);
+                Examples.Begin(g,Example.Flood);
+                Examples.Begin(g,Example.Storm);
+            }
+        }
+        int end=ticks.Max();
+        var timer=Watch.StartNew();
+        for (int tick=0;tick<=end;tick++)
+        {
+            if (tick>0)
+            {
+                if (tag=="cover")
+                {
+                    if (tick==9) g.Plant(.07f);
+                    if (tick==71) g.Plant(.99f);
+                    if (tick==149) g.Plant(0);
+                }
+                g.AdvanceOne();
+            }
+            else if (ticks.Contains(0)) saved.Add(0,new State(w));
+            if (tick==0) Prime();
+            if (tick>0 && ticks.Contains(tick)) saved.Add(tick,new State(w));
+            if (tick%41==22) await Task.Yield();
+        }
+        long ms=timer.ElapsedMilliseconds;
+        Require(record.Last==end && record.Error==null,$"capture {record.First}..{record.Last} {record.Error}");
+        var eye=g.Eye.Pose;
+        var input=new Intervention(Tool.Dig,b.Lake,2.5f,.4f);
+        Require(w.Actions.Submit(input),"paused input");
+        timer.Restart();
+        Require(g.Review() && g.World!=w && g.World.ReadOnly && g.Clock.Paused,"enter "+g.PlaybackError);
+        long opening=timer.ElapsedMilliseconds;
+        Require(!g.World.Actions.Submit(input),"editable replay");
+        float error=0;
+        int tests=0;
+        timer.Restart();
+        foreach (int t in ticks.Reverse().Concat(ticks))
+        {
+            g.Eye.Visit(g.World,tests%2==0 ? Lookout.Below : Lookout.Aerial);
+            Require(g.Seek(t) && g.Clock.Tick==t,"seek "+t+" "+g.PlaybackError);
+            float diff=saved[t].Check(g.World,t==g.RestoreTick);
+            error=Mathf.Max(error,diff);
+            tests++;
+            if (tests%3==0) await Task.Yield();
+        }
+        long seeking=timer.ElapsedMilliseconds;
+        Require(!g.Seek(record.First-1) && !g.Seek(end+1) && g.Clock.Tick==end,"bounds");
+        g.AdvanceOne();
+        Require(g.Clock.Tick==end,"step end");
+        g.ReturnToLive();
+        Require(w==g.World && g.Clock.Tick==end && g.Clock.Paused && w.Actions.Pending>0,"live not restored");
+        Require(Vector3.Distance(g.Eye.Position,eye.Eye)<.0001f && Mathf.Abs(g.Eye.Pose.Fov-eye.Fov)<.001f,"eye not restored");
+        saved[end].Check(w,true);
+        Require(g.Review() && g.Seek(fork+7) && g.RestoreTick==fork && g.Branch(),"branch "+g.PlaybackError);
+        var child=g.World;
+        saved[fork].Check(child,true);
+        var p=child.Basin.Pier;
+        p.x+=38;
+        float initial=child.Basin.Height(p.x,p.z);
+        Require(child.Actions.Submit(new Intervention(Tool.Dig,p,3,2)),"branch edit");
+        for (int i=0;i<42;i++) g.AdvanceOne();
+        float cut=initial-child.Basin.Height(p.x,p.z);
+        Require(cut>1.3f && w.Tick==end && g.Clock.Tick==fork+42 && !child.ReadOnly && g.History.Marks!=null,"forked excavation");
+        Require(g.Review() && !g.CanBranch && !g.Branch() && g.Seek(fork),"child replay");
+        saved[fork].Check(g.World,true);
+        g.ReturnToLive();
+        Require(child==g.World && g.World.Tick==fork+42,"child restore");
+        g.ReturnToOriginal();
+        Require(!g.InBranch && w==g.World && g.History==record && g.Clock.Tick==end && w.Actions.Pending>0,"original restore");
+        saved[end].Check(g.World,true);
+        g.AdvanceOne();
+        Require(w.Actions.Pending==0 && w.Tick==end+1,"pending edit on return");
+        string result=$"{tag} seed {seed} {record.First}..{end}, {tests} comparisons, depth max {error*1000:F4} mm, {record.Bytes/1048576f:F1} MiB, {ms}ms live, {opening}ms open, {seeking}ms seek+verify, {saved[end].Signals} events, {record.Marks.Count} marks, branch {fork} cut {cut:F3} m, restored";
+        File.AppendAllText("Artifacts/Playback.txt",result+Environment.NewLine);
+        return result;
+    }
+
+    public static Task<string> Pier()=>Compare("pier",1729,new[]{0,7,23,29,39,60,61,99,120,139,164,224},60);
+    public static Task<string> Quake()=>Compare("quake",4283,new[]{0,2,9,21,41,60,77,120,143,190,210,298},120);
+    public static Task<string> Forest()=>Compare("forest",1729,new[]{0,44,116,120,212,300,383,441,512,601,675},300);
+    public static Task<string> Cliff()=>Compare("cliff",1729,new[]{0,16,60,94,177,241,300,372,398,399,402,489,613},300);
+    public static Task<string> Water()=>Compare("water",4283,new[]{0,59,60,61,68,78,87,146,157,190,235,299},60);
+    public static Task<string> Sky()=>Compare("sky",1729,new[]{0,126,215,407,576,600,615,617,618,621,637,660,685,732,821},660);
+    public static Task<string> Cover()=>Compare("cover",4283,new[]{0,8,9,60,71,96,120,148,149,180,240},120);
+
+    public static async Task<string> Wrap()
+    {
+        var g=Reset(6021);
+        var w=g.World;
+        var b=w.Basin;
+        var history=g.History;
+        Examples.Begin(g,Example.Flood);
+        int peak=0;
+        for (int i=0;i<1543;i++)
+        {
+            if (i==970) Examples.Begin(g,Example.Immersion);
+            if (i==1220) Examples.Begin(g,Example.Rockfall);
+            g.AdvanceOne();
+            peak=Math.Max(peak,history.Bytes);
+            if (i%48==0) await Task.Yield();
+        }
+        long start=history.First,stop=history.Last;
+        int initial=w.Events.Count;
+        var current=new State(w);
+        Require(history.Trimmed && start>0 && stop==w.Tick && peak<=640L*1024*1024,"retention");
+        Require(g.Review() && !g.Seek(start-1) && g.Seek(start),"old history");
+        Require(w.Tick==stop && g.Clock.Tick==start,"separate times");
+        long count=0;
+        while(g.World.Tick<stop)
+        {
+            g.AdvanceOne();
+            if (count++%51==0) await Task.Yield();
+        }
+        float depth=current.Check(g.World);
+        Require(g.Clock.Tick==stop && g.World.Events.Count==initial,"wrap at end");
+        g.ReturnToLive();
+        current.Check(w,true);
+        var msg=$"wrap 6021 {start}..{stop} replay {count} frames peak {peak/1048576f:F1}MiB, {initial} events {history.Marks.Count} marks max {depth*1000:F4} mm";
+        File.AppendAllText("Artifacts/Playback.txt",msg+Environment.NewLine);
+        return msg;
+    }
+
+    public static async Task<string> StateAtBirth()
+    {
+        var g=Reset();
+        var w=g.World;
+        Examples.Begin(g,Example.Immersion);
+        for (int i=0;i<140;i++) g.AdvanceOne();
+        Require(g.Review() && g.Seek(0) && g.World.Events.Count==0 && g.World.Pieces.LastAdded.Removed,"future piece");
+        Require(g.Branch() && g.World.Tick==0 && g.World.Pieces.Count==w.Pieces.Count-2,"future count");
+        var child=g.World;
+        Examples.Begin(g,Example.Immersion);
+        for (int i=0;i<64;i++) g.AdvanceOne();
+        await Task.Yield();
+        for (int i=0;i<2;i++)
+        {
+            var e=child.Events[i];
+            var d=w.Events[i];
+            Require(e.Kind==Occurrence.Entry && e.Source==d.Source && e.Tick==d.Tick &&
+                Vector3.Distance(e.At,d.At)<.004f,"new placement incorrect");
+        }
+        g.ReturnToOriginal();
+        return "no pre-birth bodies or effects, two fresh IDs, same entry ticks";
+    }
+}

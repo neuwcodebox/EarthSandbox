@@ -67,5 +67,13 @@ namespace EarthSandbox
                 offset,axis,atmosphere.WindAt(at),wet,column,target);
             Count++;
         }
+
+        internal void Record(RecordBuffer r)
+        {
+            int previous=r.Write ? r.Signals : Count;
+            Count=r.Value(Count);
+            r.Ring(entries,r.Key ? First : Mathf.Max(previous,First),Count);
+            if (r.Write) r.Signals=Count;
+        }
     }
 }

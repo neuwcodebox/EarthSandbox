@@ -186,5 +186,39 @@ namespace EarthSandbox
                 else world.Dynamics.Release(p,reaction);
             }
         }
+
+        internal void Record(RecordBuffer r)
+        {
+            bool was=clear;
+            clear=r.Value(clear);
+            if (r.Key)
+            {
+                r.Items(faults);
+                nextSignal=r.Value(nextSignal);
+                until=r.Value(until);
+            }
+            if (!clear)
+            {
+                r.Native(Air.Value);
+                r.Native(Ground.Value);
+                if (r.Key)
+                {
+                    r.Native(Air.Rate);
+                    r.Native(Ground.Rate);
+                    r.Native(Motion);
+                }
+                else if (!r.Write)
+                {
+                    // Driven only by two recorded fields and the preceding deformation.
+                    new Response { Wind=Air.Value,Wave=Ground.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
+                }
+            }
+            else if (!r.Write && !was)
+            {
+                Air.Clear();
+                Ground.Clear();
+                new Response { Clear=true,Wind=Air.Value,Wave=Ground.Value,Motion=Motion }.Run();
+            }
+        }
     }
 }

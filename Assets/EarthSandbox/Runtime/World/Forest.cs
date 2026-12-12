@@ -99,7 +99,7 @@ namespace EarthSandbox
         {
             var b=world.Basin;
             var shape=b.Shape;
-            Cover=shape.Options.TreeCover=saturate(value);
+            Cover=saturate(value);
             float nearest=float.MaxValue;
             Focal=null;
             for (int k=0;k<nursery.Count;k++)
@@ -134,6 +134,51 @@ namespace EarthSandbox
                     Focal=tree;
                 }
             }
+            RefreshFringe();
+        }
+
+        internal void Record(RecordBuffer r)
+        {
+            float level=r.Value(Cover);
+            if (!r.Write && level!=Cover)
+            {
+                Cover=level;
+                RefreshFringe();
+            }
+            Focal=world.Pieces[r.Value(Focal?.Id??-1)];
+            int count=r.Value(stems.Count);
+            int begin=r.Key ? 0 : r.Write ? r.Stems : stems.Count;
+            if (!r.Write && r.Key) stems.Clear();
+            for (int i=begin;i<count;i++)
+            {
+                int id=r.Value(r.Write ? stems[i].Id : -1);
+                if (!r.Write) stems.Add(world.Pieces[id]);
+            }
+            if (r.Write) r.Stems=count;
+            if (!r.Key) return;
+            var state=RecordBuffer.Scratch<int>(nursery.Count);
+            if (r.Write)
+                for (int i=0;i<nursery.Count;i++)
+                {
+                    var p=nursery[i];
+                    int id=p.Tree?.Id+1??0;
+                    state[i]=p.Hidden ? -id : id;
+                }
+            r.Data(state,nursery.Count);
+            if (!r.Write)
+                for (int i=0;i<nursery.Count;i++)
+                {
+                    var p=nursery[i];
+                    p.Tree=world.Pieces[abs(state[i])-1];
+                    p.Hidden=state[i]<0;
+                    nursery[i]=p;
+                }
+        }
+
+        void RefreshFringe()
+        {
+            var shape=world.Basin.Shape;
+            shape.Options.TreeCover=Cover;
             distant.Clear();
             if (Cover<=0) return;
             using var buffer=new NativeArray<Stand>(Rim.Samples*Rim.Samples,Allocator.TempJob);

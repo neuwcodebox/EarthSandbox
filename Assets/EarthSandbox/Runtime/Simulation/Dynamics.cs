@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 namespace EarthSandbox
 {
     /// <summary>Owns all mobile pieces, including sleeping ones. Rendering cannot retire a load-bearing body.</summary>
-    public sealed class Dynamics : IDisposable
+    public sealed partial class Dynamics : IDisposable
     {
         struct Strike
         {

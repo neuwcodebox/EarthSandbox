@@ -33,7 +33,8 @@ namespace EarthSandbox
         readonly Scene scene;
         bool disposed;
         internal FrameCosts Costs;
-        public long Tick { get; private set; }
+        public long Tick { get; internal set; }
+        public bool ReadOnly { get; internal set; }
         public float Seconds => Tick * SimulationClock.StepSeconds;
 
         public Experiment(int generation, WorldOptions options, EnvironmentView view)
@@ -73,6 +74,7 @@ namespace EarthSandbox
 
         public void Step(long tick)
         {
+            if (ReadOnly) throw new InvalidOperationException("Recorded states cannot be simulated");
             const float dt = SimulationClock.StepSeconds;
             Tick = Events.Tick = tick;
             int start=Events.Count;

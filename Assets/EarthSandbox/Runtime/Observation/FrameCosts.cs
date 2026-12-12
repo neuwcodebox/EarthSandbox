@@ -7,7 +7,7 @@ namespace EarthSandbox
 {
     // Wall-clock time on the thread driving an instrumented Player. Includes waits
     // for jobs, never adds CPU and GPU time. One frame may contain several steps.
-    internal enum Stage { Input, Weather, Heat, Erosion, Waves, Tiles, Support, Buoyancy, PhysX, Contacts, Flow, Display, Hud }
+    internal enum Stage { Input, Weather, Heat, Erosion, Waves, Tiles, Support, Buoyancy, PhysX, Contacts, Flow, Record, Display, Hud }
 
     internal sealed class FrameCosts
     {

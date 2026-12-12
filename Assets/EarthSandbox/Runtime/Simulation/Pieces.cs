@@ -9,7 +9,7 @@ namespace EarthSandbox
     public enum Fixing { Free, Resting, Rooted, Fixed, Supported }
 
     /// <summary>Persistent identity and material state outlive the switch from attached to mobile.</summary>
-    public sealed class Piece
+    public sealed partial class Piece
     {
         public readonly int Id, Variant;
         public readonly PieceKind Kind;
@@ -25,6 +25,7 @@ namespace EarthSandbox
         // A folded roof sheet and hollow steel sections do not fill their outer box.
         public float Density => Finish==Finishing.Seam ? 128 : Finish==Finishing.Steel ? 1380 : density;
         public readonly Vector3 Origin;
+        internal readonly Vector3 BornSize;
         public readonly bool Fragment;
         public int ParentId=-1;
         public int GrainId;
@@ -55,7 +56,7 @@ namespace EarthSandbox
         public float ContactTime = -100;
         internal Vector3 LastContact;
         internal int LastTarget = -1;
-        public bool Removed, InWater;
+        public bool InWater;
         public long LastEntry = -60, BrokenAt = -60;
         public float StrainRate;
         public bool LeftBroken, RightBroken;
@@ -72,7 +73,7 @@ namespace EarthSandbox
             Id = id;
             Kind = kind;
             Variant = variant;
-            Size = size;
+            BornSize = Size = size;
             Support = support;
             Origin = position;
             Basis = rotation;
@@ -155,7 +156,7 @@ namespace EarthSandbox
         }
     }
 
-    public sealed class PieceStore : IDisposable
+    public sealed partial class PieceStore : IDisposable
     {
         readonly Experiment world;
         readonly ShapeLibrary shapes;
@@ -193,7 +194,11 @@ namespace EarthSandbox
             return piece;
         }
 
-        public void Redraw(Piece piece) => piece.Paint(block);
+        public void Redraw(Piece piece)
+        {
+            piece.FrameDirty=true;
+            piece.Paint(block);
+        }
         public void Dispose()
         {
             foreach (var mesh in owned) if (mesh) ShapeLibrary.Recycle(mesh);

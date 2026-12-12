@@ -53,7 +53,14 @@ namespace EarthSandbox
 
         public void Upload(long tick)
         {
-            if (version == tick) return;
+            if (version == tick)
+            {
+                // A frozen world can become visible again after another
+                // generation bound its own textures at the same physical time.
+                Shader.SetGlobalTexture("_ESOptics",foam);
+                Shader.SetGlobalTexture("_ESWater",field);
+                return;
+            }
             version = tick;
             new Pack
             {

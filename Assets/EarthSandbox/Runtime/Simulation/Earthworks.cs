@@ -32,6 +32,7 @@ namespace EarthSandbox
         readonly float[] coverage = new float[N*N];
         readonly List<int> selected = new List<int>(4096);
         readonly List<EditRegion> dirty = new List<EditRegion>();
+        internal List<int> ChangedVertices;
         public IReadOnlyList<EditRegion> Dirty => dirty;
         public double Imported { get; private set; }
         public double Excavated { get; private set; }
@@ -188,6 +189,7 @@ namespace EarthSandbox
                 int water = gx/2 + (gz/2)*Basin.Side;
                 basin.Water.Bed[water] += next-h;
             }
+            ChangedVertices?.Add(k);
             tiles?.Mark(gx,gz);
             return next-h;
         }
@@ -202,5 +204,14 @@ namespace EarthSandbox
         }
 
         public void Finish() => dirty.Clear();
+
+        internal void Record(RecordBuffer r)
+        {
+            Imported=r.Value(Imported);
+            Excavated=r.Value(Excavated);
+            Revision=r.Value(Revision);
+            ReferenceRevision=r.Value(ReferenceRevision);
+            if (r.Key) r.Items(dirty);
+        }
     }
 }

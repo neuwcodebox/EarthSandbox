@@ -5,9 +5,9 @@ using UnityEngine.InputSystem;
 namespace EarthSandbox
 {
     [DisallowMultipleComponent, RequireComponent(typeof(Camera))]
-    public sealed class SandboxGame : MonoBehaviour
+    public sealed partial class SandboxGame : MonoBehaviour
     {
-        public SimulationClock Clock { get; } = new SimulationClock();
+        public SimulationClock Clock { get; private set; } = new SimulationClock();
         public Experiment World { get; private set; }
         public Observer Eye { get; private set; }
         public Manipulator Input { get; private set; }
@@ -44,21 +44,25 @@ namespace EarthSandbox
 
         public void Generate(WorldOptions options)
         {
+            if (Reviewing) ReturnToLive();
             var next = new Experiment(++generation, options, View);
             Options = options;
             Input.Reset();
             Sounds.Field.Reset();
+            History?.Dispose();
             World?.Dispose();
             World = next;
-            simulate = World.Step;
+            simulate = Progress;
             Clock.Reset();
             Eye.Visit(World,Lookout.Overview);
+            StartHistory(options);
             View.Present(World, Eye.Position);
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
 
         public void Plant(float density)
         {
+            if (Reviewing) return;
             Input.Cancel();
             World.Forest.SetCover(density);
             var options=Options;
@@ -68,7 +72,12 @@ namespace EarthSandbox
             previousFrame=Time.realtimeSinceStartupAsDouble;
         }
 
-        public void AdvanceOne() => Clock.SingleStep(simulate);
+        public void AdvanceOne()
+        {
+            if (Reviewing && World.Tick>=History.Last) return;
+            Clock.SingleStep(simulate);
+            if (Reviewing && PlaybackError!=null) ReturnToLive();
+        }
 
         void Update()
         {
@@ -88,26 +97,27 @@ namespace EarthSandbox
                 if (k.leftBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Max(1f/32,Clock.Speed*.5f);
                 if (k.rightBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Min(4,Clock.Speed*2);
                 if (k.backslashKey.wasPressedThisFrame) Clock.Speed = 1;
-                if (k.rKey.wasPressedThisFrame) { Restart(); return; }
-                if (k.nKey.wasPressedThisFrame)
+                if (!Reviewing && k.rKey.wasPressedThisFrame) { Restart(); return; }
+                if (!Reviewing && k.nKey.wasPressedThisFrame)
                 {
                     var next = Options;
                     next.Seed = unchecked(next.Seed + 1);
                     Generate(next);
                     return;
                 }
-                if (k.vKey.wasPressedThisFrame)
+                if (!Reviewing && k.vKey.wasPressedThisFrame)
                 {
                     if (World.Weather.State.TargetRain > 0) World.Weather.Set(new Vector2(2.7f,1.5f),.29f,0);
                     else World.Weather.Set(new Vector2(-12,5),.94f,.91f);
                 }
-                if (k.spaceKey.wasPressedThisFrame) Clock.Pause(!Clock.Paused);
-                if (k.periodKey.wasPressedThisFrame) Clock.SingleStep(simulate);
+                if (k.spaceKey.wasPressedThisFrame) TogglePause();
+                if (k.periodKey.wasPressedThisFrame) AdvanceOne();
             }
             if (!modal) Input.Read(!Application.isFocused || Hud.PointerBlocked);
             else if (Input.Dragging) Input.Cancel();
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
+            if (Reviewing && PlaybackError!=null) ReturnToLive();
             Eye.Constrain(World);
             Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
             World.Surface.Upload(World.Tick);
@@ -125,6 +135,7 @@ namespace EarthSandbox
         void OnDestroy()
         {
             Sounds?.Field?.Reset();
+            EndHistory();
             World?.Close(quitting);
             Hud?.Dispose();
             Input?.Dispose();
