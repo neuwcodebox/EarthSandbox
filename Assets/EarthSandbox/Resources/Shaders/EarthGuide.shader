@@ -29,7 +29,7 @@ Shader "EarthSandbox/Tool contour"
             {
                 float depth=LinearEyeDepth(SampleCameraDepth(i.position.xy*_ScreenSize.zw),_ZBufferParams);
                 float behind=smoothstep(.06,.26,i.z-depth);
-                float3 c=pow(i.tint.rgb,2.2)*1.94;
+                float3 c=pow(saturate(i.tint.rgb),2.2)*1.94;
                 return float4(c,i.tint.a*(1-.58*behind));
             }
             ENDHLSL

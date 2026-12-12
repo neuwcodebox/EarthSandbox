@@ -95,6 +95,35 @@ namespace EarthSandbox
                     world.Weather.Set(new Vector2(-12,5),.94f,.91f);
                     yield return Measure(360,1080); break;
                 case "quiet": yield return Measure(240,1200); break;
+                case "pines":
+                    game.Eye.Visit(world,Lookout.Pines);
+                    yield return Measure(240,900); break;
+                case "rock":
+                    game.Eye.Visit(world,Lookout.Cliff);
+                    yield return Measure(240,960,()=>Examples.Begin(game,Example.Rockfall)); break;
+                case "wildfire":
+                    game.Eye.Visit(world,Lookout.Pines);
+                    yield return Measure(240,1440,()=>Examples.Begin(game,Example.Wildfire)); break;
+                case "melt":
+                    var rock=world.Pieces.Headstone;
+                    game.Eye.Visit(world,Lookout.Cliff);
+                    yield return Measure(180,720,()=>
+                    {
+                        var point=rock.Position+Vector3.up*rock.Size.y*.5f;
+                        world.Actions.Submit(new Intervention(Tool.Heat,point,2.14f,3.61f)
+                            { Target=rock.Id,Duration=4.8f });
+                    });
+                    break;
+                case "mixed":
+                    yield return Measure(240,1200,()=>
+                    {
+                        Examples.Begin(game,Example.Rockfall);
+                        Examples.Begin(game,Example.Pier);
+                        Examples.Begin(game,Example.Flood);
+                        Examples.Begin(game,Example.Storm);
+                        game.Eye.Visit(world,Lookout.Overview);
+                    });
+                    break;
                 default:
                     Debug.LogError("Unrecognised EarthCheck mode: "+mode);
                     break;
@@ -102,7 +131,10 @@ namespace EarthSandbox
             if (world == game.World)
             {
                 double added = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume - at;
-                Note($"water={world.Basin.Water.Volume():F4} input={added:F4} residual={world.Basin.Water.Volume()-initial-added:F4} m3");
+                added+=world.Actions.WaterAdded;
+                double stored=world.Thermal.HeldWater;
+                Note($"water={world.Basin.Water.Volume():F4} input={added:F4} phase={stored:F4} residual={world.Basin.Water.Volume()+stored-initial-added:F4} m3");
+                Note($"events={world.Events.Count} terrain={world.Terrain.Revision} active={world.Dynamics.Awake} pieces={world.Pieces.Count}");
             }
             game.VerifyFrame = null;
             buffer.Release();
@@ -153,7 +185,7 @@ namespace EarthSandbox
             yield return Shot("Storm");
         }
 
-        IEnumerator Measure(int warmup, int ticks)
+        IEnumerator Measure(int warmup, int ticks, Action begin=null)
         {
             while (game.World.Tick < warmup)
             {
@@ -163,12 +195,14 @@ namespace EarthSandbox
 
             var durations = new List<double>(4096);
             var csv = new StringBuilder(270000);
-            csv.AppendLine("tick,ms,main,render,wait,gpu,limited");
+            csv.AppendLine("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events");
             int before = rendered;
+            begin?.Invoke();
             long start = game.World.Tick;
             double time = Time.realtimeSinceStartupAsDouble, previous = time;
             long peak = 0, ram = 0;
             int limited = 0, valid = 0;
+            int awake=0,quads=0,burning=0,smoke=0;
             double main = 0, draw = 0, gpu = 0, wait = 0;
             while (game.World.Tick-start < ticks)
             {
@@ -189,9 +223,16 @@ namespace EarthSandbox
                     wait += ft.cpuMainThreadPresentWaitTime;
                     valid++;
                 }
-                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6}\n",
+                var w=game.World;
+                awake=Math.Max(awake,w.Dynamics.Awake);
+                quads=Math.Max(quads,game.View.Quads);
+                var heat=w.Thermal;
+                burning=Math.Max(burning,heat.Burning+heat.LitPieces);
+                smoke=Math.Max(smoke,heat.Smoke.Count);
+                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6},{7},{8},{9},{10},{11},{12},{13}\n",
                     game.World.Tick,dt,ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
-                    ft.gpuFrameTime,game.Clock.Limited?1:0);
+                    ft.gpuFrameTime,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
+                    heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.Smoke.Count,w.Events.Count);
                 if (durations.Count%48==1)
                 {
                     process.Refresh();
@@ -205,6 +246,7 @@ namespace EarthSandbox
             durations.Sort();
             int p99 = Mathf.Clamp(Mathf.CeilToInt(.99f*count)-1,0,count-1);
             Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
+            Note($"peakAwake={awake} peakQuads={quads} peakFire={burning} peakSmoke={smoke}");
             Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/valid:F3} ms residentMiB={peak>>20} allocatedMiB={ram>>20}");
             File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
         }
