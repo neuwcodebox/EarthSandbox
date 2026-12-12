@@ -205,6 +205,16 @@ namespace EarthSandbox
                 depth=Vector3.Distance(ray.origin,anchor.Point);
                 path.Clear();
             }
+            if (Dragging && Current==Tool.Cut && anchor.Part!=null)
+            {
+                // Bridge gaps along the contact face. An edge-on face has an ill-conditioned
+                // intersection, so only then use a plane facing the eye.
+                Vector3 normal=Mathf.Abs(Vector3.Dot(anchor.Normal,ray.direction))>.23f ?
+                    anchor.Normal : game.Eye.Lens.transform.forward;
+                var cut=new Plane(normal,anchor.Point);
+                if (cut.Raycast(ray,out float t))
+                    Hover=new AimPoint(ray.GetPoint(t),anchor.Normal,anchor.Part,false);
+            }
             if (Dragging && Current==Tool.Hand && anchor.Part!=null)
                 Hover=new AimPoint(ray.GetPoint(depth),Vector3.up,anchor.Part,false);
             if (!Hover.Valid)
@@ -223,7 +233,7 @@ namespace EarthSandbox
             if (!Hidden && Current!=Tool.Inspect) preview.Show(game.World,Proposed,Hover,Dragging,path);
             if (!up || !Dragging) return;
             if (Current==Tool.Inspect) Selection=Hover;
-            else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0))
+            else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0 || Current==Tool.Cut && Proposed.Path!=null))
             {
                 game.World.Actions.Submit(Proposed);
                 if (anchor.Part!=null) Selection=anchor;
@@ -250,7 +260,12 @@ namespace EarthSandbox
                 case Tool.Dig:
                 case Tool.Raise:
                 case Tool.Cut:
-                    if (path.Count>0) a.Path=path.ToArray();
+                    if (path.Count>0)
+                    {
+                        a.Path=path.ToArray();
+                        if (Current==Tool.Cut && (path[^1]-a.Point).sqrMagnitude>.01f)
+                            a.Direction=Vector3.Cross(path[^1]-a.Point,game.Eye.Lens.transform.forward).normalized;
+                    }
                     break;
                 case Tool.Log:
                 case Tool.Stone:

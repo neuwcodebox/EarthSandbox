@@ -16,12 +16,15 @@ namespace EarthSandbox
             public int[] Faces;
             public Vector3 Slice;
             public Vector3 Centroid;
+            internal Cut[] Planes;
+            internal int Style;
         }
 
         const int Variants = 16;
         readonly Shape[] stones = new Shape[Variants];
-        readonly Shape beam, bark;
+        readonly Shape beam, bark, pine;
         public readonly Material Material;
+        internal readonly Mesh[] Roots={ RootPlate.Make(299),RootPlate.Make(1186),RootPlate.Make(931) };
 
         public ShapeLibrary()
         {
@@ -30,6 +33,7 @@ namespace EarthSandbox
                 stones[i] = Build(i);
             beam = Build(-1);
             bark = Build(-2);
+            pine = Build(-3);
         }
 
         public Shape For(PieceKind kind, int variant)
@@ -43,18 +47,24 @@ namespace EarthSandbox
                 case PieceKind.Log:
                 case PieceKind.Post:
                 case PieceKind.Stump:
-                case PieceKind.Tree:
                     return bark;
+                case PieceKind.Tree: return pine;
                 default: return beam;
             }
         }
 
         // The retained side is dot(normal, x) <= offset. Intersect all triples of joint planes.
-        readonly struct Cut
+        internal readonly struct Cut
         {
             public readonly Vector3 Normal;
             public readonly float Offset;
-            public Cut(Vector3 normal, float offset) { Normal = normal.normalized; Offset = offset; }
+            public readonly float Exposed;
+            public Cut(Vector3 normal,float offset,float exposed=0)
+            {
+                Normal=normal.normalized;
+                Offset=offset;
+                Exposed=exposed;
+            }
         }
 
         static Shape Build(int variant)
@@ -64,12 +74,15 @@ namespace EarthSandbox
             float Rand(float a, float b) => Mathf.Lerp(a, b, (float)rng.NextDouble());
             cuts.Add(new Cut(Vector3.down, .5f));
             cuts.Add(new Cut(Vector3.up, .5f));
-            if (variant == -2)
+            if (variant <= -2)
             {
                 for (int i = 0; i < 14; i++)
                 {
                     float a = i * Mathf.PI / 7;
-                    cuts.Add(new Cut(new Vector3(Mathf.Cos(a), .034f, Mathf.Sin(a)), Rand(.478f, .49f)));
+                    if (variant==-3)
+                        cuts.Add(new Cut(new Vector3(Mathf.Cos(a),.381f,Mathf.Sin(a)),Rand(.261f,.276f)));
+                    else
+                        cuts.Add(new Cut(new Vector3(Mathf.Cos(a),.034f,Mathf.Sin(a)),Rand(.478f,.49f)));
                 }
             }
             else
@@ -101,6 +114,60 @@ namespace EarthSandbox
                         cuts.Add(new Cut(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)), Rand(.435f, .55f)));
             }
 
+            return Make(variant,cuts,false,out _);
+        }
+
+        // Re-use the convex half-spaces, including every previous fracture plane. Each
+        // child gets a new unit box and local origin so that later cuts use the same rule.
+        public static bool Split(Shape parent,Vector3 normal,float distance,bool torn,
+            out Shape first,out Bounds low,out Shape second,out Bounds high)
+        {
+            first=second=null;
+            low=high=default;
+            if (normal.sqrMagnitude<.000001f) return false;
+            float d=distance/normal.magnitude;
+            var n=normal.normalized;
+            float min=float.PositiveInfinity,max=float.NegativeInfinity;
+            foreach (var v in parent.Hull)
+            {
+                float x=Vector3.Dot(n,v);
+                min=Mathf.Min(min,x);
+                max=Mathf.Max(max,x);
+            }
+            if (d<min+.018f*(max-min) || d>max-.018f*(max-min)) return false;
+            float mark=torn ? 2 : 1;
+            var a=new List<Cut>(parent.Planes) { new Cut(n,d,mark) };
+            var b=new List<Cut>(parent.Planes) { new Cut(-n,-d,mark) };
+            first=Make(parent.Style,a,true,out low);
+            second=Make(parent.Style,b,true,out high);
+            if (first!=null && second!=null)
+            {
+                float Volume(Shape s,Vector3 size) => s.Fill*size.x*size.y*size.z;
+                float u=Volume(first,low.size),v=Volume(second,high.size);
+                if (u>parent.Fill*.003f && v>parent.Fill*.003f && Mathf.Abs(u+v-parent.Fill)<parent.Fill*.001f)
+                    return true;
+            }
+            if (first!=null) Recycle(first.Mesh);
+            if (second!=null) Recycle(second.Mesh);
+            first=second=null;
+            return false;
+        }
+
+        static bool Outside(List<Cut> cuts,Vector3 p,float epsilon=0)
+        {
+            foreach (var cut in cuts) if (Vector3.Dot(cut.Normal,p)>cut.Offset+epsilon) return true;
+            return false;
+        }
+
+        static bool Duplicate(List<Vector3> corners,Vector3 p)
+        {
+            foreach (var v in corners) if ((p-v).sqrMagnitude<1e-8f) return true;
+            return false;
+        }
+
+        static Shape Make(int variant,List<Cut> cuts,bool fit,out Bounds box)
+        {
+            box=new Bounds(Vector3.zero,Vector3.one);
             var corners = new List<Vector3>();
             for (int i = 0; i < cuts.Count; ++i)
             for (int j = i + 1; j < cuts.Count; ++j)
@@ -112,10 +179,28 @@ namespace EarthSandbox
                 if (Mathf.Abs(det) < .0001f) continue;
                 var point = (bc * a.Offset + Vector3.Cross(c.Normal, a.Normal) * b.Offset +
                     Vector3.Cross(a.Normal, b.Normal) * c.Offset) / det;
-                if (cuts.Exists(cut => Vector3.Dot(cut.Normal, point) > cut.Offset + .00001f)) continue;
-                if (!corners.Exists(v => (point - v).sqrMagnitude < 1e-8f)) corners.Add(point);
+                if (!Outside(cuts,point,.00001f) && !Duplicate(corners,point)) corners.Add(point);
             }
 
+            if (corners.Count<4) return null;
+            if (fit)
+            {
+                box=new Bounds(corners[0],Vector3.zero);
+                foreach (var point in corners) box.Encapsulate(point);
+                Vector3 size=box.size,centre=box.center;
+                if (Mathf.Min(size.x,Mathf.Min(size.y,size.z))<.0001f) return null;
+                var inv=new Vector3(1/size.x,1/size.y,1/size.z);
+                for (int i=0;i<corners.Count;i++) corners[i]=Vector3.Scale(corners[i]-centre,inv);
+                for (int i=0;i<cuts.Count;i++)
+                {
+                    Cut c=cuts[i];
+                    var n=Vector3.Scale(c.Normal,size);
+                    cuts[i]=new Cut(n,(c.Offset-Vector3.Dot(c.Normal,centre))/n.magnitude,c.Exposed);
+                }
+            }
+
+            var attributes = new List<Vector2>();
+            var used = new List<Cut>();
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
             var indices = new List<int>();
@@ -126,6 +211,7 @@ namespace EarthSandbox
                 Vector3 n = cut.Normal;
                 var poly = corners.FindAll(p => Mathf.Abs(Vector3.Dot(n, p) - cut.Offset) < .00005f);
                 if (poly.Count < 3) continue;
+                used.Add(cut);
                 Vector3 centre = Vector3.zero;
                 foreach (var p in poly) centre += p;
                 centre /= poly.Count;
@@ -136,7 +222,8 @@ namespace EarthSandbox
                 foreach (var p in poly)
                 {
                     vertices.Add(p);
-                    normals.Add(variant < 0 ? n : (n * .84f + p * .16f).normalized);
+                    normals.Add(variant<0 || cut.Exposed!=0 ? n : (n*.84f+p*.16f).normalized);
+                    attributes.Add(new Vector2(cut.Exposed,0));
                 }
                 for (int i = 2; i < poly.Count; ++i)
                 {
@@ -148,13 +235,15 @@ namespace EarthSandbox
                     centroid += d * .25f * (poly[0] + poly[i-1] + poly[i]);
                 }
             }
-            var mesh = new Mesh { name = variant == -2 ? "Trunk" : variant == -1 ? "Sawn" : "Joint " + variant };
+            if (!(volume>.0001f) || indices.Count<12) return null;
+            var mesh = new Mesh { name=fit ? "Fracture" : variant<=-2 ? "Trunk" : variant==-1 ? "Sawn" : "Joint "+variant };
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
+            mesh.SetUVs(0,attributes);
             mesh.SetTriangles(indices, 0);
-            int nx = variant == -1 ? 7 : variant == -2 ? 4 : 5;
-            int ny = variant == -1 ? 3 : variant == -2 ? 9 : 5;
-            int nz = variant == -1 ? 3 : variant == -2 ? 4 : 5;
+            int nx = variant == -1 ? 7 : variant <= -2 ? 4 : 5;
+            int ny = variant == -1 ? 3 : variant <= -2 ? 9 : 5;
+            int nz = variant == -1 ? 3 : variant <= -2 ? 4 : 5;
             var samples = new List<Vector3>();
             var feet = new List<Vector3>();
             for (int j=0;j<ny;j++)
@@ -162,28 +251,38 @@ namespace EarthSandbox
             for (int i=0;i<nx;i++)
             {
                 var sample = new Vector3((i+.5f)/nx-.5f,(j+.5f)/ny-.5f,(k+.5f)/nz-.5f);
-                if (!cuts.Exists(cut => Vector3.Dot(cut.Normal,sample)>cut.Offset)) samples.Add(sample);
+                if (!Outside(cuts,sample)) samples.Add(sample);
             }
             for (int j=0;j<=12;j++)
             for (int i=0;i<=12;i++)
             {
                 var foot = new Vector3(i/12f-.5f,-.5f,j/12f-.5f);
-                if (!cuts.Exists(cut => Vector3.Dot(cut.Normal,foot)>cut.Offset+.00001f)) feet.Add(foot);
+                if (!Outside(cuts,foot,.00001f)) feet.Add(foot);
             }
             foreach (var v in corners) if (v.y<=-.4999f) feet.Add(v);
+            if (samples.Count==0) samples.Add(centroid/volume);
             return new Shape
             {
                 Mesh=mesh, Fill=volume, Centroid=centroid/volume, Hull=corners.ToArray(),
+                Planes=used.ToArray(),Style=variant,
                 Samples=samples.ToArray(), Foot=feet.ToArray(), Corners=vertices.ToArray(), Faces=indices.ToArray(), Slice=new Vector3(1f/nx,1f/ny,1f/nz)
             };
         }
 
+        internal static void Recycle(Object asset)
+        {
+            if (Application.isPlaying) Object.Destroy(asset);
+            else Object.DestroyImmediate(asset);
+        }
+
         public void Dispose()
         {
-            foreach (var s in stones) Object.Destroy(s.Mesh);
-            Object.Destroy(beam.Mesh);
-            Object.Destroy(bark.Mesh);
-            Object.Destroy(Material);
+            foreach (var s in stones) Recycle(s.Mesh);
+            Recycle(beam.Mesh);
+            Recycle(bark.Mesh);
+            Recycle(pine.Mesh);
+            foreach (var mesh in Roots) Recycle(mesh);
+            Recycle(Material);
         }
     }
 }

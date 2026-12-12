@@ -21,6 +21,7 @@ namespace EarthSandbox
         readonly PhysicsMaterial rock, wood, ice;
         public readonly FluidContact Water;
         public readonly Supports Supports;
+        public readonly TreeLoads Trees;
         public IReadOnlyList<Piece> Bodies => moving;
         public int Awake { get; private set; }
 
@@ -29,6 +30,7 @@ namespace EarthSandbox
             this.world=world;
             Water=new FluidContact(world.Basin,world.Events);
             Supports=new Supports(world,this);
+            Trees=new TreeLoads(world);
             rock=Surface("Granite",.59f,.48f,.115f);
             wood=Surface("Wood",.56f,.38f,.157f);
             ice=Surface("Ice",.11f,.073f,.045f);
@@ -59,6 +61,7 @@ namespace EarthSandbox
         {
             if (piece==null || piece.Removed || piece.Mobile) return;
             bool fallen=piece.Support!=Fixing.Free;
+            if (piece.Support==Fixing.Rooted) Trees.Detach(piece);
             piece.Support=Fixing.Free;
             piece.SupportedFraction=0;
             if (!piece.Body)
@@ -67,6 +70,7 @@ namespace EarthSandbox
                 piece.Body=body;
                 piece.Collider.sharedMaterial = piece.Kind==PieceKind.Ice ? ice : piece.Wood ? wood : rock;
                 body.mass=Mathf.Max(.005f,piece.Mass);
+                body.centerOfMass=Vector3.Scale(piece.Shape.Centroid,piece.Size);
                 body.linearDamping=.012f;
                 body.angularDamping=.126f;
                 body.maxAngularVelocity=45;
@@ -103,6 +107,7 @@ namespace EarthSandbox
 
         public void Before(float dt)
         {
+            Trees.Step();
             var edits=world.Terrain;
             edits.Publish();
             Supports.BedChanged(edits.Dirty);
@@ -122,6 +127,7 @@ namespace EarthSandbox
                 }
                 Awake++;
                 Water.Apply(p,dt);
+                if (p.Kind==PieceKind.Tree) Trees.Drag(p);
             }
         }
 
@@ -166,6 +172,9 @@ namespace EarthSandbox
             world.Events.Add(atBed ? Occurrence.BedHit : Occurrence.Contact,hit.Point,hit.Velocity,radius,
                 energy,p.Id,hit.Normal);
             if (atBed) world.Sediment.Stir(hit.Point,radius,energy);
+            world.Fracture.Impact(p,hit.Point,-hit.Velocity,hit.Normal,energy);
+            if (target!=null && !target.Removed)
+                world.Fracture.Impact(target,hit.Point,hit.Velocity,-hit.Normal,energy);
             if (target!=null && target.Attached)
             {
                 float shock=energy/Mathf.Max(1,target.Mass);
@@ -174,12 +183,8 @@ namespace EarthSandbox
                     float kick=Mathf.Min(5,hit.Speed*.44f);
                     Release(target,hit.Velocity.normalized*kick);
                 }
-                else if (target.Wood && shock>3)
-                {
-                    target.Damage+=shock*.031f;
-                    if (target.Damage>=1)
-                        Release(target,hit.Velocity.normalized*Mathf.Min(6,hit.Speed*.3f));
-                }
+                else if (target.Damage>=1)
+                    Release(target,hit.Velocity.normalized*Mathf.Min(6,hit.Speed*.3f));
             }
         }
 

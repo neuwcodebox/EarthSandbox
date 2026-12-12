@@ -85,6 +85,34 @@ namespace EarthSandbox
             foreach (int n in shape.Faces) triangles.Add(n+start);
         }
 
+        void Section(Piece item,Intervention a)
+        {
+            Plane section=Fracture.Section(item,a.Point,a.Direction);
+            var m=item.Node.localToWorldMatrix;
+            var shape=item.Shape;
+            for (int i=0;i<shape.Faces.Length;i+=3)
+            {
+                Vector3 prev=shape.Corners[shape.Faces[i+2]], hit=default;
+                float start=section.GetDistanceToPoint(prev);
+                bool first=true;
+                for (int j=0;j<3;j++)
+                {
+                    var p=shape.Corners[shape.Faces[i+j]];
+                    float d=section.GetDistanceToPoint(p);
+                    if ((d<0)!=(start<0))
+                    {
+                        var q=m.MultiplyPoint3x4(Vector3.Lerp(prev,p,start/(start-d)));
+                        q+=.007f*(eye-q).normalized;
+                        if (first) hit=q;
+                        else Line(hit,q,3.05f);
+                        first=false;
+                    }
+                    prev=p;
+                    start=d;
+                }
+            }
+        }
+
         public void Show(Experiment world,Intervention a,AimPoint hover,bool dragging,List<Vector3> path)
         {
             eye=lens.transform.position;
@@ -128,19 +156,26 @@ namespace EarthSandbox
             else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
             {
                 var item=world.Pieces[a.Target];
-                if (item==null || item.Removed) return;
                 if (a.Tool==Tool.Hand)
                 {
+                    if (item==null || item.Removed) return;
                     Circle(world.Basin,a.Point,Mathf.Min(.3f,radius),0,false,false,1);
                     if (dragging) Arrow(a.Point,a.Direction);
                 }
                 else
                 {
-                    Vector3 dir = item.Size.y>item.Size.x ? item.Node.right : item.Node.up;
-                    float span=Mathf.Max(.31f,Mathf.Min(item.Size.x,item.Size.y)*.72f);
-                    Line(a.Point-dir*span,a.Point+dir*span,3.4f);
+                    if (item!=null && !item.Removed) Section(item,a);
+                    if (path.Count>0 || item==null)
+                        Circle(world.Basin,p,radius,0,false,false,.76f);
                     var last=a.Point;
-                    foreach (var q in path) { Line(last,q,3.1f); last=q; }
+                    foreach (var q in path)
+                    {
+                        Line(last,q,2,.92f);
+                        var step=Vector3.Cross(q-last,eye-last).normalized*radius;
+                        Line(last-step,q-step,1.3f,.58f);
+                        Line(last+step,q+step,1.3f,.58f);
+                        last=q;
+                    }
                 }
             }
             else

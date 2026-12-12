@@ -1,0 +1,193 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace EarthSandbox
+{
+    /// <summary>Physical cuts operate on the closed solid, never on a view-dependent triangle or effect.</summary>
+    public sealed class Fracture
+    {
+        readonly Experiment world;
+        readonly Collider[] contacts=new Collider[256];
+        readonly HashSet<int> visited=new HashSet<int>();
+        readonly Queue<Intervention> cuts=new Queue<Intervention>();
+        long budgetTick=-1;
+        int breaks;
+
+        public int Pending => cuts.Count;
+        public Fracture(Experiment world) => this.world=world;
+
+        static Vector3 Grain(Piece p)
+        {
+            if (p.Kind==PieceKind.Tree || p.Kind==PieceKind.Log || p.Kind==PieceKind.Post || p.Kind==PieceKind.Stump)
+                return Vector3.up;
+            Vector3 s=p.Size;
+            return s.x>=s.y && s.x>=s.z ? Vector3.right : s.z>s.y ? Vector3.forward : Vector3.up;
+        }
+
+        // X = position + R S x. A normal in x has to be S R^T n, not just R^T n.
+        public static Plane Section(Piece p,Vector3 at,Vector3 direction)
+        {
+            Vector3 grain=Grain(p);
+            Vector3 local=Quaternion.Inverse(p.Rotation)*direction;
+            if (local.sqrMagnitude<.0001f) local=grain;
+            else if (p.Wood || p.Support==Fixing.Fixed)
+            {
+                if (Vector3.Dot(local,grain)<0) local=-local;
+                local=Vector3.RotateTowards(grain,local.normalized,.58f,1);
+            }
+            var n=Vector3.Scale(p.Size,local).normalized;
+            float min=float.PositiveInfinity,max=float.NegativeInfinity;
+            foreach (var v in p.Shape.Hull)
+            {
+                float s=Vector3.Dot(n,v);
+                min=Mathf.Min(min,s);
+                max=Mathf.Max(max,s);
+            }
+            float d=Vector3.Dot(n,p.Node.InverseTransformPoint(at));
+            // A click on a cap still leaves a handleable piece.
+            float inset=(max-min)*(p.Kind==PieceKind.Tree ? .045f : .089f);
+            return new Plane(n,-Mathf.Clamp(d,min+inset,max-inset));
+        }
+
+        public void Stroke(Intervention a)
+        {
+            visited.Clear();
+            if (a.Target>=0)
+            {
+                visited.Add(a.Target);
+                cuts.Enqueue(a);
+            }
+            if (a.Path==null) return;
+            Vector3 start=a.Point;
+            foreach (var end in a.Path)
+            {
+                Vector3 segment=end-start;
+                float d2=segment.sqrMagnitude;
+                if (d2<.0001f) continue;
+                int n=world.Physics.OverlapCapsule(start,end,a.Radius,contacts,Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore);
+                for (int j=0;j<n;j++)
+                {
+                    Piece p=world.Pieces.Find(contacts[j]);
+                    if (p==null || !visited.Add(p.Id)) continue;
+                    var b=a;
+                    b.Target=p.Id;
+                    b.Path=null;
+                    b.Point=Vector3.Lerp(start,end,Vector3.Dot(p.Position-start,segment)/d2);
+                    b.Point=p.Collider.ClosestPoint(b.Point);
+                    cuts.Enqueue(b);
+                }
+                start=end;
+            }
+        }
+
+        public void Cancel() => cuts.Clear();
+
+        public void Step()
+        {
+            // Deliver a long stroke in order without cooking hundreds of colliders in one frame.
+            for (int i=0;i<6 && cuts.Count>0;i++)
+            {
+                var a=cuts.Dequeue();
+                Split(world.Pieces[a.Target],a.Point,a.Direction,default,0);
+            }
+        }
+
+        public bool Split(Piece p,Vector3 at,Vector3 normal,Vector3 drive,float energy)
+        {
+            if (p==null || p.Removed || p.Mass<.04f) return false;
+            bool torn=energy>0;
+            if (budgetTick!=world.Tick) { budgetTick=world.Tick; breaks=0; }
+            if (torn && (breaks>=7 || p.Splits>=(p.Kind==PieceKind.Glass ? 3 : 2) || p.Mass<.6f)) return false;
+            Plane plane=Section(p,at,normal);
+            if (!ShapeLibrary.Split(p.Shape,plane.normal,-plane.distance,torn,
+                out var lower,out var lo,out var upper,out var hi)) return false;
+            breaks++;
+            bool rooted=p.Support==Fixing.Rooted;
+            Vector3 offset=p.Position;
+            Quaternion r=p.Rotation;
+            var velocity=p.Mobile ? p.Body.linearVelocity : Vector3.zero;
+            var angular=p.Mobile ? p.Body.angularVelocity : Vector3.zero;
+            var com=p.Node.TransformPoint(p.Shape.Centroid);
+            Vector3 outward=r*new Vector3(plane.normal.x/p.Size.x,plane.normal.y/p.Size.y,plane.normal.z/p.Size.z).normalized;
+            float opening=torn ? Mathf.Min(1.5f,Mathf.Sqrt(energy/p.Mass)*.078f) : 0;
+            var shove=!p.Mobile && torn ? Vector3.ClampMagnitude(drive,Mathf.Min(7,Mathf.Sqrt(energy/p.Mass)*.27f)) : default;
+            float scale=Mathf.Pow(p.Volume,.333333f);
+            var surface=at-outward*plane.GetDistanceToPoint(p.Node.InverseTransformPoint(at))
+                /new Vector3(plane.normal.x/p.Size.x,plane.normal.y/p.Size.y,plane.normal.z/p.Size.z).magnitude;
+            world.Dynamics.Remove(p);
+            Piece Part(ShapeLibrary.Shape shape,Bounds box,bool upperSide)
+            {
+                Vector3 shift=Vector3.Scale(p.Size,box.center);
+                Vector3 size=Vector3.Scale(p.Size,box.size);
+                Fixing fixing=upperSide ? Fixing.Free : rooted ? Fixing.Rooted :
+                    p.Support==Fixing.Fixed && plane.normal.y>.5f ? Fixing.Fixed : Fixing.Free;
+                var kind=p.Kind;
+                float mid=(p.TextureOffset.y+shift.y)/p.InitialSize.y+.5f;
+                float span=size.y*.5f/p.InitialSize.y;
+                Vector2 crown=new Vector2(Mathf.Max(p.Crown.x,mid-span),Mathf.Min(p.Crown.y,mid+span));
+                if (kind==PieceKind.Tree || kind==PieceKind.Stump)
+                {
+                    if (fixing==Fixing.Rooted) kind=PieceKind.Stump;
+                    else kind=crown.y>.22f ? PieceKind.Tree : PieceKind.Log;
+                }
+                Piece child=world.Pieces.Add(kind,offset+r*shift,size,r,fixing,p.Variant,geometry:shape);
+                child.Splits=p.Splits+1;
+                child.GrainId=p.GrainId;
+                child.BrokenBoughs=p.BrokenBoughs;
+                child.Bough=p.Bough && upperSide;
+                child.Uprooted=p.Uprooted && !upperSide;
+                if (child.Uprooted) RootPlate.Attach(child,world.Shapes);
+                child.ParentId=p.Id;
+                child.InitialSize=p.InitialSize;
+                child.TextureOffset=p.TextureOffset+shift;
+                child.Crown=crown;
+                child.Temperature=p.Temperature;
+                child.Moisture=p.Moisture;
+                child.Char=p.Char;
+                child.Fuel=p.Fuel;
+                child.Damage=Mathf.Min(.5f,p.Damage*.34f);
+                child.LastEntry=p.LastEntry;
+                child.BrokenAt=world.Tick;
+                if (child.Bough || crown.y>.22f && crown.y>crown.x) world.Forest.Register(child);
+                if (fixing==Fixing.Free)
+                {
+                    Vector3 atMass=child.Node.TransformPoint(shape.Centroid);
+                    float separation=(upperSide ? 1 : -1)*opening*(1-child.Mass/p.Mass);
+                    var v=velocity+Vector3.Cross(angular,atMass-com)+shove+outward*separation;
+                    world.Dynamics.Release(child,v,angular);
+                    world.Dynamics.Water.CheckInitialContact(child);
+                }
+                world.Pieces.Redraw(child);
+                return child;
+            }
+            Part(lower,lo,false);
+            Part(upper,hi,true);
+            world.Events.Add(Occurrence.Break,surface,torn ? drive : outward*1.7f,
+                scale*.45f,Mathf.Max(energy,p.Mass*3.5f),p.Id,outward);
+            return true;
+        }
+
+        public bool Impact(Piece p,Vector3 hit,Vector3 velocity,Vector3 normal,float energy)
+        {
+            if (p==null || p.Removed || world.Tick-p.BrokenAt<7 || p.Kind==PieceKind.Shingle) return false;
+            float strength=p.Kind switch
+            {
+                PieceKind.Glass=>3.8f, PieceKind.Ice=>8, PieceKind.Board=>21,
+                PieceKind.Log or PieceKind.Stump or PieceKind.Tree=>73, PieceKind.Post=>57,
+                PieceKind.Beam=>42, PieceKind.Concrete=>96, PieceKind.Clod=>14,
+                PieceKind.Metal=>194, _=>179
+            };
+            float shock=energy/Mathf.Max(.2f,p.Mass);
+            float stress=shock/strength/Mathf.Max(.08f,1-.88f*p.Char);
+            if (stress<.11f) return false;
+            p.Damage=Mathf.Min(1.5f,p.Damage+stress);
+            world.Dynamics.Supports.Invalidate();
+            if (p.Damage<1) return false;
+            Vector3 dir=Vector3.Cross(normal,Quaternion.Euler(11,p.Id*61%180,7)*Vector3.right);
+            if (p.Wood) dir=p.Rotation*Grain(p)+dir*.37f;
+            if (p.Kind==PieceKind.Glass) dir=p.Rotation*new Vector3(1,.41f+(p.Id%5)*.2f,0);
+            return Split(p,hit,dir.normalized,velocity,energy);
+        }
+    }
+}

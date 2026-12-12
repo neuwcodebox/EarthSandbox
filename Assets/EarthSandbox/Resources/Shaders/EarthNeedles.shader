@@ -11,6 +11,7 @@ Shader "EarthSandbox/Conifers"
 
         UNITY_INSTANCING_BUFFER_START(Forest)
             UNITY_DEFINE_INSTANCED_PROP(float4, _ESCanopy)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _ESCut)
         UNITY_INSTANCING_BUFFER_END(Forest)
         Texture2D _Pine, _ESBark, _ESBarkN;
         SamplerState sampler_Pine, sampler_ESBark;
@@ -32,6 +33,7 @@ Shader "EarthSandbox/Conifers"
             float4 leaf : TEXCOORD3;
             nointerpolation float4 state : TEXCOORD4;
             nointerpolation float shade : TEXCOORD5;
+            nointerpolation float4 segment : TEXCOORD6;
         };
 
         Varyings Vert(Attributes a)
@@ -40,6 +42,7 @@ Shader "EarthSandbox/Conifers"
             Varyings o;
             float3 centre = GetAbsolutePositionWS(TransformObjectToWorld(0));
             o.state = UNITY_ACCESS_INSTANCED_PROP(Forest, _ESCanopy);
+            o.segment = UNITY_ACCESS_INSTANCED_PROP(Forest, _ESCut);
             o.shade = Hash21(centre.xz*.264);
             o.rws = TransformObjectToWorld(a.position);
             float h = a.tint.w;
@@ -47,7 +50,7 @@ Shader "EarthSandbox/Conifers"
             float sway = .48 + .23 * sin(gust*.53) + .14 * sin(gust * 1.37 + o.shade*3);
             float2 wind = AirAt(centre.xz).xy*.081;
             wind /= max(1,length(wind)*.70);
-            o.rws.xz += wind * h*h * sway;
+            o.rws.xz += wind * h*h * sway * (o.segment.z==0 ? 1 : .052);
             o.rws.y += (sin(8*_ESView.x + centre.x + 46*h)*.084 + sway*.064)*a.tint.z*length(wind);
             o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
@@ -58,9 +61,21 @@ Shader "EarthSandbox/Conifers"
 
         float4 Coverage(Varyings i)
         {
+            if (i.segment.z>.5)
+            {
+                // A severed trunk has a convex mesh of its own. Carry only those
+                // branch whorls actually attached within this fragment's interval.
+                clip(i.leaf.x-.5);
+                clip(min(i.leaf.w-i.segment.x,i.segment.y-i.leaf.w));
+            }
             float4 c = _Pine.Sample(sampler_Pine,i.uv);
             if (i.leaf.x > .5)
             {
+                if (i.segment.w>.5)
+                {
+                    uint branch=(uint)round(i.leaf.x)-1u;
+                    if (((uint)i.segment.w & (1u << branch))!=0u) discard;
+                }
                 float cutoff = lerp(.38,.26,saturate(length(i.rws)/140));
                 clip(c.a - cutoff - (1-saturate(i.state.w*2))*.77);
             }

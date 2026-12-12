@@ -13,6 +13,7 @@ namespace EarthSandbox
         public const int Varieties = 5, Levels = 3;
         public readonly Mesh[] Meshes = new Mesh[Varieties * Levels];
         public readonly Material Material;
+        public readonly Mesh Sprig=MakeSprig();
 
         public static float Diameter(int variety) => .024f + .0031f * variety;
 
@@ -26,7 +27,47 @@ namespace EarthSandbox
         public void Dispose()
         {
             Object.Destroy(Material);
+            Object.Destroy(Sprig);
             foreach (Mesh mesh in Meshes) Object.Destroy(mesh);
+        }
+
+        static Mesh MakeSprig()
+        {
+            var rng=Random.CreateFromIndex(71);
+            var points=new List<Vector3>();
+            var uv=new List<Vector2>();
+            var normals=new List<Vector3>();
+            var data=new List<Color>();
+            var indices=new List<int>();
+            for (int i=0;i<9;i++)
+            {
+                float t=i/9f;
+                float angle=i*2.42f;
+                Vector3 radial=new Vector3(Sin(angle),0,Cos(angle));
+                Vector3 across=Vector3.Cross(Vector3.up,radial);
+                Vector3 dir=(Vector3.up*.53f+radial*(1-t*.73f)).normalized;
+                float span=.46f*(1-.53f*t);
+                Vector2 tile=new Vector2(rng.NextInt(2),rng.NextInt(2))*.5f;
+                int start=points.Count;
+                for (int k=0;k<4;k++)
+                {
+                    int a=k%2,b=k/2;
+                    points.Add(Vector3.up*(t-.46f)+(dir*b+across*((a-.5f)*1.33f))*span);
+                    normals.Add(dir);
+                    uv.Add(tile+new Vector2(a*.498f+.001f,b*.498f+.001f));
+                    data.Add(new Color(1,.63f+b*.26f,b,t));
+                }
+                indices.Add(start);indices.Add(start+2);indices.Add(start+1);
+                indices.Add(start+1);indices.Add(start+2);indices.Add(start+3);
+            }
+            var mesh=new Mesh { name="Branch" };
+            mesh.SetVertices(points);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0,uv);
+            mesh.SetColors(data);
+            mesh.SetTriangles(indices,0);
+            mesh.UploadMeshData(true);
+            return mesh;
         }
 
         static Mesh Make(int variety, int level)
@@ -92,6 +133,7 @@ namespace EarthSandbox
                     float a = phase + 2*PI*(j+rng.NextFloat(-.31f,.31f))/count;
                     Vector3 outDir = new Vector3(Cos(a),0,Sin(a));
                     Vector3 across = Vector3.Cross(Vector3.up, outDir);
+                    int sector=(RoundToInt(a*2/PI)&3)+(height>.54f ? 4 : 0);
                     float l = reach*rng.NextFloat(.63f,1.21f);
                     float rise = tilt+rng.NextFloat(-.21f,.23f);
                     Vector3 dir = (outDir+Vector3.up*rise).normalized;
@@ -115,7 +157,7 @@ namespace EarthSandbox
                             {
                                 Vector3 n = Vector3.up*.76f + outDir*.57f + (s*2-1)*side*.58f;
                                 Vertex(axis+(s*2-1)*side*half,n, tile.x+.001f+.498f*s,tile.y+.001f+.498f*u,
-                                    1, (.28f+.16f*t+.51f*u)*blue, u, height);
+                                    height>.846f ? 9 : 1+sector, (.28f+.16f*t+.51f*u)*blue, u, height);
                             }
                             if (k > 0) Strip();
                         }
@@ -131,7 +173,7 @@ namespace EarthSandbox
                 {
                     for (int s = 0; s <= 1; ++s)
                         Vertex(Vector3.up*(.878f+k*.133f)+side*((s*2-1)*.059f),
-                            Vector3.up+(s*2-1)*side,.5f*s,.5f*k,1,.68f+.31f*k,k,.93f);
+                            Vector3.up+(s*2-1)*side,.5f*s,.5f*k,9,.68f+.31f*k,k,.93f);
                     if (k > 0) Strip();
                 }
             }

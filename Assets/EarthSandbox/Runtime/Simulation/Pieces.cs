@@ -19,6 +19,16 @@ namespace EarthSandbox
         public readonly Collider Collider;
         public readonly float Volume, Density;
         public readonly Vector3 Origin;
+        public readonly bool Fragment;
+        public int ParentId=-1;
+        public int GrainId;
+        public Vector3 TextureOffset, InitialSize;
+        public Vector2 Crown;
+        public int Splits;
+        public bool Uprooted, Bough;
+        public int BrokenBoughs;
+        public float WindLoad;
+        internal GameObject Roots;
         public readonly Quaternion Basis;
         public int Left = -1, Right = -1;
         public Rigidbody Body { get; internal set; }
@@ -30,7 +40,7 @@ namespace EarthSandbox
         internal Vector3 LastContact;
         internal int LastTarget = -1;
         public bool Removed, InWater;
-        public long LastEntry = -60;
+        public long LastEntry = -60, BrokenAt = -60;
         public float StrainRate;
         public bool LeftBroken, RightBroken;
         public float Mass => Volume * Density;
@@ -38,10 +48,10 @@ namespace EarthSandbox
         public Quaternion Rotation => Node.rotation;
         public bool Wood => Kind >= PieceKind.Log && Kind <= PieceKind.Stump;
         public bool Attached => !Removed && Support!=Fixing.Free;
-        public bool Mobile => Body && !Body.isKinematic;
+        public bool Mobile => !Removed && Body && !Body.isKinematic;
 
         internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
-            Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent)
+            Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent,ShapeLibrary.Shape geometry)
         {
             Id = id;
             Kind = kind;
@@ -50,7 +60,11 @@ namespace EarthSandbox
             Support = support;
             Origin = position;
             Basis = rotation;
-            Shape = shapes.For(kind, variant);
+            GrainId=id;
+            InitialSize=size;
+            if (kind==PieceKind.Tree) Crown=new Vector2(0,1);
+            Shape = geometry ?? shapes.For(kind, variant);
+            Fragment=geometry!=null;
             Density = kind switch
             {
                 PieceKind.Clod => 1550, PieceKind.Glass => 2480, PieceKind.Concrete => 2290,
@@ -59,7 +73,7 @@ namespace EarthSandbox
             Volume = Shape.Fill * size.x * size.y * size.z;
 
             GameObject go;
-            if (kind == PieceKind.Tree)
+            if (kind==PieceKind.Tree && !Fragment)
             {
                 go = new GameObject("Trunk");
                 go.transform.SetParent(parent, false);
@@ -72,14 +86,14 @@ namespace EarthSandbox
             Node = go.transform;
             Node.SetPositionAndRotation(position, rotation);
             Node.localScale = size;
-            if (kind == PieceKind.Tree)
+            if (kind==PieceKind.Tree && !Fragment)
             {
                 var capsule = go.AddComponent<CapsuleCollider>();
                 capsule.radius = .46f;
                 capsule.height = 1;
                 Collider = capsule;
             }
-            else if (kind == PieceKind.Rock || kind == PieceKind.Shingle || kind == PieceKind.Clod
+            else if (Fragment || kind == PieceKind.Rock || kind == PieceKind.Shingle || kind == PieceKind.Clod
                 || kind == PieceKind.Post || kind == PieceKind.Log || kind == PieceKind.Stump)
             {
                 var mesh = go.AddComponent<MeshCollider>();
@@ -94,22 +108,24 @@ namespace EarthSandbox
             if (!Renderer) return;
             int finish = Kind switch
             {
-                PieceKind.Log or PieceKind.Post or PieceKind.Stump => 1,
+                PieceKind.Log or PieceKind.Post or PieceKind.Stump or PieceKind.Tree => 1,
                 PieceKind.Beam or PieceKind.Board => 2, PieceKind.Metal => 3, PieceKind.Glass => 4,
                 PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
             };
-            block.SetVector("_ESFinish", new Vector4(finish, (Id * .618034f) % 1, Moisture, Char));
+            block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
+            block.SetVector("_ESLocal",new Vector4(TextureOffset.x,TextureOffset.y,TextureOffset.z,InitialSize.y));
             Renderer.SetPropertyBlock(block);
         }
     }
 
-    public sealed class PieceStore
+    public sealed class PieceStore : IDisposable
     {
         readonly ShapeLibrary shapes;
         readonly Transform root;
         readonly Dictionary<Collider, Piece> lookup = new Dictionary<Collider, Piece>();
         readonly List<Piece> parts = new List<Piece>();
+        readonly List<Mesh> owned=new List<Mesh>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         public IReadOnlyList<Piece> All => parts;
         public int Count => parts.Count;
@@ -126,9 +142,10 @@ namespace EarthSandbox
         }
 
         public Piece Add(PieceKind kind, Vector3 position, Vector3 size, Quaternion rotation,
-            Fixing fixing, int variant = 0, int left = -1, int right = -1)
+            Fixing fixing, int variant = 0, int left = -1, int right = -1, ShapeLibrary.Shape geometry=null)
         {
-            var piece = new Piece(parts.Count, kind, variant, position, rotation, size, fixing, shapes, root)
+            if (geometry!=null) owned.Add(geometry.Mesh);
+            var piece = new Piece(parts.Count, kind, variant, position, rotation, size, fixing, shapes, root, geometry)
             {
                 Left = left, Right = right
             };
@@ -139,5 +156,10 @@ namespace EarthSandbox
         }
 
         public void Redraw(Piece piece) => piece.Paint(block);
+        public void Dispose()
+        {
+            foreach (var mesh in owned) if (mesh) ShapeLibrary.Recycle(mesh);
+            owned.Clear();
+        }
     }
 }

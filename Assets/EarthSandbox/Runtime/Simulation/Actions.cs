@@ -52,7 +52,7 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
-        public int Pending => waiting.Count;
+        public int Pending => waiting.Count + world.Fracture.Pending;
         public int Active => running.Count;
         public Piece LastPlacement { get; private set; }
         public double WaterAdded { get; private set; }
@@ -67,7 +67,11 @@ namespace EarthSandbox
             return true;
         }
 
-        public void CancelPending() => waiting.Clear();
+        public void CancelPending()
+        {
+            waiting.Clear();
+            world.Fracture.Cancel();
+        }
         public void StopSources()
         {
             running.Clear();
@@ -78,6 +82,7 @@ namespace EarthSandbox
         public void Step(float dt)
         {
             while (waiting.Count>0) Apply(waiting.Dequeue());
+            world.Fracture.Step();
             for (int i=running.Count-1;i>=0;i--)
             {
                 var a=running[i];
@@ -120,7 +125,7 @@ namespace EarthSandbox
                     running.Add(a);
                     break;
                 case Tool.Cut:
-                    if (target!=null && !target.Removed) world.Dynamics.Release(target);
+                    world.Fracture.Stroke(a);
                     break;
                 case Tool.Pour:
                     running.Add(a);

@@ -18,6 +18,7 @@ namespace EarthSandbox
         public readonly Weather Weather;
         public readonly Actions Actions;
         public readonly Dynamics Dynamics;
+        public readonly Fracture Fracture;
         public readonly Earthworks Terrain;
         public readonly Signals Events;
         public readonly Landscape Land;
@@ -51,6 +52,7 @@ namespace EarthSandbox
                 Terrain = new Earthworks(Basin,Land);
                 Sediment = new Sediment(Basin,Terrain);
                 Surface = new WaterSurface(this, view.Lake);
+                Fracture = new Fracture(this);
                 Dynamics = new Dynamics(this);
                 Actions = new Actions(this);
                 UnityEngine.Physics.SyncTransforms();
@@ -82,6 +84,7 @@ namespace EarthSandbox
             disposed = true;
             if (Root) Root.SetActive(false);
             Dynamics?.Dispose();
+            Pieces?.Dispose();
             Surface?.Dispose();
             Aeration?.Dispose();
             Sediment?.Dispose();

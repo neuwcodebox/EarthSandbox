@@ -61,7 +61,7 @@ namespace EarthSandbox
             if (p.Kind==PieceKind.Tree || p.Kind==PieceKind.Stump || p.Support==Fixing.Fixed)
             {
                 var basePoint=centre-p.Rotation*Vector3.up*(size.y*.5f);
-                bool tree=p.Kind==PieceKind.Tree;
+                bool tree=p.Support==Fixing.Rooted;
                 float radius=tree ? Mathf.Clamp(size.x*2.7f,.52f,1.65f) : Mathf.Max(.13f,size.x*.48f);
                 int remain=0;
                 for (int k=0;k<9;k++)
@@ -171,7 +171,12 @@ namespace EarthSandbox
                     item.Damage+=Mathf.Max(0,strain-.081f)*dt*2.7f;
                     if (item.Damage>1 || item.Char>.91f)
                     {
-                        movement.Release(item);
+                        Vector3 anchor=a ? left.Position : right.Position;
+                        Vector3 near=Vector3.Lerp(anchor,item.Position,.37f);
+                        near.y=item.Position.y;
+                        float failure=item.Mass*9.81f*Mathf.Max(.15f,item.Deflection);
+                        if (!world.Fracture.Split(item,near,axis,Vector3.down*item.StrainRate,failure))
+                            movement.Release(item);
                         again=true;
                         continue;
                     }

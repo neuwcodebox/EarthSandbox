@@ -16,6 +16,7 @@ namespace EarthSandbox
         readonly List<Piece> stems = new List<Piece>();
         readonly List<Stand> distant = new List<Stand>();
         readonly GroveBatch[] batches;
+        readonly GroveBatch sprays;
         public IReadOnlyList<Piece> Trees => stems;
         public int Fringe => distant.Count;
         public Piece Focal { get; private set; }
@@ -30,6 +31,7 @@ namespace EarthSandbox
         public Forest(Experiment world, EnvironmentView view)
         {
             var library = view.Trees;
+            sprays=new GroveBatch(library.Material,library.Sprig);
             batches = new GroveBatch[library.Meshes.Length];
             for (int i = 0; i < batches.Length; ++i)
                 batches[i] = new GroveBatch(library.Material, library.Meshes[i]);
@@ -72,6 +74,13 @@ namespace EarthSandbox
             using var buffer = new NativeArray<Stand>(Rim.Samples * Rim.Samples,Allocator.TempJob);
             new Rim { Shape=b.Shape, Items=buffer }.Schedule(buffer.Length,128).Complete();
             foreach (var item in buffer) if (item.Height > 0) distant.Add(item);
+        }
+
+        public void Register(Piece fragment)
+        {
+            if (!fragment.Bough && fragment.Crown.y<=fragment.Crown.x) return;
+            stems.Add(fragment);
+            if (Focal==null || Focal.Removed) Focal=fragment;
         }
 
         static float Density(float2 point, float2 shift, float total)
@@ -129,8 +138,17 @@ namespace EarthSandbox
                 if (Outside(d,forward,cone)) continue;
                 int lod = d.sqrMagnitude < 58*58 ? 0 : d.sqrMagnitude < 159*159 ? 1 : 2;
                 var r = standing ? tree.Basis : tree.Rotation;
-                batches[tree.Variant + lod*Conifer.Varieties].Push(p,r,tree.Size.y,
-                    new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel));
+                if (tree.Bough)
+                {
+                    if (lod<2)
+                        sprays.Push(p,r,tree.Size.y,new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),
+                            new Vector4(0,1,1,0));
+                    continue;
+                }
+                if (tree.Fragment) p-=r*tree.TextureOffset;
+                batches[tree.Variant + lod*Conifer.Varieties].Push(p,r,tree.InitialSize.y,
+                    new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),
+                    new Vector4(tree.Crown.x,tree.Crown.y,tree.Fragment ? 1 : standing ? 0 : -1,tree.BrokenBoughs));
             }
             for (int i = 0; i < distant.Count; ++i)
             {
@@ -140,13 +158,14 @@ namespace EarthSandbox
                     new Vector4(0,.2f,288,1));
             }
             foreach (var group in batches) group.Flush();
+            sprays.Flush();
         }
 
         sealed class GroveBatch
         {
             const int Capacity = 240;
             readonly Matrix4x4[] poses = new Matrix4x4[Capacity];
-            readonly Vector4[] values = new Vector4[Capacity];
+            readonly Vector4[] values = new Vector4[Capacity], cuts = new Vector4[Capacity];
             readonly Mesh mesh;
             RenderParams settings;
             int count;
@@ -162,9 +181,10 @@ namespace EarthSandbox
                 };
             }
 
-            public void Push(Vector3 centre, Quaternion orientation, float length, Vector4 state)
+            public void Push(Vector3 centre, Quaternion orientation, float length, Vector4 state,Vector4 slice=default)
             {
                 poses[count] = Matrix4x4.TRS(centre,orientation,Vector3.one*length);
+                cuts[count]=slice;
                 values[count++] = state;
                 if (count==Capacity) Flush();
             }
@@ -173,6 +193,7 @@ namespace EarthSandbox
             {
                 if (count == 0) return;
                 settings.matProps.SetVectorArray("_ESCanopy",values);
+                settings.matProps.SetVectorArray("_ESCut",cuts);
                 Graphics.RenderMeshInstanced(settings,mesh,0,poses,count);
                 count=0;
             }
