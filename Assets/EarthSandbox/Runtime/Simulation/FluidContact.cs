@@ -400,7 +400,7 @@ namespace EarthSandbox
             if (!r.Key) return;
             if (!r.Write) foreach (int i in previous) occupied[i]=0;
             r.Items(previous);
-            var samples=RecordBuffer.Scratch<float>(previous.Count);
+            var samples=r.Scratch<float>(previous.Count);
             if (r.Write)
                 for (int i=0;i<previous.Count;i++) samples[i]=occupied[previous[i]];
             r.Data(samples,previous.Count);

@@ -70,7 +70,7 @@ namespace EarthSandbox
             else
             {
                 int size=r.Value(Edits.Count);
-                var nodes=RecordBuffer.Scratch<Node>(size);
+                var nodes=r.Scratch<Node>(size);
                 if (r.Write)
                 {
                     for (int i=0;i<size;i++)

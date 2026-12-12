@@ -317,7 +317,7 @@ namespace EarthSandbox
                 foreach (int id in marked) { ground[id]=default; pixels[id]=default; }
             }
             r.Items(marked);
-            var cells=RecordBuffer.Scratch<Cell>(marked.Count);
+            var cells=r.Scratch<Cell>(marked.Count);
             if (r.Write)
                 for (int i=0;i<marked.Count;i++) cells[i]=ground[marked[i]];
             r.Data(cells,marked.Count);

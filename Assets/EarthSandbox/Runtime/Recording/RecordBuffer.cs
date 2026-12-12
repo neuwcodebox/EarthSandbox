@@ -16,6 +16,7 @@ namespace EarthSandbox
         public const int Page=512*1024;
         readonly List<byte[]> pages=new List<byte[]>();
         readonly Stack<byte[]> free;
+        readonly Dictionary<Type,Array> workspace;
         readonly int[] offsets=new int[SimulationClock.Frequency+1];
         int position,end,index;
         public int Bytes => pages.Count*Page;
@@ -24,7 +25,11 @@ namespace EarthSandbox
         public long Start { get; private set; }
         public long Last { get; private set; }
 
-        public RecordBuffer(Stack<byte[]> free) => this.free=free;
+        public RecordBuffer(Stack<byte[]> free,Dictionary<Type,Array> workspace)
+        {
+            this.free=free;
+            this.workspace=workspace;
+        }
 
         public void Begin(long tick,bool write)
         {
@@ -117,18 +122,17 @@ namespace EarthSandbox
             if (count>first) Data(values,count-first);
         }
 
-        // A scratch pad per value type, shared on the main thread. Reused at
-        // each call so that retaining 720 frames doesn't retain 720 small arrays.
-        static class Work<T> where T:unmanaged
+        // Transient arrays are shared by all blocks of this history. They
+        // cannot retain engine references or survive closing the experiment.
+        public T[] Scratch<T>(int count) where T:unmanaged
         {
-            public static T[] Buffer=Array.Empty<T>();
-        }
-
-        public static T[] Scratch<T>(int count) where T:unmanaged
-        {
-            if (Work<T>.Buffer.Length<count)
-                Work<T>.Buffer=new T[UnityEngine.Mathf.NextPowerOfTwo(count)];
-            return Work<T>.Buffer;
+            if (count==0) return Array.Empty<T>();
+            if (!workspace.TryGetValue(typeof(T),out var data) || data.Length<count)
+            {
+                data=new T[UnityEngine.Mathf.NextPowerOfTwo(count)];
+                workspace[typeof(T)]=data;
+            }
+            return (T[])data;
         }
 
         public void Items<T>(List<T> values) where T:unmanaged

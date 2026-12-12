@@ -25,8 +25,10 @@ float _ESShaking;
 
 float4 MotionAt(float2 p)
 {
-    [branch] if (_ESShaking<.5 || max(abs(p.x),abs(p.y))>=192) return 0;
-    return _ESMotion.SampleLevel(sampler_ESMotion,p/386.0+.5,0);
+    float4 motion = float4(0,0,0,0);
+    [branch] if (_ESShaking>=.5 && max(abs(p.x),abs(p.y))<192)
+        motion = _ESMotion.SampleLevel(sampler_ESMotion,p/386.0+.5,0);
+    return motion;
 }
 
 float4 AirAt(float2 p)

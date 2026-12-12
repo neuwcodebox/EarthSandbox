@@ -17,6 +17,7 @@ namespace EarthSandbox
     {
         public const int Seconds=15;
         const int Rate=SimulationClock.Frequency;
+        readonly Dictionary<Type,Array> workspace=new Dictionary<Type,Array>();
         readonly List<RecordBuffer> blocks=new List<RecordBuffer>(Seconds+2);
         readonly List<Signal> marks=new List<Signal>();
         readonly Queue<CommandRecord> commands=new Queue<CommandRecord>();
@@ -97,7 +98,7 @@ namespace EarthSandbox
                 long tick=source.Tick;
                 while (blocks.Count>0 && tick-First>=Seconds*Rate) RemoveOldest();
                 if (blocks.Count==0 || tick-blocks[^1].Start>=Rate || blocks[^1].Bytes>=limit/3)
-                    blocks.Add(new RecordBuffer(free));
+                    blocks.Add(new RecordBuffer(free,workspace));
                 var r=blocks[^1];
                 int start=r.Bytes;
                 r.Begin(tick,true);
@@ -117,9 +118,10 @@ namespace EarthSandbox
                 if (blocks.Count>0)
                 {
                     var r=blocks[^1];
-                    Bytes-=r.Bytes;
                     r.Recycle();
                     blocks.RemoveAt(blocks.Count-1);
+                    Bytes=0;
+                    foreach (var block in blocks) Bytes+=block.Bytes;
                 }
                 Debug.LogException(e);
             }
@@ -184,6 +186,7 @@ namespace EarthSandbox
             source.Actions.Applied=null;
             surface.Dispose();
             foreach (var r in blocks) r.Recycle();
+            workspace.Clear();
             blocks.Clear();
             commands.Clear();
             marks.Clear();

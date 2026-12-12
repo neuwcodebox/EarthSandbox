@@ -126,7 +126,7 @@ namespace EarthSandbox
                 while (parts.Count<count) Borrow(source[parts.Count]);
                 available=count;
             }
-            var states=RecordBuffer.Scratch<Piece.Pose>(count);
+            var states=r.Scratch<Piece.Pose>(count);
             int n=0;
             if (r.Write)
                 for (int i=0;i<count;i++)

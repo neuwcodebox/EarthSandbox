@@ -156,7 +156,7 @@ namespace EarthSandbox
             }
             if (r.Write) r.Stems=count;
             if (!r.Key) return;
-            var state=RecordBuffer.Scratch<int>(nursery.Count);
+            var state=r.Scratch<int>(nursery.Count);
             if (r.Write)
                 for (int i=0;i<nursery.Count;i++)
                 {
