@@ -79,6 +79,7 @@ namespace EarthSandbox
             {
                 for (int i=0; i<= (int)Lookout.Village; ++i)
                     if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
+                if (k.f11Key.wasPressedThisFrame) Eye.ToggleEntry();
                 if (k.gKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Walk ? CameraMode.Free : CameraMode.Walk);
                 if (k.fKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Fixed ? CameraMode.Free : CameraMode.Fixed);
                 if (k.leftBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Max(1f/32,Clock.Speed*.5f);

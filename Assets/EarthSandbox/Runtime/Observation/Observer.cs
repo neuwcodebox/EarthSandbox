@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 namespace EarthSandbox
 {
     public enum Lookout { Overview, Cliff, Pier, Below, Pines, Outlet, Coast, Aerial, Village }
-    public enum CameraMode { Free, Walk, Fixed, Follow }
+    public enum CameraMode { Free, Walk, Fixed, Follow, Entry }
 
     public readonly struct LensPose
     {
@@ -31,6 +31,10 @@ namespace EarthSandbox
         public float MoveScale { get; set; } = 1;
         float yaw, pitch;
         Vector3 velocity, previousTarget;
+        LensPose departure;
+        float orbit,flightScale;
+        Vector3 approach;
+        bool aligned;
 
         public Observer(Camera lens)
         {
@@ -45,11 +49,48 @@ namespace EarthSandbox
             velocity = Vector3.zero;
             Following = mode == CameraMode.Follow && piece != null && !piece.Removed ? piece : null;
             Mode = mode == CameraMode.Follow && Following == null ? CameraMode.Free : mode;
+            if (Mode==CameraMode.Entry)
+            {
+                departure=Pose;
+                orbit=0;
+                aligned=false;
+                Lens.fieldOfView=54;
+            }
             if (Following != null)
             {
                 previousTarget = piece.Position;
                 Aim(piece.Position - Position);
             }
+        }
+
+        public void ToggleEntry()
+        {
+            if (Mode==CameraMode.Entry) Restore(departure);
+            else SetMode(CameraMode.Entry);
+        }
+
+        void Chase(Experiment world,in Flight body)
+        {
+            var velocity=body.Motion;
+            Vector3 p=body.Position;
+            if (!aligned)
+            {
+                approach=new Vector3(velocity.x,0,velocity.z).normalized;
+                flightScale=Mathf.Clamp(.19f+(float)body.Radius*.51f,.25f,1.85f);
+                if (approach.sqrMagnitude<.1f) approach=Vector3.right;
+                aligned=true;
+            }
+            var side=Quaternion.AngleAxis(orbit,Vector3.up)*Vector3.Cross(Vector3.up,approach);
+            float floor=world.Basin.Sample(p).Level;
+            float h=Mathf.Max(0,p.y-floor);
+            float high=Mathf.SmoothStep(0,1,Mathf.InverseLerp(55,1940,h));
+            float span=(97+high*(64+.0022f*h))*Mathf.Lerp(1,flightScale,high);
+            float lookahead=Mathf.Min(.087f,Mathf.Min(41,h)/Mathf.Max(1,-velocity.y))*(1-high);
+            var aim=p+velocity*lookahead;
+            var offset=side*span-approach*(.26f*span)+Vector3.up*span*Mathf.Lerp(.53f,.139f,high);
+            Lens.transform.position=aim+offset;
+            Aim(Vector3.Lerp(aim,p,.48f)-Lens.transform.position+approach*(.105f*span)
+                -Vector3.up*(.071f*span*high));
         }
 
         void Aim(Vector3 direction)
@@ -218,6 +259,11 @@ namespace EarthSandbox
         public void Fly(Vector3 localMove, Vector2 look, float speed, float dt)
         {
             if (Mode == CameraMode.Fixed) return;
+            if (Mode == CameraMode.Entry)
+            {
+                orbit+=look.x;
+                return;
+            }
             yaw += look.x;
             pitch = Mathf.Clamp(pitch - look.y, -89.9f, 89.9f);
             var rotation = Quaternion.Euler(pitch, yaw, 0);
@@ -231,6 +277,12 @@ namespace EarthSandbox
 
         public void Constrain(Experiment world)
         {
+            if (Mode==CameraMode.Entry)
+            {
+                if (world.Entry.Lead(out var head)) Chase(world,head);
+                else if (world.Entry.Last.Kind==Arrival.Dispersed && world.Seconds-world.Entry.Last.Time<.11)
+                    Chase(world,world.Entry.Last.Body);
+            }
             Vector3 p = Position;
             if (Following != null)
             {
@@ -242,7 +294,7 @@ namespace EarthSandbox
                     previousTarget = target;
                 }
             }
-            float bed = Basin.Contains(p.x,p.z) ? world.Basin.Height(p.x,p.z) :
+            float bed = p.y>550 ? 0 : Basin.Contains(p.x,p.z) ? world.Basin.Height(p.x,p.z) :
                 world.Basin.Shape.Elevation(new Unity.Mathematics.float2(p.x,p.z));
             if (Mode == CameraMode.Walk)
             {
@@ -254,7 +306,9 @@ namespace EarthSandbox
             else p.y = Mathf.Max(p.y,bed+.17f);
             Lens.transform.position=p;
             Lens.nearClipPlane = Mathf.Clamp((p.y-300)*.001f,.055f,16);
-            Lens.farClipPlane = Mathf.Max(18000, p.y * 4);
+            var path=world.Entry.Path;
+            bool far=path.Active.Count>0 || path.WakeCount>0 && world.Seconds-path.Wake(path.WakeCount-1).End<40;
+            Lens.farClipPlane = Mathf.Max(far ? 465000 : 18000, p.y * 4);
         }
 
         public void ReadInput(float dt)

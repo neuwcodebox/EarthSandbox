@@ -153,6 +153,13 @@ namespace EarthSandbox
                     left=q-normal; right=q+normal; last=q;
                 }
             }
+            else if (a.Tool==Tool.Entry)
+            {
+                var end=a.Point+Vector3.up*a.Radius;
+                var start=end-a.Direction*Mathf.Max(7,a.Radius*6);
+                Arrow(start,end);
+                Circle(world.Basin,a.Point,radius,0,true,true,.96f);
+            }
             else if (a.Tool==Tool.Quake)
             {
                 var b=world.Basin;
@@ -208,7 +215,7 @@ namespace EarthSandbox
             else
             {
                 Circle(world.Basin,a.Point,radius,0,hover.Part==null,hover.Water,1);
-                if (a.Tool==Tool.Wind || a.Tool==Tool.Entry || a.Tool==Tool.Pour)
+                if (a.Tool==Tool.Wind || a.Tool==Tool.Pour)
                     Arrow(a.Point+Vector3.up*.38f,a.Point+Vector3.up*.38f+a.Direction.normalized*radius);
             }
             if (triangles.Count==0) return;

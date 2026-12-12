@@ -280,8 +280,10 @@ namespace EarthSandbox
                     break;
                 case Tool.Wind:
                 case Tool.Quake:
-                case Tool.Entry:
                     a.Direction=dir.normalized;
+                    break;
+                case Tool.Entry:
+                    a.Direction=Flight.Direction(dir,s.Tilt);
                     break;
                 case Tool.Rain:
                 case Tool.Heat:

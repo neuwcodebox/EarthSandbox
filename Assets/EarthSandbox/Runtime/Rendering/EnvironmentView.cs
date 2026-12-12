@@ -13,6 +13,9 @@ namespace EarthSandbox
         internal readonly Conifer Trees;
         readonly Sky sky;
         readonly Traces traces;
+        readonly Fireball fireball;
+        public Vector3 Illumination => fireball.Direction;
+        public float Glow => fireball.Radiance;
         readonly Understory herbs;
         Texture2D movement;
         int motionGeneration;
@@ -37,6 +40,7 @@ namespace EarthSandbox
             Shader.SetGlobalVector("_Sunward", -sun.transform.forward);
 
             volume = Object.FindAnyObjectByType<Volume>().profile;
+            Get<VisualEnvironment>().skyType.Override(0);
             var exposure = Get<Exposure>();
             exposure.mode.Override(ExposureMode.Fixed);
             exposure.fixedExposure.Override(13.55f);
@@ -61,6 +65,7 @@ namespace EarthSandbox
             Trees = new Conifer();
             sky = new Sky(Shapes,camera);
             traces = new Traces(camera);
+            fireball = new Fireball(camera,sun);
             herbs = new Understory(camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
@@ -100,6 +105,7 @@ namespace EarthSandbox
                 lastMotion=world.Tick;
                 motionGeneration=world.Generation;
             }
+            fireball.Draw(world);
             traces.Render(world,Submerged);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
@@ -114,6 +120,7 @@ namespace EarthSandbox
         {
             if (movement) Object.Destroy(movement);
             herbs.Dispose();
+            fireball.Dispose();
             traces.Dispose();
             sky.Dispose();
             Trees.Dispose();

@@ -53,7 +53,7 @@ namespace EarthSandbox
         {
             bool soil=e.Kind==Occurrence.Raise || e.Kind==Occurrence.Excavate;
             var normal=e.Normal.sqrMagnitude<.1f ? Vector3.up : e.Normal;
-            var deflection=Vector3.ProjectOnPlane(e.Motion,normal);
+            var deflection=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(e.Motion,normal),42);
             float impulse=soil ? Mathf.Min(4,e.Radius) : e.Motion.magnitude;
             float extent=Mathf.Clamp(e.Radius,.085f,5);
             float scale=Mathf.Min(2.85f,Mathf.Pow(e.Energy*.000012f,.36f));

@@ -92,6 +92,18 @@ namespace EarthSandbox
             up=pose.up;
             forward=pose.forward;
             submerged=underwater;
+            if (!submerged)
+            {
+                var strikes=world.Entry.Strikes;
+                for (int i=strikes.Count-1;i>=0 && Quads<Capacity/3;i--)
+                {
+                    var e=strikes[i];
+                    float d=Vector3.Distance(e.At,eye);
+                    if (d>400+28*e.Radius) continue;
+                    var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
+                    Ejecta(e,world.Seconds-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
+                }
+            }
             Burning(world);
             var log=world.Events;
             float now=world.Seconds;

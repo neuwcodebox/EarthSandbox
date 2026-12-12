@@ -9,6 +9,10 @@ namespace EarthSandbox
         RectTransform controls,readout,station;
         TextMeshProUGUI headingText,advice,pointName,pointLocation,details,stationText;
         Glyph toolIcon;
+        RectTransform flight;
+        TextMeshProUGUI telemetry,followText,flightName;
+        long flightTick=-1;
+        int measuredFlight;
         UnityEngine.UI.Button follow;
         readonly Parameter[] parameters=new Parameter[5];
         long measuredAt=-1;
@@ -58,6 +62,14 @@ namespace EarthSandbox
             station=ui.Panel(ui.Root,"Lens",20,-23,260,46,BL);
             ui.Icon(station,Mark.Camera,13,12,22,Subtle);
             stationText=ui.Label(station,"",44,0,210,46,14);
+
+            flight=ui.Panel(ui.Root,"Entry track",-20,87,327,99,TR);
+            ui.Icon(flight,Mark.Entry,17,15,23,Sun);
+            flightName=ui.Label(flight,"",48,10,142,34,16,Paper,true);
+            var chase=ui.Button(flight,"천체 추적  F11",190,9,126,34,game.Eye.ToggleEntry);
+            followText=chase.GetComponentInChildren<TextMeshProUGUI>();
+            telemetry=ui.Label(flight,"",18,44,299,48,14,Subtle);
+            telemetry.lineSpacing=4;
         }
 
         void Configure()
@@ -105,6 +117,37 @@ namespace EarthSandbox
             else game.Eye.SetMode(CameraMode.Follow,p);
         }
 
+        void FlightPanel()
+        {
+            var w=game.World;
+            var entry=w.Entry;
+            bool follow=game.Eye.Mode==CameraMode.Entry;
+            bool active=entry.Lead(out var f);
+            bool show=!showingMeters && (follow || active ||
+                entry.Path.Launched>0 && w.Seconds-entry.Last.Time<5);
+            if (flight.gameObject.activeSelf!=show) flight.gameObject.SetActive(show);
+            if (!show) return;
+            followText.text=follow ? "복귀  F11" : "천체 추적  F11";
+            if (flightTick==w.Tick && measuredFlight==w.Generation) return;
+            measuredFlight=w.Generation;
+            flightTick=w.Tick;
+            if (active)
+            {
+                flightName.text=f.Submerged ? "수중 이동" : f.Speed>1200 ? "대기 진입" : "잔여물 낙하";
+                telemetry.text=$"고도 {f.Height/1000:0.00} km     속력 {f.Speed/1000:0.00} km/s\n주 파편 {f.Mass:N1} kg     비행 중 {entry.Path.Active.Count}개";
+                return;
+            }
+            var last=entry.Last;
+            flightName.text=entry.Path.Launched==0 ? "천체 대기 중" : last.Kind switch
+            {
+                Arrival.Dispersed=>"공중 소실", Arrival.Outside=>"유역 밖으로",
+                Arrival.Ground=>last.Body.Submerged ? "바닥 접촉" : "지면 접촉",
+                _=>"진입 종료"
+            };
+            telemetry.text=entry.Path.Launched==0 ? "천체 도구 또는 실험 메뉴에서 진입을 시작하세요." :
+                $"시각 {last.Time:0.000} s     고도 {last.Body.Height/1000:0.00} km\n마지막 질량 {last.Body.Mass:N2} kg     비행 중 {entry.Path.Active.Count}개";
+        }
+
         void RefreshTools()
         {
             var m=game.Input;
@@ -115,6 +158,7 @@ namespace EarthSandbox
                 if (!hand) parameters[0].Set(s.Radius);
                 if (m.Current!=Tool.Cut) parameters[hand?0:1].Set(s.Power);
             }
+            FlightPanel();
             var eye=game.Eye;
             bool special=eye.Mode!=CameraMode.Free || game.View.Submerged;
             station.gameObject.SetActive(special);
@@ -125,6 +169,7 @@ namespace EarthSandbox
                     CameraMode.Fixed=>"고정 시점   ·   F 해제",
                     CameraMode.Walk=>"지상 시점   ·   G 해제",
                     CameraMode.Follow=>"추적 중   ·   T 해제",
+                    CameraMode.Entry=>"천체 시점   ·   F11 복귀",
                     _=>"수중   ·   E 상승"
                 };
             }

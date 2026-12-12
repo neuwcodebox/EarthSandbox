@@ -16,6 +16,7 @@ Shader "EarthSandbox/Inland and coastal water"
             #pragma vertex Vert
             #pragma fragment Water
             #include "EarthCommon.hlsl"
+            #include "Orbit.hlsl"
 
             struct Varyings
             {
@@ -181,17 +182,30 @@ Shader "EarthSandbox/Inland and coastal water"
                 float power = lerp(1010,265,smoothstep(22,150,range));
                 float shine = pow(saturate(dot(r,_Sunward)),power);
                 result += shadow * float3(6.8,6.2,4.9) * shine*(power/1010);
-                float foam = pool * saturate(length(column.zw)*.65-1.15) * smoothstep(.49,.84,turbulence.x);
+                [branch] if (_ESDirect.w>0)
+                {
+                    float spec=pow(saturate(dot(r,_ESDirect.xyz)),.29*power);
+                    result+=shadow*_ESDirect.w*(float3(.009,.051,.063)+float3(8.9,8.1,7)*spec);
+                }
+                float flow=length(column.zw);
+                float foam=pool*saturate(flow*.65-1.15)*smoothstep(.49,.84,turbulence.x);
+                float crest=saturate((1-waveN.y)*5)*smoothstep(1.32,6.58,flow);
+                float2 broken=p.xz*.16+(turbulence.xz-.5)*.087-t*.023;
+                float rippleMask=CloudNoise(broken,.29).x;
+                float lace=CloudNoise(broken*3.7+.023*t,.53).z;
+                foam=max(foam,crest*smoothstep(.37,.75,.49*lace+.42*rippleMask+.28*turbulence.x));
                 if (agitation>.002)
                 {
                     float fine = CloudNoise(advected*1.14+t*.062,.38).x;
                     float holes = .43*turbulence.x+.33*turbulence.z+.24*fine;
                     float white = smoothstep(.55,.95,.81*holes+.45*agitation);
-                    foam = max(foam,saturate(agitation*2.9)*pool*white);
+                    foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
                     result = lerp(result,float3(.125,.313,.324)*(.41+.56*shadow),agitation*.59);
                 }
                 result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow),foam);
                 result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));
+                [branch] if (_WorldSpaceCameraPos.y>780)
+                    result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);
                 return float4(result,1);
             }
             ENDHLSL

@@ -67,7 +67,7 @@ namespace EarthSandbox
             notice=ui.Label(status,"",0,0,342,35,14,Sun,true,TextAlignmentOptions.Midline);
             status.gameObject.SetActive(false);
 
-            int count=(int)Tool.Quake+1;
+            int count=(int)Tool.Entry+1;
             choices=new UnityEngine.UI.Button[count];
             names=new TextMeshProUGUI[count];
             icons=new Glyph[count];
@@ -223,9 +223,10 @@ namespace EarthSandbox
             clock.SetText("{0:00}:{1:00}.{2:00}",hundredths/6000,hundredths/100%60,hundredths%100);
             pause.Mark=time.Paused ? Mark.Play : Mark.Pause;
             int queue=game.World.Actions.Pending;
-            bool note=queue>0 || time.Paused || time.Limited;
+            bool full=game.World.Actions.SkyFull;
+            bool note=queue>0 || time.Paused || time.Limited || full;
             if (note!=status.gameObject.activeSelf) status.gameObject.SetActive(note);
-            if (note) notice.text=queue>0 ? $"입력 {queue}건 대기 중   ·   진행 시 적용   /   Esc 취소" :
+            if (note) notice.text=full ? "천체 경로가 가득 찼습니다   ·   진행 후 추가" : queue>0 ? $"입력 {queue}건 대기 중   ·   진행 시 적용   /   Esc 취소" :
                 time.Paused ? "일시정지   ·   Space 재개   /   마침표로 한 단계" : "처리량 한도   ·   모의 속도 조절 중";
             if (shownSpeed!=time.Speed)
             {

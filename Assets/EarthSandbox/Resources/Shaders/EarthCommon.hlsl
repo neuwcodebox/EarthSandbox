@@ -12,6 +12,7 @@
 float4 _ESView; // t, submerged, wind xz
 float4 _ESSeason;
 float3 _Sunward;
+float4 _ESDirect; // dominant light direction and entry radiance
 float4 _ESCloud; // advected offset, cloud cover, precipitation
 float4 _ESShower;
 float4 _ESSky; // humidity, precipitation at the eye, background flow
@@ -148,7 +149,7 @@ float SunMask(float3 relativeWS, float3 normal, float2 pixel)
     if (_DirectionalLightCount == 0 || _DirectionalLightDatas[0].shadowIndex < 0) return sky;
     HDShadowContext ctx = InitShadowContext();
     return sky * GetDirectionalShadowAttenuation(ctx, pixel, relativeWS, normal,
-        _DirectionalLightDatas[0].shadowIndex, _Sunward);
+        _DirectionalLightDatas[0].shadowIndex, _ESDirect.xyz);
 }
 
 float4 PackNormalES(float3 n)
@@ -166,8 +167,8 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     float3 w = GetAbsolutePositionWS(relativeWS);
     float3 v = normalize(-relativeWS);
     float shadow = SunMask(relativeWS, baseNormal, pixel);
-    float ndl = saturate(dot(n, _Sunward));
-    float3 halfDir = normalize(v + _Sunward);
+    float ndl = saturate(dot(n, _ESDirect.xyz));
+    float3 halfDir = normalize(v + _ESDirect.xyz);
     float ssao = 1 - LOAD_TEXTURE2D_X(_AmbientOcclusionTexture, (uint2)pixel).x;
     float up = saturate(n.y * .5 + .5);
     float3 indirect = lerp(float3(.219,.192,.175), float3(.347,.469,.581), up * up) * lerp(.26,1,ao) * lerp(.18,1,ssao);
@@ -175,6 +176,8 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     indirect *= (1-.14*_ESCloud.w)*(1+.43*shade);
     indirect += float3(.048,.055,.061)*shade*ssao;
     float3 direct = float3(1.76,1.48,1.14) * shadow * lerp(.7,1,ssao);
+    direct+=_ESDirect.w*float3(1.75,1.61,1.42)*shadow;
+    indirect+=_ESDirect.w*float3(.031,.042,.061)*ssao;
     float shine = pow(saturate(dot(n, halfDir)), lerp(18, 100, wet));
     float3 c = albedo * (indirect + ndl * direct) + shine * lerp(.009,.22,wet) * ndl * direct;
     c+=float3(.0061,.0071,.0078)*shade*ssao*lerp(.35,1,ao);

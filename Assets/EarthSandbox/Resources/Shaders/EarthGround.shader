@@ -6,6 +6,7 @@ Shader "EarthSandbox/Coastal rock and soil"
         HLSLINCLUDE
         #pragma target 4.5
         #include "EarthCommon.hlsl"
+        #include "Orbit.hlsl"
 
         struct Attributes
         {
@@ -142,6 +143,8 @@ Shader "EarthSandbox/Coastal rock and soil"
             }
             float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);
             lit+=glowing*saturate(1-length(i.rws)*.0016);
+            [branch] if (_WorldSpaceCameraPos.y>780)
+                lit=Orbital(normalize(i.rws),_WorldSpaceCameraPos,lit);
             return float4(lit,1);
         }
         ENDHLSL

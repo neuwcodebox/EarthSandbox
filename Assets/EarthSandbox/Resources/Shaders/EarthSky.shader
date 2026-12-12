@@ -18,8 +18,17 @@ Shader "EarthSandbox/Clouds"
             Varyings o;
             o.rws = TransformObjectToWorld(p);
             o.pos = TransformWorldToHClip(o.rws);
+            // Leave depth in front of HDRP's background pass while a 100 km flight
+            // can still render in front of this camera-centred dome.
+            #if UNITY_REVERSED_Z
+                o.pos.z=4.4e-8*o.pos.w;
+            #else
+                o.pos.z=.99999994*o.pos.w;
+            #endif
             return o;
         }
+
+        #include "Orbit.hlsl"
 
         float4 Earth(Varyings i) : SV_Target
         {
@@ -63,6 +72,8 @@ Shader "EarthSandbox/Clouds"
             }
             c = lerp(c,float3(.32,.4,.49),saturate(.92*_ESSky.y*(1-.32*d.y)));
             if (d.y < -.005) c = lerp(c,float3(.084,.154,.203),smoothstep(.01,.32,-d.y));
+            if (eye.y>780) c=Orbital(d,eye,c);
+            else if (_ESDirect.w>.01) c+=float3(.11,.145,.18)*_ESDirect.w*(.028+pow(saturate(dot(d,_ESDirect.xyz)),5));
             if (_ESView.y > .5) c = lerp(float3(.024,.104,.12),c,float3(.37,.67,.68));
             return float4(c,1);
         }
