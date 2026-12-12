@@ -153,6 +153,33 @@ namespace EarthSandbox
                     left=q-normal; right=q+normal; last=q;
                 }
             }
+            else if (a.Tool==Tool.Quake)
+            {
+                var b=world.Basin;
+                Vector3 f=a.Direction;
+                Vector3 side=Vector3.Cross(f,Vector3.up);
+                Vector3 Surface(Vector3 q)
+                {
+                    q.y=b.Sample(q).Level+.08f;
+                    return q;
+                }
+                var mid=Surface(a.Point);
+                Circle(b,mid,radius,0,true,true,.8f);
+                for (int j=-10;j<10;j++)
+                {
+                    Vector3 x=a.Point+side*(radius*.1f*j);
+                    if (Basin.Contains(x.x,x.z))
+                        Line(Surface(x),Surface(x+side*(radius*.069f)),2,.97f);
+                }
+                for (int j=-1;j<=1;j+=2)
+                {
+                    tint=j>0 ? new Color(1,.61f,.16f) : new Color(.12f,.76f,1);
+                    var at=Surface(a.Point+f*(j*radius*.24f));
+                    Arrow(at,at+Vector3.up*(a.Strength*j));
+                    for (int k=1;k<5;k++)
+                        Line(Surface(a.Point+f*(j*radius*.1f*k)),Surface(a.Point+f*(j*radius*.1f*(k+1))),2);
+                }
+            }
             else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
             {
                 var item=world.Pieces[a.Target];

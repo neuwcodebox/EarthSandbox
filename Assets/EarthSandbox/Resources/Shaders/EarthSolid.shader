@@ -2,6 +2,7 @@ Shader "EarthSandbox/Jointed rock and wood"
 {
     Properties
     {
+        _ESAnchored("Supported", Float) = 0
         _ESFinish("Finish", Vector) = (0,0,0,0)
         _ESSize("Scale", Vector) = (1,1,1,288)
         _ESDetail("Treatment", Vector) = (0,0,0,0)
@@ -16,6 +17,7 @@ Shader "EarthSandbox/Jointed rock and wood"
         #include "EarthCommon.hlsl"
 
         CBUFFER_START(UnityPerMaterial)
+            float _ESAnchored;
             float4 _ESFinish;
             float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
         CBUFFER_END
@@ -40,6 +42,7 @@ Shader "EarthSandbox/Jointed rock and wood"
         {
             Varyings o;
             o.rws = TransformObjectToWorld(a.position);
+            if (_ESAnchored>0) o.rws += MotionAt(GetAbsolutePositionWS(o.rws).xz).xyz;
             o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
             o.local = a.position * _ESSize.xyz + _ESLocal.xyz;

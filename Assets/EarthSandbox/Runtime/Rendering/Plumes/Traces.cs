@@ -137,6 +137,7 @@ namespace EarthSandbox
                         }
                         break;
                     case Occurrence.Break:
+                    case Occurrence.Rattle:
                     case Occurrence.Excavate:
                     case Occurrence.Raise:
                     case Occurrence.Contact:

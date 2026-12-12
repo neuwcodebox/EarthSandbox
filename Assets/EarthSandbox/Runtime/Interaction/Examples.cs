@@ -2,13 +2,13 @@ using UnityEngine;
 
 namespace EarthSandbox
 {
-    public enum Example { Rockfall, Immersion, Pier, Storm, Flood, Wildfire }
+    public enum Example { Rockfall, Immersion, Pier, Storm, Flood, Wildfire, Quake }
 
     public static class Examples
     {
-        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑","바람을 타는 불"};
+        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑","바람을 타는 불","호수 바닥의 지진"};
         public static readonly string[] Commands={"암괴 아래를 깎습니다","같은 높이에서 놓습니다","한쪽 기둥 밑을 팝니다",
-            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다","숲 가장자리에 열과 바람을 줍니다"};
+            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다","숲 가장자리에 열과 바람을 줍니다","호수 밑을 어긋나게 해 파동을 일으킵니다"};
 
         public static void Begin(SandboxGame game,Example example)
         {
@@ -59,6 +59,12 @@ namespace EarthSandbox
                         { Direction=new Vector3(1,0,.34f),Duration=24 });
                     input.Submit(new Intervention(Tool.Heat,at,1.66f,1.39f)
                         { Target=tree?.Id??-1,Duration=3.2f });
+                    break;
+                case Example.Quake:
+                    game.Eye.SetView(b.Lake+new Vector3(-19,2,-9),b.Lake+new Vector3(2,.2f,1),49);
+                    var ground=b.Lake;
+                    ground.y=b.Height(ground.x,ground.z);
+                    input.Submit(new Intervention(Tool.Quake,ground,16,1.34f) { Direction=Vector3.right,Duration=.61f });
                     break;
                 case Example.Flood:
                     game.Eye.Visit(w,Lookout.Outlet);

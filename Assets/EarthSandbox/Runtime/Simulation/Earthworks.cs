@@ -36,6 +36,8 @@ namespace EarthSandbox
         public double Imported { get; private set; }
         public double Excavated { get; private set; }
         public int Revision { get; private set; }
+        public int ReferenceRevision { get; private set; }
+        internal void ReferenceMoved() => ReferenceRevision++;
 
         public Earthworks(Basin basin, Landscape tiles = null)
         {

@@ -2,6 +2,7 @@ Shader "EarthSandbox/Window panes"
 {
     Properties
     {
+        _ESAnchored("Supported", Float) = 0
         _ESFinish("Finish",Vector)=(0,0,0,0)
         _ESSize("Scale",Vector)=(1,1,1,288)
         _ESDetail("Treatment",Vector)=(0,0,0,0)
@@ -25,6 +26,7 @@ Shader "EarthSandbox/Window panes"
             #pragma fragment Pane
             #include "EarthCommon.hlsl"
             CBUFFER_START(UnityPerMaterial)
+                float _ESAnchored;
                 float4 _ESSize, _ESDetail, _ESFinish, _ESLocal;
             CBUFFER_END
 
@@ -48,6 +50,7 @@ Shader "EarthSandbox/Window panes"
             {
                 Data d;
                 d.rws=TransformObjectToWorld(a.p);
+                if (_ESAnchored>0) d.rws+=MotionAt(GetAbsolutePositionWS(d.rws).xz).xyz;
                 d.pos=TransformWorldToHClip(d.rws);
                 d.n=TransformObjectToWorldNormal(a.n);
                 d.panel=a.p.xy*_ESSize.xy+_ESLocal.xy;

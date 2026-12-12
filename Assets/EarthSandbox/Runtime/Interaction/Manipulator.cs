@@ -39,7 +39,7 @@ namespace EarthSandbox
             new ToolSettings("비",31,4,188,.9f,.05f,1,"배",16),
             new ToolSettings("가열",2.5f,.4f,29,1,.065f,4,"배",4),
             new ToolSettings("냉각",2.5f,.4f,29,1,.065f,4,"배",5),
-            new ToolSettings("지진",17,3,96,1.2f,.1f,8,"m",1.3f),
+            new ToolSettings("지진",16,3,78,1.34f,.05f,5,"m",.61f),
             new ToolSettings("천체",2,.13f,16,13,3,26,"km/s",1) { Tilt=53 }
         };
     }
@@ -279,6 +279,7 @@ namespace EarthSandbox
                     a.Direction=Dragging ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(Hover.Point-origin.Point,Vector3.up),10) : Vector3.zero;
                     break;
                 case Tool.Wind:
+                case Tool.Quake:
                 case Tool.Entry:
                     a.Direction=dir.normalized;
                     break;

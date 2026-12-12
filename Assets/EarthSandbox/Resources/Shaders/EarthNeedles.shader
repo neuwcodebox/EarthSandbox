@@ -48,7 +48,9 @@ Shader "EarthSandbox/Conifers"
             float h = a.tint.w;
             float gust = dot(centre.xz,float2(.25,.37)) + _ESView.x * 2.67;
             float sway = .48 + .23 * sin(gust*.53) + .14 * sin(gust * 1.37 + o.shade*3);
-            float2 wind = AirAt(centre.xz).xy*.081;
+            float4 response=MotionAt(centre.xz);
+            if (o.segment.z==0) o.rws+=response.xyz;
+            float2 wind = AirAt(centre.xz).xy*.081+response.xz*4.9+response.w*float2(cos(gust),sin(gust))*.21;
             wind /= max(1,length(wind)*.70);
             o.rws.xz += wind * h*h * sway * (o.segment.z==0 ? 1 : .052);
             o.rws.y += (sin(8*_ESView.x + centre.x + 46*h)*.084 + sway*.064)*a.tint.z*length(wind);

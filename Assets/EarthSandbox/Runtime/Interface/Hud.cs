@@ -64,7 +64,7 @@ namespace EarthSandbox
             notice=ui.Label(status,"",0,0,342,35,14,Sun,true,TextAlignmentOptions.Midline);
             status.gameObject.SetActive(false);
 
-            int count=(int)Tool.Cool+1;
+            int count=(int)Tool.Quake+1;
             choices=new UnityEngine.UI.Button[count];
             names=new TextMeshProUGUI[count];
             icons=new Glyph[count];

@@ -155,6 +155,8 @@ namespace EarthSandbox
             return lift;
         }
 
+        static float AbsSlope(float a,float b,float distance) => Mathf.Abs(a-b)/Mathf.Max(.1f,distance);
+
         public void Step(float dt)
         {
             if (!loaded) return;
@@ -191,6 +193,27 @@ namespace EarthSandbox
                 float p = Mathf.Clamp01(Vector3.Dot(item.Origin-left.Origin,axis)/Mathf.Max(.04f,delta.magnitude));
                 float sa=Sink(left,item.Origin), sb=Sink(right,item.Origin);
                 float target=0;
+                // Differential settlement can tear an intact span as well. No
+                // stress is added for a rigid translation of both foundations.
+                if (links==2 && AbsSlope(sa,sb,span)>.05f)
+                {
+                    float excess=AbsSlope(sa,sb,span)-.05f;
+                    item.Damage+=dt*excess*excess*67;
+                    if (item.Damage>=1)
+                    {
+                        Vector3 weak=sa>sb ? left.Position : right.Position;
+                        var at=Vector3.Lerp(weak,item.Position,.52f);
+                        at.y=item.Position.y;
+                        if (!world.Fracture.Split(item,at,axis,Vector3.down*excess*2,item.Mass*excess*23))
+                        {
+                            if (sa>sb) item.LeftBroken=true;
+                            else item.RightBroken=true;
+                        }
+                        again=true;
+                        continue;
+                    }
+                    again=true;
+                }
                 if (links==1)
                 {
                     float moment = item.Mass*9.81f*span*.5f;

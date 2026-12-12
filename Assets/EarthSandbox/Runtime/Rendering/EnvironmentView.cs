@@ -14,6 +14,9 @@ namespace EarthSandbox
         readonly Sky sky;
         readonly Traces traces;
         readonly Understory herbs;
+        Texture2D movement;
+        int motionGeneration;
+        long lastMotion=-1;
         public int Quads => traces.Quads;
         public int Sprays => traces.Sprays;
         public int SiltClouds => traces.SiltClouds;
@@ -83,6 +86,20 @@ namespace EarthSandbox
             Submerged = water.Depth > .01f && eye.y < water.Level;
             sky.Update(world.Weather,eye);
             world.Thermal.Upload();
+            bool active=world.Waves.Active;
+            Shader.SetGlobalFloat("_ESShaking",active ? 1 : 0);
+            if (active && (lastMotion!=world.Tick || motionGeneration!=world.Generation))
+            {
+                var waves=world.Waves;
+                if (!movement)
+                    movement=new Texture2D(waves.Air.N,waves.Air.N,TextureFormat.RGBAFloat,false,true)
+                        { name="Transient ground and air motion", wrapMode=TextureWrapMode.Clamp };
+                movement.SetPixelData(waves.Motion,0);
+                movement.Apply(false,false);
+                Shader.SetGlobalTexture("_ESMotion",movement);
+                lastMotion=world.Tick;
+                motionGeneration=world.Generation;
+            }
             traces.Render(world,Submerged);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
@@ -95,6 +112,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (movement) Object.Destroy(movement);
             herbs.Dispose();
             traces.Dispose();
             sky.Dispose();

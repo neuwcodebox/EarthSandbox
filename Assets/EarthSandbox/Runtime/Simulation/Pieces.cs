@@ -144,6 +144,7 @@ namespace EarthSandbox
                 PieceKind.Beam or PieceKind.Board => 2, PieceKind.Metal => 3, PieceKind.Glass => 4,
                 PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
             };
+            block.SetFloat("_ESAnchored",Attached ? 1 : 0);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
             var hot=Vector3.Scale(ContactLocal,Size)+TextureOffset;

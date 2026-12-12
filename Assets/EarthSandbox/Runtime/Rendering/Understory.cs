@@ -19,7 +19,7 @@ namespace EarthSandbox
         readonly Matrix4x4[] close=new Matrix4x4[128];
         readonly Camera lens;
         Experiment last;
-        int revision;
+        int revision,reference;
         RenderParams parameters;
 
         public Understory(Camera camera)
@@ -51,8 +51,9 @@ namespace EarthSandbox
         {
             var b=world.Basin;
             if (Mathf.Max(Mathf.Abs(eye.x),Mathf.Abs(eye.z))>237 || eye.y-b.Height(eye.x,eye.z)>94) return;
-            if (world!=last)
+            if (world!=last || reference!=world.Terrain.ReferenceRevision)
             {
+                reference=world.Terrain.ReferenceRevision;
                 initial.SetPixelData(b.Original,0);
                 initial.Apply(false,false);
                 material.SetVector("_ESBasin",new Vector4(b.Shape.Level,b.Shape.Mouth,b.Shape.Outlet-5,0));

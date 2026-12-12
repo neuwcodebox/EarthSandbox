@@ -18,6 +18,16 @@ float4 _ESSky; // humidity, precipitation at the eye, background flow
 Texture2D _ESFractus, _ESWind, _ESWaveWind;
 SamplerState sampler_ESFractus, sampler_ESWind;
 
+Texture2D<float4> _ESMotion;
+SamplerState sampler_ESMotion;
+float _ESShaking;
+
+float4 MotionAt(float2 p)
+{
+    [branch] if (_ESShaking<.5 || max(abs(p.x),abs(p.y))>=192) return 0;
+    return _ESMotion.SampleLevel(sampler_ESMotion,p/386.0+.5,0);
+}
+
 float4 AirAt(float2 p)
 {
     return _ESWind.SampleLevel(sampler_ESWind,p/388.0+.5,0);

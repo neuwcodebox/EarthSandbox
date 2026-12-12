@@ -1,0 +1,180 @@
+using System;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using static Unity.Mathematics.math;
+
+namespace EarthSandbox
+{
+    /// <summary>Horizontal low-frequency field. Pressure in Pa for the air layer,
+    /// vertical particle velocity in m/s for the shallow elastic layer. The two
+    /// grids have different resolution, impedance and propagation speed.</summary>
+    public sealed class WaveField : IDisposable
+    {
+        public enum Medium { Air, Ground }
+        public readonly Medium Type;
+        public readonly int N, Spacing, Substeps;
+        readonly float dt;
+        public NativeArray<float> Value, Rate;
+        // Positive edge transmission, squared Courant number, velocity retention.
+        NativeArray<float4> coefficients;
+        int revision=-1;
+        float lastSpeed;
+
+        public WaveField(Medium type)
+        {
+            Type=type;
+            bool air=type==Medium.Air;
+            Spacing=air ? 2 : 3;
+            N=Basin.Span/Spacing+1;
+            Substeps=air ? 5 : 8;
+            dt=SimulationClock.StepSeconds/Substeps;
+            Value=new NativeArray<float>(N*N,Allocator.Persistent);
+            Rate=new NativeArray<float>(N*N,Allocator.Persistent);
+            coefficients=new NativeArray<float4>(N*N,Allocator.Persistent);
+        }
+
+        public void Dispose()
+        {
+            if (Value.IsCreated) Value.Dispose();
+            if (Rate.IsCreated) Rate.Dispose();
+            if (coefficients.IsCreated) coefficients.Dispose();
+        }
+
+        public void Clear()
+        {
+            new Reset { Values=Value, Velocities=Rate }.Run();
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Reset : IJob
+        {
+            public NativeArray<float> Values,Velocities;
+            public void Execute()
+            {
+                for (int i=0;i<Values.Length;i++) Values[i]=Velocities[i]=0;
+            }
+        }
+
+        // Re-read modified heights. Neighbouring cells share the very same
+        // transmission factor. Reducing a step at a cliff face removes its echo.
+        public void MediumAt(Basin basin,int terrainRevision,float speed)
+        {
+            if (revision==terrainRevision && (Type==Medium.Ground || abs(lastSpeed-speed)<.1f)) return;
+            lastSpeed=speed;
+            revision=terrainRevision;
+            new Map
+            {
+                Air=Type==Medium.Air,N=N,Stride=Spacing*2,Mesh=basin.Ground,Initial=basin.Original,
+                Cells=coefficients,Sound=clamp(speed,295,369),Time=dt,Factor=dt/Spacing
+            }.Run();
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Map : IJob
+        {
+            public bool Air;
+            public int N,Stride;
+            public float Sound,Time,Factor;
+            [ReadOnly] public NativeArray<float> Mesh,Initial;
+            [WriteOnly] public NativeArray<float4> Cells;
+
+            float Across(float diff)
+            {
+                // Cliff faces reflect most of the horizontal component. Retain
+                // a weak transmitted component for energy diffracting overhead.
+                float wall=saturate((abs(diff)-.6f)*.46f);
+                return 1-.992f*wall*wall*(3-2*wall);
+            }
+
+            public void Execute()
+            {
+                const int g=Basin.GroundSide;
+                for (int j=0;j<N;j++)
+                for (int i=0;i<N;i++)
+                {
+                    int k=(i+j*g)*Stride;
+                    float height=Mesh[k];
+                    float x=i<N-1 ? Mesh[k+Stride]-height : 0;
+                    float z=j<N-1 ? Mesh[k+g*Stride]-height : 0;
+                    float excavation=Initial[k]-height;
+                    float bedrock=saturate(.2f+excavation*.34f+max(abs(x),abs(z))*.14f);
+                    float speed=Air ? Sound : lerp(338,890,bedrock);
+                    float damping=Air ? 1.25f : lerp(5.1f,2.35f,bedrock);
+                    int edge=min(min(i,j),N-1-max(i,j));
+                    float sponge=saturate(1-edge/10f);
+                    float kappa=speed*Factor;
+                    // Smooth absorption through the outer ten samples.
+                    float friction=1/(1+Time*(damping+sponge*sponge*490));
+                    Cells[j*N+i]=new float4(Air ? Across(x) : 1,Air ? Across(z) : 1,kappa*kappa,friction);
+                }
+            }
+        }
+
+        public void Disturb(Vector3 point,float radius,float amplitude)
+        {
+            float x=(point.x+Basin.Radius)/Spacing,z=(point.z+Basin.Radius)/Spacing;
+            float r=max(radius/Spacing,2.5f);
+            for (int j=max(1,(int)floor(z-r));j<=min(N-2,(int)ceil(z+r));j++)
+            for (int i=max(1,(int)floor(x-r));i<=min(N-2,(int)ceil(x+r));i++)
+            {
+                float t=max(0,1-((x-i)*(x-i)+(z-j)*(z-j))/(r*r));
+                Value[i+N*j]+=amplitude*t*t;
+            }
+        }
+
+        public void Step()
+        {
+            new Integrate { N=N,Count=Substeps,Now=Value,Velocity=Rate,Links=coefficients }.Run();
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Integrate : IJob
+        {
+            public int N,Count;
+            public NativeArray<float> Now,Velocity;
+            [ReadOnly] public NativeArray<float4> Links;
+            public void Execute()
+            {
+                for (int step=0;step<Count;step++)
+                {
+                    for (int row=1;row<N-1;row++)
+                    for (int i=row*N+1;i<(row+1)*N-1;i++)
+                    {
+                        float4 c=Links[i];
+                        float a=Now[i];
+                        float sum=(Now[i+1]-a)*c.x+(Now[i-1]-a)*Links[i-1].x+
+                            (Now[i+N]-a)*c.y+(Now[i-N]-a)*Links[i-N].y;
+                        Velocity[i]=(Velocity[i]+sum*c.z)*c.w;
+                    }
+                    for (int i=N;i<Now.Length-N;i++) Now[i]+=Velocity[i];
+                }
+            }
+        }
+
+        public float Sample(float x,float z)
+        {
+            if (!Basin.Contains(x,z)) return 0;
+            x=(x+Basin.Radius)/Spacing;
+            z=(z+Basin.Radius)/Spacing;
+            int i=min((int)x,N-2),j=min((int)z,N-2);
+            int k=i+j*N;
+            return lerp(lerp(Value[k],Value[k+1],x-i),lerp(Value[k+N],Value[k+N+1],x-i),z-j);
+        }
+
+        public Vector2 Gradient(int k)
+        {
+            int col=k%N;
+            if (k<N || k>=Value.Length-N || col==0 || col==N-1) return default;
+            return new Vector2(Value[k-1]-Value[k+1],Value[k-N]-Value[k+N])*.5f;
+        }
+
+        public int Index(Vector3 p)
+        {
+            return clamp((int)round((p.x+Basin.Radius)/Spacing),0,N-1)+
+                clamp((int)round((p.z+Basin.Radius)/Spacing),0,N-1)*N;
+        }
+    }
+}

@@ -160,6 +160,9 @@ namespace EarthSandbox
                     if (target!=null && !target.Removed) a.Direction=target.Node.InverseTransformPoint(at);
                     running.Add(a);
                     break;
+                case Tool.Quake:
+                    world.Waves.Slip(a);
+                    break;
                 case Tool.Rain:
                     world.Weather.Shower(at,a.Radius,a.Strength,a.Duration);
                     break;

@@ -19,6 +19,7 @@ namespace EarthSandbox
         public readonly Weather Weather;
         public readonly Thermal Thermal;
         public readonly Actions Actions;
+        public readonly Waves Waves;
         public readonly Dynamics Dynamics;
         public readonly Fracture Fracture;
         public readonly Earthworks Terrain;
@@ -60,6 +61,7 @@ namespace EarthSandbox
                 Dynamics = new Dynamics(this);
                 Thermal = new Thermal(this);
                 Actions = new Actions(this);
+                Waves = new Waves(this);
                 UnityEngine.Physics.SyncTransforms();
                 ConstructionMs = watch.Elapsed.TotalMilliseconds;
             }
@@ -79,6 +81,8 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Heat);
             Sediment.Step(tick);
             Costs?.Mark(Stage.Erosion);
+            Waves.Step(dt);
+            Costs?.Mark(Stage.Waves);
             Dynamics.Before(dt);
             Costs?.Mark(Stage.Buoyancy);
             Physics.Simulate(dt);
@@ -97,6 +101,7 @@ namespace EarthSandbox
             if (disposed) return;
             disposed = true;
             if (Root) Root.SetActive(false);
+            Waves?.Dispose();
             Thermal?.Dispose();
             Dynamics?.Dispose();
             Pieces?.Dispose();

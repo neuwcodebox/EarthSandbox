@@ -25,6 +25,7 @@ Shader "EarthSandbox/Coastal rock and soil"
         {
             Varyings o;
             o.rws = TransformObjectToWorld(a.position);
+            o.rws += MotionAt(GetAbsolutePositionWS(o.rws).xz).xyz;
             o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
             o.extra = a.extra;

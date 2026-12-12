@@ -88,7 +88,9 @@ Shader "EarthSandbox/Ground cover"
             float phase=dot(root,float2(.69,.47));
             float gust=_ESView.x*2.62-phase;
             float sway=.54+.25*sin(gust)+.21*cos(gust*1.53+tuft.y*2);
-            float2 wind=air.xy;
+            float4 response=MotionAt(root);
+            p+=response.xyz;
+            float2 wind=air.xy+response.xz*95+float2(sin(phase),cos(phase))*response.w*4.5;
             float speed=length(wind);
             float bend=saturate(speed*.052)*(.55+.61*sway);
             float2 across=wind/(1+speed);
