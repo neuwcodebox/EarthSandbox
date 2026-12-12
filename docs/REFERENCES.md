@@ -1,0 +1,87 @@
+# 실제 관측과 개발 참고 자료
+
+## 장면을 고르는 기준
+
+[화면과 소리](VISUAL.md)에서 발견한 오차 하나에 맞는 자료를 고른다. 첫 비교는 입수 실험과 실제 낙석으로 시작하고, 파동·지물·고속 현상이 추가되면 해당 자료로 넓힌다. 아래는 대조 후보와 관찰 질문이다. 원본 구간을 직접 계측한 결과는 검증을 진행한 뒤 [PLAN](PLAN.md)의 해당 단계에 연결한다.
+
+- P2~P3 · F1, F4, F5, F7 — 지형의 지지, 입수와 토사 이동.
+- P4~P5 · F2, F3, F6, F9, F11 — 시점과 시간축, 기상과 잔류 상태.
+- P3~P5 · F8, F10, F12 — 열과 대기 진입의 첫 반응과 자연 현상 시작 조건.
+- P6~P7 · N1~N5 — 수정 전후 같은 조건에서 측정하고 보정에 쓰지 않은 다른 장소에서 재검증한다.
+
+## 현장 영상과 실험
+
+| 사례와 자료 | 화면에서 대조할 것 | 설계에 반영할 규칙 |
+|---|---|---|
+| [미국물리학회 입수 실험](https://gfm.aps.org/meetings/dfd-2015/55f5266469702d060d400300) · [고속 촬영](https://www.youtube.com/watch?v=SFQsFkON2Zo) | 물체와 수면이 만나는 순간, 비말·수중 공동과 되솟는 물줄기의 순서 | 단순한 구로 운동을 먼저 대조한다. 크기·표면 특성과 촬영 배율을 기록하고 자연 암괴의 절대 시간에 그대로 대입하지 않는다. |
+| [USGS 할레마우마우 분화구 낙석](https://www.usgs.gov/media/videos/rockfall-halemaumau-crater) | 암벽에서 떨어지는 위치, 큰 조각과 뒤따르는 가루의 시간차 | 절벽의 규모와 접촉 위치를 먼저 본다. 분화구의 배경 기체와 일반적인 호안의 먼지를 구분한다. |
+| 2013 첼랴빈스크 · [차량 블랙박스](https://www.youtube.com/watch?v=iCawTYPtehk) · [듀크대 영상 모음과 해설](https://people.duke.edu/~ng46/meteorites/references/chelyabinsk-videos/index.htm) | 전봇대 그림자의 방향과 길이, 하늘의 섬광이 약해진 뒤 남는 비행운, 한참 뒤에 오는 굉음과 창의 떨림 | 이동 광원이 지면과 건물도 비추게 한다. 발광과 잔류 흔적의 이동, 관측점에서 듣는 소리에 각각 다른 시간을 적용한다. |
+| 1908 퉁구스카 · [NASA 탐사 사진·수목 피해 지도](https://www.nasa.gov/history/115-years-ago-the-tunguska-asteroid-impact-event/) | 중심 부근에 가지와 껍질을 잃고 선 줄기, 주변의 쓰러진 숲, 불규칙한 전체 윤곽 | 줄기가 선 채로 가지가 뜯기는 상태와 줄기 파단, 뿌리 전도를 구분한다. 현장 도달이 1927년이었던 탐사 자료는 사후 흔적을 검증하는 데 쓴다. |
+| 2020 베이루트 항구 · [해상 촬영](https://abcnews.com/video/72310490/) · [사후 항공 영상](https://www.youtube.com/watch?v=8CEXh6jgGCY) · [응결 현상 해설](https://doi.org/10.1007/s00193-021-01031-9) | 순간적으로 퍼졌다 사라지는 흰 구름, 그 뒤 오래 남는 연기와 지표의 분진, 시점별 가림 | 흰 구름은 압력 저하로 공기가 냉각될 때 수증기가 응결해 보이는 현상이다. 온도와 수분 조건이 맞는 곳만 드러내고 다시 증발시킨다. 구름 가장자리를 충격파 위치로 간주하지 않는다. |
+| 1964 알래스카 밸디즈 · [USGS가 시간순으로 정리한 현장 필름](https://www.usgs.gov/media/videos/1964-tsunami-valdez-alaska) | 수중 사면 붕괴와 수면의 변화, 해안과 부유물을 기준으로 보이는 물의 이동 | 바닥이 이동하면서 물이 차지할 공간이 달라진다. 수면에 파도 모양을 미리 지정하지 않고 바닥 변위에 따른 응답을 비교한다. |
+| 1992~2024 USGS · [토석류 수로 실험 183건](https://www.usgs.gov/publications/video-documentation-experiments-usgs-debris-flow-flume-1992-2024) | 같은 실험의 원경, 근접 촬영, 멈춘 뒤의 퇴적 형상 | 흐름 앞부분의 굵은 돌, 뒤따르는 진흙, 멈춘 경계가 모두 맞는지 따로 본다. 일부 실험으로 보정하고 나머지 조건으로 검증한다. |
+
+### 영상을 비교하는 방법
+
+1. **원본 판별** — 현장 촬영, 사후 조사, 재연, 수치 시뮬레이션을 구분한다. 중간이 잘린 영상은 시간차 비교에서 제외한다. 퉁구스카처럼 당시 동영상이 확인되지 않는 경우에는 진행 속도를 사후 사진에서 추정하지 않는다.
+2. **같은 구도 만들기** — 눈높이와 화각, 수평선, 크기를 아는 물체를 맞춰 고정 관측점을 만든다. 원본과 가상 카메라에 동일한 시간 눈금을 붙이고 실시간과 저속 재생을 나란히 비교한다.
+3. **현상과 카메라 구분** — 노출이 어두워지는 순간, 화면 흔들림, 마이크의 소리 찌그러짐은 촬영 특성으로 분리한다. 기본 시점에서는 실제 빛과 운동을 우선하고 기록 영상과 비교할 때만 촬영 효과를 맞춘다.
+4. **평가 결과 기록** — 출처, 촬영 시점과 편집 여부, 비교한 구간, 관측 가능한 사실, 추정한 항목, 남은 오차를 남긴다. 형상이 비슷해도 지속 시간이 다르면 별도 문제로 기록한다.
+
+비교를 기록할 때는 출처와 실제로 본 시간 구간, 촬영 배율·편집 여부, 일치시킨 관측 조건, 비교 대상의 시드와 재생 구간, 첫 차이와 그 뒤의 영향을 남긴다. 원본에서 보이지 않는 물리량은 추정임을 밝힌다. 원본과 구도가 다르면 절대 픽셀 거리 대신 주변 사물 크기에 대한 비율과 사건 순서를 대조한다.
+
+## 게임 업계의 기법
+
+오른쪽 열은 이 프로젝트의 설계 제안이다. 원작에서 구현한 범위와 구분한다.
+
+| 참고 사례와 공개 자료 | 참고할 내용 | 이 프로젝트에 적용할 곳 |
+|---|---|---|
+| [From Dust · GDC](https://www.gdcvault.com/play/1013667/Creating-a-High-Performance-Simulation) | 물·용암·침식·퇴적·식생을 실시간으로 다룬 환경 시뮬레이션 | 지면이 변하면 물이 그때의 새 지형을 따라 흐르게 한다. |
+| [Teardown · 개발자 인터뷰](https://80.lv/articles/teardown-developer-breaks-down-multiplayer-and-voxel-destruction-tech) | 물체 내부가 있는 복셀과 병렬 파괴 계산 | 내부 형상과 재질이 필요한 국소 구간에 체적 표현을 쓴다. |
+| [Control · GDC](https://www.gdcvault.com/play/1030643/Destructible-Environments-in-Control-Lessons) | Houdini 기반 절차적 파괴 에셋 제작 | 재질별 파단면과 작은 내부 디테일을 미리 다양하게 생성한다. |
+| [Volition · GDC](https://gdcvault.com/play/1014658/Living-in-a-Stressful-World) · [Chaos Destruction](https://dev.epicgames.com/documentation/en-us/unreal-engine/destruction-overview) | 실시간 응력 계산, 파편 묶음과 연결 그래프 | 지지력 손실과 단계적 분리를 결합한다. |
+| [Far Cry 2·3 · 개발자 해설](https://jflevesque.com/2012/12/06/far-cry-how-the-fire-burns-and-spreads/) | 바람과 가연물에 따라 퍼지는 불 | 연소를 계산하는 단위와 화염을 그리는 단위를 분리한다. |
+| [Ghost of Tsushima · GDC 보도](https://www.gamedeveloper.com/design/using-vorticles-to-simulate-wind-in-i-ghost-of-tsushima-i-) | 큰 바람에 작은 회전 흐름과 국소 교란을 추가 | 풀잎부터 낙엽·재·연기까지 공통 바람으로 움직인다. |
+| [Horizon · Nubis³](https://www.guerrilla-games.com/read/nubis-cubed) | 거리장으로 빈 공간을 건너뛰고 구름의 세부 형상과 조명을 효율적으로 생성 | 높은 구름과 국소 분진의 렌더링 비용을 따로 관리한다. |
+| [The Last of Us Part II · GDC](https://gdcvault.com/play/1027356/Enhancement-of-Particle-Simulation-Using) | 화면 공간과 표면 좌표를 활용한 눈 부착·물방울 표현 | 근경의 물기와 재 부착을 보강한다. 지속되어야 하는 흔적은 물체 표면에 저장한다. |
+| [Frostbite · 수면 연구](https://www.ea.com/frostbite/amp/news/realtime-interactive-water-wave) | 파장과 해상도에 따른 수면 계산 | 큰 파도부터 작은 교란까지 필요한 범위에 계산량을 배정한다. |
+
+## 지형과 물리 모델의 근거
+
+- [Génevaux 외 · 수계 기반 지형 생성](https://perso.liris.cnrs.fr/apeytavi/website/publication/hal-01339224/) — 하천망과 지형을 일관되게 만드는 접근.
+- [Chentanez·Müller · 넓은 수면과 소규모 디테일](https://matthias-research.github.io/pages/publications/hfFluid.pdf) — 높이 기반 유체와 고체의 상호작용, 물보라 입자 결합. 국소 FLIP 도입은 별도 검증 대상이다.
+- [USGS · 지반 운동](https://earthquake.usgs.gov/research/eqproc/grdshaking.php) — 지질·지형·퇴적 분지에 따른 흔들림 차이.
+- [NASA · 대기 진입 시 파쇄와 에너지 전달](https://ntrs.nasa.gov/citations/20180003387) · [진입 플라즈마](https://ntrs.nasa.gov/citations/20190026772) — 고속 현상의 물리 과정과 근사 범위.
+
+| 자료 | 적용할 판단 | 과도하게 해석하지 않을 부분 |
+|---|---|---|
+| [Barnes 외, Priority-Flood](https://richard.science/sci/2014_depressions.pdf) | 배수 분석용 지표에서 막힌 분지와 넘치는 높이를 구한다. | 모든 웅덩이를 채운 분석 결과로 원래 호수 지형을 덮지 않는다. |
+| [Audusse 외, Hydrostatic Reconstruction](https://publications.imp.fu-berlin.de/478/1/file_2004_siam.pdf) | 정수 평형을 지키도록 경계 수심과 바닥 경사 항을 함께 처리한다. | 움직이는 물체와 잠긴 부피가 포함된 프로젝트의 확장 부분은 별도로 시험한다. |
+| [SWASHES, Institut Denis Poisson](https://www.idpoisson.fr/swashes/) | 정수와 자유 유동 검증 후 마른 수로의 물 전선과 바닥 기복 사례를 비교한다. | 원래 문제의 초기·경계 조건을 맞춘 경우에만 해석해와 비교한다. |
+| [Cornell, Dynamics of Water Entry](https://ecommons.cornell.edu/entities/publication/14451714-8df3-4666-bc62-7ce7d4ca509f) | 표면 젖음과 회전에 따라 공동이 달라지는 대조 사례다. 입수마다 똑같은 물기둥을 만들지 않는다. | 실험용 구체와 불규칙한 자연 암반은 크기와 모양이 다르다. |
+| [NVIDIA Blast, 지지 구조](https://docs.omniverse.nvidia.com/kit/docs/blast-sdk/latest/docs/api/introduction.html) | 연결이 끊어진 조각 집합을 찾아 한 덩어리씩 분리한다. | 별도 SDK 도입은 전제하지 않는다. 연결 여부만으로 실제 하중을 판단할 수 없다. |
+| [Fire in Paradise, SIGGRAPH](https://research.google/pubs/fire-in-paradise-mesoscale-simulation-of-wildfires/) | 나무의 부위와 기상 조건을 함께 다뤄 가지와 수관의 반응을 구분한다. | 논문의 계산 비용과 정확도를 목표 PC에서 얻는다고 가정하지 않는다. |
+| [Hillaire, 실시간 대기 산란](https://diglib.eg.org/server/api/core/bitstreams/f17c98cb-60c8-4a58-b459-181dd009ef4e/content) | 넓은 대기와 국소 분진에 다른 갱신 비용을 배정한다. | 광학적 산란과 실제 공기 이동은 별개의 계산이다. |
+| [NASA Glenn, 고도별 대기](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/earth-atmosphere-equation-metric/) | 기온·기압·밀도가 고도와 함께 변하는 기준을 확인한다. | 교육용 근사식의 적용 구간과 단위를 확인하고 초고층까지 무제한 외삽하지 않는다. |
+| [Lunar and Planetary Institute, 충돌구 발달](https://www.lpi.usra.edu/publications/slidesets/craters/) | 초기 접촉, 물질이 밀려 나가는 구간, 사면 붕괴와 재퇴적을 구분한다. | 모든 규모의 지표 충돌에 같은 모양이나 중앙 융기를 강제하지 않는다. |
+
+## Unity 6.7 구현 확인표
+
+아래 링크는 에디터 6000.7 문서다. 실제 설치 패치와 HDRP 패키지의 API는 처음 프로젝트를 열 때 다시 맞춘다.
+
+| 동작 | 확인한 제약과 설계에 미치는 영향 |
+|---|---|
+| [물리 진행](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/physics/simulate) | Script 모드의 수동 진행과 FixedUpdate에서 같은 상태를 두 번 바꾸지 않는다. |
+| [렌더 파이프라인](https://docs.unity.com/en-us/engine/6000.7/manual/render-pipelines/choose-a-render-pipeline/feature-comparison) · [HDRP 수면 높이 조회 예제](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/float-objects-on-a-water-surface.md) | HDRP는 파도 계산과 수면 변형을 지원한다. 예제는 개발 브랜치의 참고 자료다. 편집된 하천의 수량 보존은 직접 검증한다. |
+| [메시 작업](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/mesh/allocatewritablemeshdata) · [충돌용 베이크](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/physics/bakemesh) | 여러 메시를 묶어 준비할 수 있다. 6.7의 BakeMesh는 EntityId 기반 선언을 확인한다. 동일한 메시를 동시에 베이크하지 않고 지오메트리와 베이크 옵션의 일치 여부를 본다. |
+| [움직이는 충돌체](https://docs.unity.com/en-us/engine/6000.7/manual/physics-section/physics-overview/rigidbody/rigidbody-configure-colliders) · [연속 충돌](https://docs.unity.com/en-us/engine/6000.7/manual/physics-section/physics-overview/collision-section/collision-detection/continuous/sweep-based-ccd) | 동적 강체는 볼록 또는 복합 형상을 사용한다. 선형 스윕만으로 회전 끝단의 접촉을 모두 찾을 수 없다. |
+| [위치별 힘](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/rigidbody/addforceatposition) | 작용점은 토크를 바꾼다. 잠긴 부분에서 벗어난 먼 점에 힘을 걸지 않는다. |
+| [비동기 GPU 읽기](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/rendering/asyncgpureadback) | 수 프레임 지연될 수 있어 즉시 필요한 접촉 판정에 쓰지 않는다. |
+| [시각 효과 시간](https://docs.unity.com/ko-kr/engine/6000.7/script-reference/unityengine/vfx/visualeffect/simulate) · [음원 예약](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/audiosource/playscheduled) | 효과를 앞으로 진행하는 API와 DSP 절대 시각 예약은 서로 다른 시간축이다. 되감기 때 모의 시각에서 둘을 다시 맞춘다. |
+| [FrameTimingManager](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/frametimingmanager) | 개발용과 일반 빌드의 활성 조건이 다르다. 결과가 4프레임 늦고 GPU 표본이 빠질 수 있어 실제 표본 시각과 누락률을 기록한다. |
+
+
+## 개발 환경의 참고점
+
+- [Unity 6.7 LTS](https://unity.com/blog/unity-6.7-lts-is-now-available) · [Unity Pipeline](https://docs.unity.com/en-us/unity-cli/unity-pipeline/unity-pipeline-package) — 실제 패치와 패키지는 새 프로젝트에서 확인한다.
+- [WorldLab의 Codex 설정](https://github.com/neuwcodebox/WorldLab/blob/HEAD/.codex/config.toml) · [별도 실행본 검증](https://github.com/neuwcodebox/WorldLab/blob/HEAD/tests/unity/viewer_player.py) — 현재 열려 있는 에디터와 검증용 실행을 분리하는 방법을 참고한다.
