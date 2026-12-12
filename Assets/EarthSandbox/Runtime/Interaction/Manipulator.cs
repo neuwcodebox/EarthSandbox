@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace EarthSandbox
+{
+    public sealed class ToolSettings
+    {
+        public readonly string Name, Unit;
+        public readonly float Min, Max, PowerMin, PowerMax;
+        public float Radius, Power, Seconds, Tilt, Yaw;
+
+        public ToolSettings(string name,float size=1,float min=.5f,float max=24,float power=1,
+            float low=.25f,float high=12,string unit="m",float time=1)
+        {
+            Name=name;
+            Radius=size;
+            Min=min;
+            Max=max;
+            Power=power;
+            PowerMin=low;
+            PowerMax=high;
+            Unit=unit;
+            Seconds=time;
+        }
+
+        public static ToolSettings[] Palette() => new[]
+        {
+            new ToolSettings("관찰"),
+            new ToolSettings("손",1,.3f,5,1,.12f,5,"배",.24f),
+            new ToolSettings("바위",.91f,.14f,4,5,.05f,48),
+            new ToolSettings("통나무",1.8f,.48f,7,5,.05f,48) { Tilt=74 },
+            new ToolSettings("깎기",3.1f,.48f,38,3.8f,.12f,22),
+            new ToolSettings("쌓기",2.8f,.48f,38,2.6f,.12f,22),
+            new ToolSettings("자르기",.66f,.13f,6),
+            new ToolSettings("물 붓기",3.2f,.8f,32,18,.1f,135,"m³/s",4),
+            new ToolSettings("돌풍",23,3,164,18,1,47,"m/s",7),
+            new ToolSettings("비",31,4,188,.9f,.05f,1,"배",16),
+            new ToolSettings("가열",2.5f,.4f,29,1,.065f,4,"배",4),
+            new ToolSettings("냉각",2.5f,.4f,29,1,.065f,4,"배",5),
+            new ToolSettings("지진",17,3,96,1.2f,.1f,8,"m",1.3f),
+            new ToolSettings("천체",2,.13f,16,13,3,26,"km/s",1) { Tilt=53 }
+        };
+    }
+
+    public readonly struct AimPoint
+    {
+        public readonly bool Valid, Water;
+        public readonly Vector3 Point, Normal;
+        public readonly Piece Part;
+        public AimPoint(Vector3 p, Vector3 n, Piece piece, bool wet)
+        {
+            Point=p;
+            Normal=n;
+            Part=piece;
+            Water=wet;
+            Valid=Basin.Contains(p.x,p.z);
+        }
+    }
+
+    public sealed class Manipulator : IDisposable
+    {
+        readonly SandboxGame game;
+        readonly RaycastHit[] hits = new RaycastHit[64];
+        readonly List<Vector3> path = new List<Vector3>();
+        readonly Preview preview;
+        readonly ToolSettings[] options=ToolSettings.Palette();
+        public Tool Current { get; private set; }
+        public ToolSettings Settings => options[(int)Current];
+        public ToolSettings For(Tool tool) => options[(int)tool];
+        public AimPoint Hover { get; private set; }
+        public AimPoint Selection { get; private set; }
+        public bool Dragging { get; private set; }
+        public bool Hidden { get; set; }
+        public Intervention Proposed { get; private set; }
+        public Vector3 Focus => Selection.Part is { Removed:false } part ? part.Position : Selection.Point;
+        AimPoint anchor;
+        float depth;
+
+        public Manipulator(SandboxGame game)
+        {
+            this.game=game;
+            preview = new Preview(game.Eye.Lens);
+        }
+
+        public void Reset()
+        {
+            Cancel();
+            Hover=Selection=default;
+        }
+
+        public void Select(Tool tool)
+        {
+            Cancel();
+            Current=tool;
+        }
+
+        public void Cancel()
+        {
+            Dragging=false;
+            path.Clear();
+            anchor=default;
+            preview.Clear();
+        }
+
+        public void Deselect() => Selection=default;
+        public void Dispose() => preview.Dispose();
+
+        public AimPoint Trace(Ray ray,bool belowSurface=false)
+        {
+            var w=game.World;
+            int n=w.Physics.Raycast(ray.origin,ray.direction,hits,game.Eye.Lens.farClipPlane,
+                Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            float first=float.MaxValue;
+            AimPoint result=default;
+            for (int i=0;i<n;++i)
+            {
+                var hit=hits[i];
+                if (hit.distance>=first || !Basin.Contains(hit.point.x,hit.point.z)) continue;
+                Piece piece=w.Pieces.Find(hit.collider);
+                first=hit.distance;
+                result=new AimPoint(hit.point,hit.normal,piece,false);
+            }
+            if (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Quake)
+            {
+                if (!result.Valid) return default;
+                Vector3 p=result.Point;
+                p.y=w.Basin.Height(p.x,p.z);
+                return new AimPoint(p,w.Basin.Normal(p.x,p.z),null,false);
+            }
+            if (Current==Tool.Hand || Current==Tool.Cut || belowSurface || game.View.Submerged) return result;
+
+            var box=new Bounds(new Vector3(0,45,0),new Vector3(Basin.Span,265,Basin.Span));
+            if (!box.IntersectRay(ray,out float entry)) return result;
+            float stop=Mathf.Min(first,entry+680);
+            for (float d=entry;d<stop;d+=.6f)
+            {
+                Vector3 p=ray.GetPoint(d);
+                if (!Basin.Contains(p.x,p.z)) continue;
+                var c=w.Basin.Sample(p);
+                if (c.Depth<.028f || p.y>c.Level) continue;
+                float a=Mathf.Max(0,d-.65f),b=d;
+                for (int j=0;j<9;++j)
+                {
+                    float m=(a+b)*.5f;
+                    var q=ray.GetPoint(m);
+                    var s=w.Basin.Sample(q);
+                    if (s.Depth>=.028f && q.y<=s.Level) b=m;
+                    else a=m;
+                }
+                return new AimPoint(ray.GetPoint(b),Vector3.up,null,true);
+            }
+            return result;
+        }
+
+        public void Read(bool blocked)
+        {
+            var mouse=Mouse.current;
+            var key=Keyboard.current;
+            if (mouse==null || key==null) return;
+            if (key.escapeKey.wasPressedThisFrame)
+            {
+                if (Dragging) Cancel();
+                else if (game.World.Actions.Pending!=0) game.World.Actions.CancelPending();
+                else { Select(Tool.Inspect); Deselect(); }
+                return;
+            }
+            if (!blocked)
+            {
+                for (int i=0;i<9;++i)
+                    if (key[(Key)((int)Key.Digit1+i)].wasPressedThisFrame) Select((Tool)i);
+                if (key.digit0Key.wasPressedThisFrame) Select(Tool.Rain);
+                float wheel=mouse.scroll.ReadValue().y;
+                if (wheel!=0)
+                {
+                    float factor=wheel>0 ? 1.12f : 1/1.12f;
+                    var s=Settings;
+                    if (key.altKey.isPressed) game.Eye.Lens.fieldOfView=Mathf.Clamp(game.Eye.Lens.fieldOfView/factor,16,95);
+                    else if (Current==Tool.Hand && Dragging) depth=Mathf.Clamp(depth*factor,.6f,540);
+                    else if (key.shiftKey.isPressed) s.Power=Mathf.Clamp(s.Power*factor,s.PowerMin,s.PowerMax);
+                    else s.Radius=Mathf.Clamp(s.Radius*factor,s.Min,s.Max);
+                }
+            }
+            var ray=game.Eye.Lens.ScreenPointToRay(mouse.position.ReadValue());
+            Handle(ray,blocked || mouse.rightButton.isPressed,mouse.leftButton.wasPressedThisFrame,
+                mouse.leftButton.wasReleasedThisFrame,key.altKey.isPressed);
+        }
+
+        /// <summary>Pointer down only starts a draft. Releasing over the UI or off the map never submits it.</summary>
+        public void Handle(Ray ray,bool blocked,bool down,bool up,bool belowSurface=false)
+        {
+            preview.Clear();
+            if (blocked)
+            {
+                Hover=default;
+                if (up || Dragging) Cancel();
+                return;
+            }
+            Hover=Trace(ray,belowSurface);
+            if (down && Hover.Valid)
+            {
+                anchor=Hover;
+                Dragging=true;
+                depth=Vector3.Distance(ray.origin,anchor.Point);
+                path.Clear();
+            }
+            if (Dragging && Current==Tool.Hand && anchor.Part!=null)
+                Hover=new AimPoint(ray.GetPoint(depth),Vector3.up,anchor.Part,false);
+            if (!Hover.Valid)
+            {
+                if (up) Cancel();
+                return;
+            }
+            if (Dragging && (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Cut))
+            {
+                Vector3 previous=path.Count>0 ? path[path.Count-1] : anchor.Point;
+                float spacing=Mathf.Max(.16f,Settings.Radius*.14f);
+                if ((previous-Hover.Point).sqrMagnitude>=spacing*spacing || up && previous!=Hover.Point)
+                    path.Add(Hover.Point);
+            }
+            Proposed=Propose();
+            if (!Hidden && Current!=Tool.Inspect) preview.Show(game.World,Proposed,Hover,Dragging,path);
+            if (!up || !Dragging) return;
+            if (Current==Tool.Inspect) Selection=Hover;
+            else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0))
+            {
+                game.World.Actions.Submit(Proposed);
+                if (anchor.Part!=null) Selection=anchor;
+            }
+            Cancel();
+        }
+
+        Intervention Propose()
+        {
+            var s=Settings;
+            AimPoint origin=Dragging ? anchor : Hover;
+            var a=new Intervention(Current,origin.Point,s.Radius,s.Power)
+            {
+                Target=origin.Part?.Id ?? -1, Duration=s.Seconds, Rotation=Quaternion.Euler(0,s.Yaw,s.Tilt)
+            };
+            Vector3 dir=Hover.Point-origin.Point;
+            dir.y=0;
+            if (dir.magnitude < .11f) dir=Quaternion.Euler(0,s.Yaw,0)*Vector3.right;
+            switch (Current)
+            {
+                case Tool.Hand:
+                    a.Direction=Hover.Point;
+                    break;
+                case Tool.Dig:
+                case Tool.Raise:
+                case Tool.Cut:
+                    if (path.Count>0) a.Path=path.ToArray();
+                    break;
+                case Tool.Log:
+                case Tool.Stone:
+                    var shape=game.View.Shapes.For(Current==Tool.Log ? PieceKind.Log : PieceKind.Rock,4+game.World.Pieces.Count%12);
+                    float bottom=0;
+                    foreach (var v in shape.Hull) bottom=Mathf.Min(bottom,(a.Rotation*Vector3.Scale(a.Size,v)).y);
+                    a.Point=Hover.Point+Vector3.up*(s.Power-bottom);
+                    break;
+                case Tool.Pour:
+                    a.Direction=Dragging ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(Hover.Point-origin.Point,Vector3.up),10) : Vector3.zero;
+                    break;
+                case Tool.Wind:
+                case Tool.Entry:
+                    a.Direction=dir.normalized;
+                    break;
+                case Tool.Rain:
+                case Tool.Heat:
+                case Tool.Cool:
+                    a.Point=Hover.Point;
+                    a.Target=Hover.Part?.Id ?? -1;
+                    break;
+            }
+            return a;
+        }
+    }
+}

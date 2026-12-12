@@ -79,8 +79,9 @@ namespace EarthSandbox
             switch (spot)
             {
                 case Lookout.Cliff:
-                    target = world.Pieces.Headstone.Position - Vector3.up*2.5f;
-                    eye = target + new Vector3(22,1.75f,4);
+                    target = world.Pieces.Headstone.Position + new Vector3(4,-4.3f,0);
+                    eye = target + new Vector3(23,6.45f,6);
+                    fov = 59;
                     break;
                 case Lookout.Pier:
                     target = world.Pieces.PierEnd.Position + Vector3.up*.8f;

@@ -1,0 +1,158 @@
+using TMPro;
+using UnityEngine;
+using static EarthSandbox.Skin;
+
+namespace EarthSandbox
+{
+    public sealed partial class Hud
+    {
+        RectTransform controls,readout,station;
+        TextMeshProUGUI headingText,advice,pointName,pointLocation,details,stationText;
+        Glyph toolIcon;
+        UnityEngine.UI.Button follow;
+        readonly Parameter[] parameters=new Parameter[5];
+        long measuredAt=-1;
+        AimPoint observed;
+
+        static readonly string[] help=
+        {
+            "지면이나 물체를 선택하세요",
+            "물체를 잡고 당겼다 놓습니다. 휠로 거리 조절",
+            "바위를 놓을 위치와 높이를 정하세요",
+            "놓을 지점 위에서 기울기를 정하세요",
+            "바닥을 따라 선을 그으세요. 물속도 가능",
+            "지형 위에 드래그해 흙을 쌓습니다",
+            "자를 부재를 가로질러 드래그하세요",
+            "드래그로 유입 방향 설정   ·   X 중지",
+            "드래그로 풍향 설정   ·   X 중지",
+            "구름을 놓을 지점을 고르세요   ·   X 중지",
+            "가열할 재료를 고르세요   ·   X 중지",
+            "냉각할 재료를 고르세요   ·   X 중지",
+            "흔들릴 영역의 중심을 고르세요",
+            "드래그로 진입 방향 설정"
+        };
+        static readonly string[] partNames={"암괴","자갈","토사","통나무","기둥","보","판재","소나무","밑동","콘크리트","금속","유리","얼음"};
+        static readonly string[] fixNames={"분리","접지","뿌리 고정","기초 고정","연결"};
+        static readonly string[] strata={"모래","표토","자갈층","풍화암","기반암","퇴적층"};
+
+        void BuildTools()
+        {
+            controls=ui.Panel(ui.Root,"Tool options",20,-117,316,300,BL);
+            toolIcon=ui.Icon(controls,Mark.Inspect,20,14,24,Sun);
+            headingText=ui.Label(controls,"",54,10,205,32,18,Paper,true);
+            ui.Symbol(controls,Mark.Close,266,8,38,()=>Choose(Tool.Inspect),out _);
+            advice=ui.Label(controls,"",20,45,281,23,13,Subtle);
+            for (int j=0;j<parameters.Length;j++) parameters[j]=new Parameter(ui,controls,20,79+54*j,276);
+
+            readout=ui.Panel(ui.Root,"Observations",20,-117,322,300,BL);
+            ui.Icon(readout,Mark.Pin,19,15,23,Sea);
+            pointName=ui.Label(readout,"",51,10,222,34,18,Paper,true);
+            ui.Symbol(readout,Mark.Close,274,9,37,game.Input.Deselect,out _);
+            pointLocation=ui.Label(readout,"",21,45,274,22,13,Subtle);
+            ui.Separator(readout,20,77,282,1);
+            details=ui.Label(readout,"",21,89,280,158,15,Paper,false,TextAlignmentOptions.TopLeft);
+            details.lineSpacing=8;
+            follow=ui.Button(readout,"이 물체 추적   T",19,244,284,39,Track);
+            station=ui.Panel(ui.Root,"Lens",20,-23,260,46,BL);
+            ui.Icon(station,Mark.Camera,13,12,22,Subtle);
+            stationText=ui.Label(station,"",44,0,210,46,14);
+        }
+
+        void Configure()
+        {
+            var m=game.Input;
+            var s=m.Settings;
+            bool inspect=m.Current==Tool.Inspect;
+            controls.gameObject.SetActive(!inspect);
+            if (inspect) return;
+            headingText.text=s.Name;
+            advice.text=help[(int)m.Current];
+            toolIcon.Mark=(Mark)m.Current;
+            int n=0;
+            var kind=m.Current;
+            bool placement=kind==Tool.Log || kind==Tool.Stone;
+            if (kind!=Tool.Hand)
+            {
+                string name=kind==Tool.Log ? "반길이" : "반경";
+                parameters[n++].Bind(name,"m",s.Min,s.Max,s.Radius,v=>s.Radius=v);
+            }
+            if (kind!=Tool.Cut)
+            {
+                string name=placement ? "낙하 높이" : kind switch
+                {
+                    Tool.Raise=>"높이",Tool.Dig=>"깊이",Tool.Wind=>"풍속",Tool.Pour=>"유량",
+                    Tool.Hand=>"당기는 힘",Tool.Quake=>"변위",Tool.Entry=>"초기 속력",_=>"세기"
+                };
+                parameters[n++].Bind(name,s.Unit,s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
+            }
+            if (placement || kind==Tool.Entry)
+            {
+                parameters[n++].Bind("회전","°",0,360,s.Yaw,v=>s.Yaw=v);
+                parameters[n++].Bind("기울기","°",kind==Tool.Entry?16:0,kind==Tool.Entry?90:180,s.Tilt,v=>s.Tilt=v);
+            }
+            if (kind>=Tool.Pour && kind<=Tool.Quake)
+                parameters[n++].Bind("지속 시간","초",.25f,kind==Tool.Quake ? 5 : 45,s.Seconds,v=>s.Seconds=v);
+            controls.sizeDelta=new Vector2(316,88+n*54);
+            for (int i=n;i<parameters.Length;i++) parameters[i].Hide();
+        }
+
+        void Track()
+        {
+            var p=game.Input.Selection.Part;
+            if (game.Eye.Mode==CameraMode.Follow || p==null || p.Removed) game.Eye.SetMode(CameraMode.Free);
+            else game.Eye.SetMode(CameraMode.Follow,p);
+        }
+
+        void RefreshTools()
+        {
+            var m=game.Input;
+            var s=m.Settings;
+            if (m.Current!=Tool.Inspect)
+            {
+                bool hand=m.Current==Tool.Hand;
+                if (!hand) parameters[0].Set(s.Radius);
+                if (m.Current!=Tool.Cut) parameters[hand?0:1].Set(s.Power);
+            }
+            var eye=game.Eye;
+            bool special=eye.Mode!=CameraMode.Free || game.View.Submerged;
+            station.gameObject.SetActive(special);
+            if (special)
+            {
+                stationText.text=eye.Mode switch
+                {
+                    CameraMode.Fixed=>"고정 시점   ·   F 해제",
+                    CameraMode.Walk=>"지상 시점   ·   G 해제",
+                    CameraMode.Follow=>"추적 중   ·   T 해제",
+                    _=>"수중   ·   E 상승"
+                };
+            }
+            var selection=m.Selection;
+            bool inspect=m.Current==Tool.Inspect && selection.Valid;
+            readout.gameObject.SetActive(inspect);
+            if (!inspect) return;
+            var w=game.World;
+            var item=selection.Part;
+            follow.gameObject.SetActive(item!=null && !item.Removed);
+            if (measuredAt==w.Tick && selection.Point==observed.Point && item==observed.Part) return;
+            measuredAt=w.Tick;
+            observed=selection;
+            var p=m.Focus;
+            var water=w.Basin.Sample(p);
+            float bed=w.Basin.Height(p.x,p.z);
+            var wind=w.Weather.WindAt(p);
+            pointLocation.text=$"X  {p.x:0.0}      Y  {p.y:0.0}      Z  {p.z:0.0} m";
+            if (item!=null)
+            {
+                pointName.text=partNames[(int)item.Kind]+(item.Removed ? "  ·  소실" : "   #"+item.Id);
+                float speed=item.Mobile ? item.Body.linearVelocity.magnitude : 0;
+                details.text=$"지지    {fixNames[(int)item.Support]}    {item.SupportedFraction*100:0} %\n질량    {item.Mass:0.#} kg\n속력    {speed:0.00} m/s\n잠김    {item.Submerged/item.Volume*100:0.#} %\n온도    {item.Temperature-273.15f:0.#} °C\n수분    {item.Moisture*100:0}%      손상    {item.Damage*100:0}%";
+            }
+            else
+            {
+                pointName.text=selection.Water ? "수면 관측점" : "지표 관측점";
+                string layer=strata[(int)w.Terrain.Stratum(p.x,p.z,bed)];
+                details.text=$"지층    {layer}\n바닥 높이    {bed:0.00} m\n수심    {water.Depth:0.00} m\n유속    {water.Current.magnitude:0.00} m/s\n풍속    {wind.magnitude:0.0} m/s\n기온    {w.Weather.Ambient(p)-273.15f:0.0} °C";
+            }
+        }
+    }
+}

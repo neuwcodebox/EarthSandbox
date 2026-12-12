@@ -10,6 +10,8 @@ namespace EarthSandbox
         public SimulationClock Clock { get; } = new SimulationClock();
         public Experiment World { get; private set; }
         public Observer Eye { get; private set; }
+        public Manipulator Input { get; private set; }
+        public Hud Hud { get; private set; }
 
         public EnvironmentView View { get; private set; }
         public WorldOptions Options { get; private set; } = WorldOptions.Default;
@@ -27,7 +29,9 @@ namespace EarthSandbox
             }
             Eye = new Observer(GetComponent<Camera>());
             View = new EnvironmentView(Eye.Lens);
+            Input = new Manipulator(this);
             Restart();
+            Hud = new Hud(this);
             PlayerCheck.Begin(this);
         }
 
@@ -40,6 +44,7 @@ namespace EarthSandbox
         {
             var next = new Experiment(++generation, options, View);
             Options = options;
+            Input.Reset();
             World?.Dispose();
             World = next;
             simulate = World.Step;
@@ -49,14 +54,17 @@ namespace EarthSandbox
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
 
+        public void AdvanceOne() => Clock.SingleStep(simulate);
+
         void Update()
         {
             double now = Time.realtimeSinceStartupAsDouble;
             double elapsed = now - previousFrame;
             previousFrame = now;
-            Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
             var k = Keyboard.current;
-            if (k != null)
+            bool modal = Hud.Keys(k);
+            if (!modal) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
+            if (k != null && !modal)
             {
                 for (int i=0; i<= (int)Lookout.Aerial; ++i)
                     if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
@@ -81,11 +89,14 @@ namespace EarthSandbox
                 if (k.spaceKey.wasPressedThisFrame) Clock.Pause(!Clock.Paused);
                 if (k.periodKey.wasPressedThisFrame) Clock.SingleStep(simulate);
             }
+            if (!modal) Input.Read(!Application.isFocused || Hud.PointerBlocked);
+            else if (Input.Dragging) Input.Cancel();
             Clock.Advance(elapsed, simulate);
             Eye.Constrain(World);
             World.Surface.Upload(World.Tick);
             World.Forest.Draw(Eye.Lens);
             View.Present(World, Eye.Position);
+            Hud.Update();
         }
 
         internal Action VerifyFrame;
@@ -95,6 +106,8 @@ namespace EarthSandbox
         void OnDestroy()
         {
             World?.Close(quitting);
+            Hud?.Dispose();
+            Input?.Dispose();
             View?.Dispose();
         }
     }

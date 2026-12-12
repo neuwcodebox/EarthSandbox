@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object=UnityEngine.Object;
+
+namespace EarthSandbox
+{
+    sealed class Preview : IDisposable
+    {
+        readonly Camera lens;
+        readonly Material ink;
+        readonly Mesh mesh;
+        readonly List<Vector3> points = new List<Vector3>(2048);
+        readonly List<Color32> shades = new List<Color32>(2048);
+        readonly List<int> triangles = new List<int>(3072);
+        Color tint;
+        float scale;
+        Vector3 eye;
+
+        public Preview(Camera lens)
+        {
+            this.lens=lens;
+            ink=EnvironmentView.Make("EarthGuide");
+            mesh=new Mesh { name="Tool preview", indexFormat=IndexFormat.UInt32 };
+            mesh.MarkDynamic();
+        }
+
+        public void Clear()
+        {
+            points.Clear();
+            shades.Clear();
+            triangles.Clear();
+        }
+
+        void Line(Vector3 a,Vector3 b,float width=1.85f,float alpha=.96f)
+        {
+            Vector3 side=Vector3.Cross(b-a,eye-a).normalized;
+            if (side.sqrMagnitude<.1f) return;
+            int n=points.Count;
+            Vector3 u=side*(width*scale*Vector3.Distance(eye,a));
+            Vector3 v=side*(width*scale*Vector3.Distance(eye,b));
+            Color32 c=new Color(tint.r,tint.g,tint.b,alpha);
+            points.Add(a-u); points.Add(a+u); points.Add(b-v); points.Add(b+v);
+            for (int j=0;j<4;j++) shades.Add(c);
+            triangles.Add(n); triangles.Add(n+1); triangles.Add(n+2);
+            triangles.Add(n+1); triangles.Add(n+3); triangles.Add(n+2);
+        }
+
+        void Circle(Basin basin,Vector3 centre,float radius,float offset,bool conform,bool water,float alpha)
+        {
+            Vector3 last=default;
+            const int segments=80;
+            for (int j=0;j<=segments;j++)
+            {
+                float angle=j*(Mathf.PI*2/segments);
+                var p=centre+new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*radius;
+                if (conform) p.y=water ? basin.Sample(p).Level : basin.Height(p.x,p.z);
+                p.y+=offset+.046f;
+                if (j>0 && Basin.Contains(p.x,p.z) && Basin.Contains(last.x,last.z)) Line(last,p,1.77f,alpha);
+                last=p;
+            }
+        }
+
+        void Arrow(Vector3 a,Vector3 b)
+        {
+            Vector3 d=b-a;
+            Line(a,b,2.45f);
+            Vector3 side=Vector3.Cross(d,eye-a).normalized;
+            float r=Mathf.Min(d.magnitude*.37f,scale*20*Vector3.Distance(eye,b));
+            Line(b,b-d.normalized*r+side*(r*.52f),2.5f);
+            Line(b,b-d.normalized*r-side*(r*.52f),2.5f);
+        }
+
+        void Solid(ShapeLibrary.Shape shape,Intervention a)
+        {
+            var poses=Matrix4x4.TRS(a.Point,a.Rotation,a.Size);
+            int start=points.Count;
+            var c=new Color(tint.r,tint.g,tint.b,.26f);
+            foreach (var v in shape.Corners)
+            {
+                points.Add(poses.MultiplyPoint3x4(v));
+                shades.Add(c);
+            }
+            foreach (int n in shape.Faces) triangles.Add(n+start);
+        }
+
+        public void Show(Experiment world,Intervention a,AimPoint hover,bool dragging,List<Vector3> path)
+        {
+            eye=lens.transform.position;
+            scale=Mathf.Tan(lens.fieldOfView*.5f*Mathf.Deg2Rad)/Mathf.Max(1,lens.pixelHeight);
+            tint = a.Tool switch
+            {
+                Tool.Dig or Tool.Cut or Tool.Heat or Tool.Entry => new Color(1,.41f,.105f),
+                Tool.Cool or Tool.Rain or Tool.Pour => new Color(.16f,.79f,1),
+                _ => new Color(.27f,1,.74f)
+            };
+            var p=hover.Point;
+            float radius=a.Radius;
+            if (a.Tool==Tool.Log || a.Tool==Tool.Stone)
+            {
+                Solid(world.Shapes.For(a.Tool==Tool.Log ? PieceKind.Log : PieceKind.Rock,4+world.Pieces.Count%12),a);
+                Circle(world.Basin,p,radius,0,false,false,.87f);
+                for (int i=0;i<10;i++)
+                    Line(Vector3.Lerp(a.Point,p,i*.1f),Vector3.Lerp(a.Point,p,i*.1f+.055f),1.5f,.86f);
+            }
+            else if (a.Tool==Tool.Dig || a.Tool==Tool.Raise)
+            {
+                float rise=a.Strength*(a.Tool==Tool.Dig ? -1 : 1);
+                Circle(world.Basin,p,radius,0,true,false,1);
+                Circle(world.Basin,p,radius*.29f,rise,true,false,.78f);
+                Arrow(p,p+Vector3.up*rise);
+                var last=a.Point;
+                Vector3 left=default,right=default;
+                for (int k=0;k<path.Count;k++)
+                {
+                    Vector3 q=path[k];
+                    Vector3 normal=Vector3.Cross(q-last,Vector3.up).normalized*radius;
+                    Line(last,q,2.15f,.81f);
+                    if (k>0)
+                    {
+                        Line(left,q-normal,1.45f,.62f);
+                        Line(right,q+normal,1.45f,.62f);
+                    }
+                    left=q-normal; right=q+normal; last=q;
+                }
+            }
+            else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
+            {
+                var item=world.Pieces[a.Target];
+                if (item==null || item.Removed) return;
+                if (a.Tool==Tool.Hand)
+                {
+                    Circle(world.Basin,a.Point,Mathf.Min(.3f,radius),0,false,false,1);
+                    if (dragging) Arrow(a.Point,a.Direction);
+                }
+                else
+                {
+                    Vector3 dir = item.Size.y>item.Size.x ? item.Node.right : item.Node.up;
+                    float span=Mathf.Max(.31f,Mathf.Min(item.Size.x,item.Size.y)*.72f);
+                    Line(a.Point-dir*span,a.Point+dir*span,3.4f);
+                    var last=a.Point;
+                    foreach (var q in path) { Line(last,q,3.1f); last=q; }
+                }
+            }
+            else
+            {
+                Circle(world.Basin,a.Point,radius,0,hover.Part==null,hover.Water,1);
+                if (a.Tool==Tool.Wind || a.Tool==Tool.Entry || a.Tool==Tool.Pour)
+                    Arrow(a.Point+Vector3.up*.38f,a.Point+Vector3.up*.38f+a.Direction.normalized*radius);
+            }
+            if (triangles.Count==0) return;
+            mesh.Clear(false);
+            mesh.SetVertices(points);
+            mesh.SetColors(shades);
+            mesh.SetTriangles(triangles,0);
+            var parameters=new RenderParams(ink)
+            {
+                camera=lens, shadowCastingMode=ShadowCastingMode.Off,
+                lightProbeUsage=LightProbeUsage.Off, reflectionProbeUsage=ReflectionProbeUsage.Off,
+                motionVectorMode=MotionVectorGenerationMode.ForceNoMotion
+            };
+            Graphics.RenderMesh(parameters,mesh,0,Matrix4x4.identity);
+        }
+
+        public void Dispose()
+        {
+            Object.Destroy(ink);
+            Object.Destroy(mesh);
+        }
+    }
+}

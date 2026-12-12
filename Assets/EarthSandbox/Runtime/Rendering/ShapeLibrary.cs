@@ -12,7 +12,8 @@ namespace EarthSandbox
         {
             public Mesh Mesh;
             public float Fill;
-            public Vector3[] Hull, Samples, Foot;
+            public Vector3[] Hull, Samples, Foot, Corners;
+            public int[] Faces;
             public Vector3 Slice;
             public Vector3 Centroid;
         }
@@ -173,7 +174,7 @@ namespace EarthSandbox
             return new Shape
             {
                 Mesh=mesh, Fill=volume, Centroid=centroid/volume, Hull=corners.ToArray(),
-                Samples=samples.ToArray(), Foot=feet.ToArray(), Slice=new Vector3(1f/nx,1f/ny,1f/nz)
+                Samples=samples.ToArray(), Foot=feet.ToArray(), Corners=vertices.ToArray(), Faces=indices.ToArray(), Slice=new Vector3(1f/nx,1f/ny,1f/nz)
             };
         }
 

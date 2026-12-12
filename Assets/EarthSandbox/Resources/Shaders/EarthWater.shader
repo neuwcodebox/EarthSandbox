@@ -22,7 +22,14 @@ Shader "EarthSandbox/Inland and coastal water"
                 float4 pos : SV_POSITION;
                 float3 rws : TEXCOORD0;
                 float outer : TEXCOORD1;
+                float3 waveN : TEXCOORD2;
             };
+
+            float Neighbour(float2 p,float level)
+            {
+                float4 sample = WaterAt(p);
+                return sample.y < 0 ? level : clamp(sample.x,level-1.45,level+1.45);
+            }
 
             Varyings Vert(float3 position : POSITION)
             {
@@ -30,6 +37,11 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 p = GetAbsolutePositionWS(TransformObjectToWorld(position));
                 o.outer = position.y < -.5 ? 1 : 0;
                 p.y = o.outer ? 0 : WaterAt(p.xz).x;
+                float l = Neighbour(p.xz-float2(1,0),p.y);
+                float r = Neighbour(p.xz+float2(1,0),p.y);
+                float b = Neighbour(p.xz-float2(0,1),p.y);
+                float f = Neighbour(p.xz+float2(0,1),p.y);
+                o.waveN = o.outer ? float3(0,1,0) : normalize(float3(l-r,2,b-f));
                 o.rws = GetCameraRelativePositionWS(p);
                 o.pos = TransformWorldToHClip(o.rws);
                 return o;
@@ -92,8 +104,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float range = length(i.rws);
                 float z = -TransformWorldToView(i.rws).z;
                 float path = max(0,SceneDistance(uv)-z);
-                float3 waveN = normalize(cross(ddy(i.rws), ddx(i.rws)));
-                if (waveN.y < 0) waveN = -waveN;
+                float3 waveN = normalize(i.waveN);
                 float2 wind = (i.outer ? _ESSky.zw : WindOnWater(p.xz))*.08;
                 float rain = AirAt(p.xz).w;
                 float2 ripple = Slopes(p.xz, t, column.zw, wind);
@@ -133,8 +144,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 transmittance = exp(-float3(.72,.37,.31)*path);
                 float3 result = lerp(deep,through,transmittance);
                 result = lerp(result,reflected,fresnel);
-                float shine = pow(saturate(dot(r,_Sunward)),1150);
-                result += shadow * float3(7.4,6.8,5.5) * shine;
+                float power = lerp(1010,265,smoothstep(22,150,range));
+                float shine = pow(saturate(dot(r,_Sunward)),power);
+                result += shadow * float3(6.8,6.2,4.9) * shine*(power/1010);
                 float foam = pool * saturate(length(column.zw)*.65-1.15) * smoothstep(.49,.84,Noise(p.xz*4 - column.zw*t));
                 result = lerp(result, float3(.66,.74,.74)*(.4+.6*shadow),foam);
                 result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));

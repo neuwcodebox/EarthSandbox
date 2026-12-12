@@ -13,6 +13,7 @@ namespace EarthSandbox
         public readonly PhysicsScene Physics;
         public readonly Basin Basin;
         public readonly PieceStore Pieces;
+        public readonly ShapeLibrary Shapes;
         public readonly Forest Forest;
         public readonly Weather Weather;
         public readonly Actions Actions;
@@ -37,7 +38,8 @@ namespace EarthSandbox
             try
             {
                 Basin = new Basin(options);
-                Pieces = new PieceStore(this, view.Shapes);
+                Shapes = view.Shapes;
+                Pieces = new PieceStore(this, Shapes);
                 ShoreBuilder.Build(Basin, Pieces);
                 Forest = new Forest(this, view);
                 Weather = new Weather(Basin);
