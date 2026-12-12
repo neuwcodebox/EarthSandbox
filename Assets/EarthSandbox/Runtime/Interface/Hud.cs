@@ -41,12 +41,15 @@ namespace EarthSandbox
             seed=ui.Label(home.transform,"",54,25,150,17,12.5f,Subtle);
             ui.Icon(home.transform,Mark.Down,201,13,18,Subtle);
 
-            var controls=ui.Panel(ui.Root,"Explore",271,20,350,54);
+            var controls=ui.Panel(ui.Root,"Explore",271,20,440,54);
             MenuKey(controls,"시점",Mark.Compass,6,Page.Views);
             MenuKey(controls,"날씨",Mark.Weather,96,Page.Weather);
             MenuKey(controls,"실험",Mark.Lab,186,Page.Examples);
-            ui.Separator(controls,275,13,1,28);
-            ui.Symbol(controls,Mark.Help,293,7,40,()=>Toggle(Page.Help),out _);
+            var meter=ui.Press(controls,"계측",276,6,84,42,()=>{ Close(); ShowMeters(!showingMeters); });
+            ui.Icon(meter.transform,Mark.Wave,9,10,22,Subtle);
+            ui.Label(meter.transform,"계측",39,0,41,42,15,Paper,true);
+            ui.Separator(controls,365,13,1,28);
+            ui.Symbol(controls,Mark.Help,383,7,40,()=>Toggle(Page.Help),out _);
 
             var timing=ui.Panel(ui.Root,"Time",-20,20,427,54,TR);
             ui.Symbol(timing,Mark.Pause,7,7,40,()=>game.Clock.Pause(!game.Clock.Paused),out pause,true);
@@ -93,6 +96,7 @@ namespace EarthSandbox
             ui.Fill(shade,new Color(0,.019f,.038f,.5f),0,true);
             shade.gameObject.SetActive(false);
             BuildTools();
+            BuildMeters();
             BuildViews();
             BuildWeather();
             BuildExamples();
@@ -188,6 +192,8 @@ namespace EarthSandbox
                 if (keyboard.mKey.wasPressedThisFrame) Toggle(Page.World);
                 if (keyboard.xKey.wasPressedThisFrame) game.World.Actions.StopSources();
                 if (keyboard.tKey.wasPressedThisFrame) Track();
+                if (keyboard.iKey.wasPressedThisFrame) ShowMeters(!showingMeters);
+                if (keyboard.pKey.wasPressedThisFrame) AddGauge();
                 if (keyboard.bKey.wasPressedThisFrame) Toggle(Page.Examples);
             }
             return Modal;
@@ -208,6 +214,7 @@ namespace EarthSandbox
                 Close();
                 generation=game.World.Generation;
                 selected=(Tool)(-1);
+                ShowMeters(false);
             }
             worldMenu.Update();
             var time=game.Clock;
@@ -243,6 +250,7 @@ namespace EarthSandbox
                 Configure();
             }
             RefreshTools();
+            RefreshMeters();
         }
 
         float shownSpeed;

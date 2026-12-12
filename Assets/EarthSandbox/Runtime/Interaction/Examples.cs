@@ -64,6 +64,12 @@ namespace EarthSandbox
                     game.Eye.SetView(b.Lake+new Vector3(-19,2,-9),b.Lake+new Vector3(2,.2f,1),49);
                     var ground=b.Lake;
                     ground.y=b.Height(ground.x,ground.z);
+                    if (w.Gauges[0]==null)
+                    {
+                        w.Gauges.Place(w,ground+Vector3.right*22,Vector3.right);
+                        w.Gauges.Place(w,ground+Vector3.right*74,Vector3.right);
+                        w.Gauges.Select(0);
+                    }
                     input.Submit(new Intervention(Tool.Quake,ground,16,1.34f) { Direction=Vector3.right,Duration=.61f });
                     break;
                 case Example.Flood:

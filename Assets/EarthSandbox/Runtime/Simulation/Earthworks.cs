@@ -45,22 +45,38 @@ namespace EarthSandbox
             this.tiles = tiles;
         }
 
-        public Layer Stratum(float x,float z,float y)
+        // Vertical interfaces shared by excavation, thermal response and the live section view.
+        public readonly struct Section
+        {
+            public readonly Layer Soil;
+            public readonly float Top,Weathered,Rock;
+
+            public Section(Layer soil,float top,float thickness)
+            {
+                Soil=soil;
+                Top=top+.085f;
+                Weathered=soil==Layer.Fractured ? Top : top-thickness*.81f;
+                Rock=top-thickness-2.15f;
+            }
+
+            public Layer At(float y) => y>Top ? Layer.Deposit : y>Weathered ? Soil :
+                y>Rock ? Layer.Fractured : Layer.Bedrock;
+        }
+
+        public Layer Stratum(float x,float z,float y) => Profile(x,z).At(y);
+
+        public Section Profile(float x,float z)
         {
             int k = Mathf.Clamp(Mathf.RoundToInt((z+Basin.Radius)*2),0,N-1)*N +
                 Mathf.Clamp(Mathf.RoundToInt((x+Basin.Radius)*2),0,N-1);
             float top = basin.Original[k];
-            float cut = top-y;
-            if (cut < -.085f) return Layer.Deposit;
             float lean = Mathf.Clamp01(basin.Normal(x,z).y*1.27f-.26f);
-            float nearWater = Mathf.Abs(top-basin.Shape.Stage(z));
-            float thickness = (.42f+.97f*Mathf.PerlinNoise(x*.053f+45,z*.053f+29))*lean;
-            if (cut < thickness*.81f && lean>.38f)
-            {
-                if (top < basin.Shape.Stage(z)+1.13f) return lean>.83f ? Layer.Sand : Layer.Gravel;
-                return nearWater < 1.6f || lean < .66f ? Layer.Gravel : Layer.Loam;
-            }
-            return cut < thickness+2.15f ? Layer.Fractured : Layer.Bedrock;
+            float stage=basin.Shape.Stage(z);
+            float thickness=(.42f+.97f*Mathf.PerlinNoise(x*.053f+45,z*.053f+29))*lean;
+            var material=lean<=.38f ? Layer.Fractured :
+                top<stage+1.13f ? (lean>.83f ? Layer.Sand : Layer.Gravel) :
+                Mathf.Abs(top-stage)<1.6f || lean<.66f ? Layer.Gravel : Layer.Loam;
+            return new Section(material,top,thickness);
         }
 
         public static float Influence(float distance, float radius)

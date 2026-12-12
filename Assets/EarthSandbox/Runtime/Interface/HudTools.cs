@@ -52,7 +52,9 @@ namespace EarthSandbox
             ui.Separator(readout,20,77,282,1);
             details=ui.Label(readout,"",21,89,280,158,15,Paper,false,TextAlignmentOptions.TopLeft);
             details.lineSpacing=8;
-            follow=ui.Button(readout,"이 물체 추적   T",19,244,284,39,Track);
+            var pin=ui.Button(readout,"고정   P",19,244,139,39,AddGauge,true);
+            addCaption=pin.GetComponentInChildren<TextMeshProUGUI>();
+            follow=ui.Button(readout,"물체 추적   T",165,244,138,39,Track);
             station=ui.Panel(ui.Root,"Lens",20,-23,260,46,BL);
             ui.Icon(station,Mark.Camera,13,12,22,Subtle);
             stationText=ui.Label(station,"",44,0,210,46,14);
@@ -140,6 +142,7 @@ namespace EarthSandbox
             var water=w.Basin.Sample(p);
             float bed=w.Basin.Height(p.x,p.z);
             var wind=w.Weather.WindAt(p);
+            if (item==null) p.y=selection.Water ? water.Level : bed;
             pointLocation.text=$"X  {p.x:0.0}      Y  {p.y:0.0}      Z  {p.z:0.0} m";
             if (item!=null)
             {

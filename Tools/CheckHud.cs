@@ -138,6 +138,106 @@ public static class CheckHud
         return $"trees {initial} -> {bare} -> {sparse} -> {restored}, {size} objects, tick {tick} shower {shower:F3} terrain {revision} water {water:F4}";
     }
 
+    public static string QuakeTool()
+    {
+        var g=Game;
+        g.Hud.SetVisible(true);
+        g.Generate(WorldOptions.Default);
+        g.Hud.Update();
+        g.Clock.Pause(true);
+        Click("Tools/Quake");
+        g.Hud.Update();
+        var w=g.World;
+        var input=g.Input;
+        Vector3 point=w.Basin.Lake;
+        Ray From(Vector3 p) => new Ray(p+Vector3.up*98,Vector3.down);
+        input.Handle(From(point),false,true,false);
+        input.Handle(From(point+Vector3.left*5),false,false,false);
+        if (input.Proposed.Direction.x>-.999f) throw new Exception("Wrong uplift side");
+        input.Cancel();
+        if (w.Actions.Pending!=0) throw new Exception("Cancelled fault was queued");
+        input.Handle(From(point),false,true,false);
+        input.Handle(From(point+Vector3.right*4),false,false,true);
+        if (w.Actions.Pending!=1 || w.Waves.Active) throw new Exception("Fault did not wait");
+        var g1=w.Gauges;
+        g1.Place(w,point+Vector3.right*22,Vector3.right);
+        g1.Place(w,point+Vector3.right*74,Vector3.right);
+        g1.Select(0);
+        for (int k=0;k<34;k++) g.AdvanceOne();
+        g.Eye.SetView(point+new Vector3(-34,26,-42),point+Vector3.right*23,54);
+        return $"tick {w.Tick} revision {w.Terrain.Revision}";
+    }
+
+    public static string Charts()
+    {
+        var g=Game;
+        Click("Explore/계측");
+        g.Hud.Update();
+        return "instruments open";
+    }
+
+    public static string Zoom()
+    {
+        var g=Game;
+        Click("Instruments/Measurements/Range");
+        var w=g.World;
+        var taps=w.Gauges;
+        var a=taps[0];
+        var b=taps[1];
+        if (a.End!=34 || b.End!=34 || !a.Read(3,out var near) || !b.Read(12,out var far))
+            throw new Exception("Missing or advanced record");
+        if (near.Air<120 || far.Air<42 || near.Air<=far.Air) throw new Exception("Missing pressure trace");
+        return $"direct {near.Air:F2} / {far.Air:F2}, tick {a.End}";
+    }
+
+    public static string Section()
+    {
+        var g=Game;
+        Click("Tools/Inspect");
+        Click("Instruments/Measurements/지층 단면");
+        var p=g.World.Basin.Lake;
+        var ray=new Ray(p+Vector3.up*64,Vector3.down);
+        g.Input.Handle(ray,false,true,false);
+        g.Input.Handle(ray,false,false,true);
+        g.Hud.Update();
+        return "inspect station";
+    }
+
+    public static string Place()
+    {
+        var g=Game;
+        Click("Observations/고정   P");
+        var s=g.World.Gauges[2];
+        if (s==null || s.Start!=34 || s.Latest.Depth<7) throw new Exception("Bad cross section");
+        Click("Instruments/Measurements/Range");
+        var old=s.Latest;
+        g.AdvanceOne();
+        if (s.End!=35 || s.Latest.Bed!=g.World.Basin.Height(s.Anchor.x,s.Anchor.z))
+            throw new Exception("Stale after one step");
+        return $"station C {s.Anchor:F2} {old.Depth:F3}->{s.Latest.Depth:F3}";
+    }
+
+    public static async System.Threading.Tasks.Task<string> LongGauge()
+    {
+        var g=Game;
+        var s=g.World.Gauges[0];
+        g.Hud.SetVisible(false);
+        g.Eye.Visit(g.World,Lookout.Coast);
+        for (int step=0;step<768;step++)
+        {
+            g.AdvanceOne();
+            if (step%45==0) await System.Threading.Tasks.Task.Yield();
+        }
+        if (s.End!=g.Clock.Tick || s.End-s.First!=720 || s.Read(s.First-1,out _) ||
+            !s.Read(s.End,out var v) || !s.Read(s.First,out _)) throw new Exception("Lost ring boundary");
+        g.Hud.SetVisible(true);
+        g.Hud.Update();
+        await Awaitable.NextFrameAsync();
+        Click("Instruments/Measurements/Station 0");
+        Click("Instruments/Measurements/파동");
+        return $"station A {s.First}..{s.End}, latest {v.Level:F3}";
+    }
+
     public static string Weather()
     {
         Click("Tools/Inspect");

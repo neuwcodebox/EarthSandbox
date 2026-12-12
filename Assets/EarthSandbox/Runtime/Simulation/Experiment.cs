@@ -20,6 +20,7 @@ namespace EarthSandbox
         public readonly Thermal Thermal;
         public readonly Actions Actions;
         public readonly Waves Waves;
+        public readonly Instruments Gauges=new Instruments();
         public readonly Dynamics Dynamics;
         public readonly Fracture Fracture;
         public readonly Earthworks Terrain;
@@ -91,6 +92,7 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Contacts);
             Basin.Flow(dt);
             Aeration.Step(tick,Events,start);
+            Gauges.Capture(this);
             Costs?.Mark(Stage.Flow);
         }
 
