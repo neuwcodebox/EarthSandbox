@@ -1,0 +1,148 @@
+using System;
+using NUnit.Framework;
+
+namespace EarthSandbox.Tests
+{
+    public sealed class WaterTests
+    {
+        const float Dt = SimulationClock.StepSeconds;
+
+        [Test]
+        public void ClosedSteppedBasinStaysStillForAMinute()
+        {
+            using var grid = new WaterGrid(24, 13, .25f);
+            for (int z = 0, i = 0; z < grid.Height; ++z)
+            for (int x = 0; x < grid.Width; ++x, ++i)
+                grid.Fill(i, .21f * x + (z < 5 ? .76f : 0), 4.3f);
+            double initial = grid.Volume(), error = 0;
+            float excursion = 0;
+            for (int step = 0; step < 3600; step++)
+            {
+                grid.Step(Dt);
+                error = Math.Max(error, Math.Abs(grid.Volume() - initial) / initial);
+                for (int i = 0; i < grid.Cells.Length; i++)
+                {
+                    if (grid.Cells[i].Depth <= 0) continue;
+                    excursion = Math.Max(excursion, Math.Abs(grid.Surface(i) - 4.3f));
+                }
+            }
+            TestContext.WriteLine($"volume drift {error:P6}, max surface change {excursion} m");
+            Assert.Less(error, .01);
+            Assert.Less(excursion, .0002f);
+        }
+
+        [Test]
+        public void SubmergedVolumeRaisesLevelOnlyOnceAndRemovalRestoresIt()
+        {
+            using var grid = new WaterGrid(8, 5, .5f) { Friction = .85f };
+            for (int i = 0; i < grid.Cells.Length; ++i) grid.Fill(i, 0, 2);
+            double initial = grid.Volume();
+            for (int sign = 1; sign >= -1; sign -= 2)
+            {
+                for (int step = 0; step < 900; step++)
+                {
+                    if (step < 60) grid.Bed[18] += sign * .1f / (60 * grid.Area);
+                    grid.Step(Dt);
+                }
+                float target = sign > 0 ? 2.01f : 2;
+                TestContext.WriteLine($"target {target} m, corner {grid.Surface(0)} m, water {grid.Volume()} m³");
+                for (int i = 0; i < grid.Cells.Length; ++i)
+                    Assert.AreEqual(target, grid.Surface(i), .002);
+                Assert.AreEqual(initial, grid.Volume(), .001);
+            }
+        }
+
+        [Test]
+        public void ANewlyOpenedChannelCarriesWaterAndSoilWithoutMakingEither()
+        {
+            using var grid = new WaterGrid(44, 7, .5f);
+            for (int z = 0, i = 0; z < grid.Height; ++z)
+            for (int x = 0; x < grid.Width; ++x, ++i)
+            {
+                grid.Fill(i, x == 10 ? 4 : -.01f * x, x < 10 ? 2 : -1);
+                var c = grid.Cells[i];
+                c.Silt = c.Depth * .045f;
+                grid.Cells[i] = c;
+            }
+            double initial = grid.Volume();
+            for (int step = 0; step < 180; step++) grid.Step(Dt);
+            Assert.Zero(grid.Cells[13].Depth);
+            for (int z = 0; z < grid.Height; ++z) grid.Bed[z * grid.Width + 10] = 0;
+            double maxError = 0;
+            for (int step = 0; step < 3600; step++)
+            {
+                if (step == 240)
+                {
+                    Assert.Greater(grid.Cells[18].Depth, .01f);
+                    Assert.Greater(grid.Cells[18].Silt, 0);
+                    for (int z = 0; z < grid.Height; ++z) grid.Bed[z * grid.Width + 10] = 4;
+                }
+                grid.Step(Dt);
+                maxError = Math.Max(maxError, Math.Abs(grid.Volume() - initial) / initial);
+            }
+            double soil = 0;
+            foreach (var c in grid.Cells)
+            {
+                Assert.That(c.Depth, Is.InRange(0f, 3f));
+                Assert.That(c.Silt, Is.InRange(0f, 1f));
+                soil += grid.Area * c.Silt;
+            }
+            TestContext.WriteLine($"minute max water error {maxError:P7}, suspended {soil:F6} m³");
+            Assert.Less(maxError, .01);
+            Assert.AreEqual(initial * .045, soil, .001);
+        }
+
+        [TestCase(2f)]
+        [TestCase(.5f)]
+        public void OpenSeaReturnsLessThanOneTenthOfTheIncidentPeak(float depth)
+        {
+            const float dx = .25f;
+            using var grid = new WaterGrid(1, 256, dx) { Friction = 0, SeaBoundary = true };
+            for (int z = 0; z < grid.Height; ++z)
+            {
+                float offset = (z + .5f) * dx - 32;
+                grid.Fill(z, -depth, .006f * (float)Math.Exp(-offset * offset / 3));
+            }
+            double before = grid.Volume();
+            double t = 16 / Math.Sqrt(9.81 * depth);
+            float direct = 0, bounce = 0;
+            for (int step = 1; step * Dt < 4 * t; ++step)
+            {
+                grid.Step(Dt);
+                float level = Math.Abs((grid.Surface(63) + grid.Surface(64)) * .5f);
+                if (step * Dt < 2 * t) direct = Math.Max(direct, level);
+                else bounce = Math.Max(bounce, level);
+            }
+            TestContext.WriteLine($"h={depth} m, open reflection ratio {bounce / direct:P3}");
+            Assert.AreEqual(before + grid.BoundaryVolume, grid.Volume(), .0002);
+            Assert.Greater(direct, .002f);
+            Assert.Less(bounce, direct * .1f);
+        }
+
+        [TestCase(2f)]
+        [TestCase(.5f)]
+        public void LongPulseReflectsAtDepthDependentTime(float depth)
+        {
+            const float dx = .25f;
+            using var grid = new WaterGrid(256, 1, dx) { Friction = 0 };
+            for (int x = 0; x < grid.Width; ++x)
+            {
+                float offset = (x + .5f) * dx - 32;
+                grid.Fill(x, 0, depth + .006f * (float)Math.Exp(-offset * offset / 3));
+            }
+            double t = 16 / Math.Sqrt(9.81 * depth);
+            float direct = 0, bounce = 0, td = 0, tb = 0;
+            for (int step = 1; step * Dt < 4 * t; ++step)
+            {
+                grid.Step(Dt);
+                float level = (grid.Surface(191) + grid.Surface(192)) * .5f - depth;
+                if (step * Dt < 2 * t && level > direct) { direct = level; td = step * Dt; }
+                if (step * Dt > 2 * t && level > bounce) { bounce = level; tb = step * Dt; }
+            }
+            TestContext.WriteLine($"h={depth} m, peaks at {td:F3} and {tb:F3} s ({direct:F5}, {bounce:F5} m)");
+            Assert.AreEqual(t, td, .20);
+            Assert.AreEqual(3 * t, tb, .35);
+            Assert.Greater(bounce, direct * .6f);
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+    "name": "EarthSandbox.Tests",
+    "rootNamespace": "EarthSandbox.Tests",
+    "references": [
+        "EarthSandbox.Runtime",
+        "Unity.Collections"
+    ],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"],
+    "autoReferenced": false
+}
