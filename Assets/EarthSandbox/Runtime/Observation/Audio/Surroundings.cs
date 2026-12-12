@@ -1,0 +1,98 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace EarthSandbox
+{
+    public sealed partial class Hearing
+    {
+        MixFrame Surroundings(Experiment w,Vector3 ear,Vector3 right)
+        {
+            var b=w.Basin;
+            var weather=w.Weather;
+            float wind=weather.WindAt(ear).magnitude;
+            float air=Exp(-.000091f*Max(0,ear.y));
+            float rain=weather.At(ear).w;
+            float nearest=0,pan=0,flow=0,shore=0,hot=0,crackle=0,firePan=0;
+            float ground=Max(0,ear.y-b.Height(ear.x,ear.z));
+            if (ear.y<260)
+            {
+                // Direction from the most audible patch, strength from the neighbourhood.
+                for (int dz=-3;dz<=3;dz++)
+                for (int dx=-3;dx<=3;dx++)
+                {
+                    float x=ear.x+dx*Abs(dx)*2.1f,z=ear.z+dz*Abs(dz)*2.1f;
+                    if (!Basin.Contains(x,z)) continue;
+                    int k=Basin.Cell(x,z);
+                    var a=b.Water.Cells[k];
+                    if (a.Depth<.018f) continue;
+                    var delta=new Vector3(x,b.Water.Surface(k),z)-ear;
+                    float distance=delta.magnitude;
+                    float weight=1/(1+distance*.39f);
+                    float current=Min(2,Sqrt(a.X*a.X+a.Z*a.Z)/Max(.12f,a.Depth));
+                    float strength=weight*(current+.59f*w.Aeration.Foam[k]+.12f);
+                    if (strength>nearest)
+                    {
+                        nearest=strength;
+                        pan=DotTo(delta,right);
+                    }
+                    shore=Max(shore,weight);
+                    flow=Max(flow,strength);
+                }
+                var heat=w.Thermal;
+                for (int j=0;j<heat.Heated.Count;j++)
+                {
+                    var p=heat.Heated[j];
+                    if (p.Removed || p.Heat.Flame<.01f) continue;
+                    var d=p.Position-ear;
+                    float amount=p.Heat.Flame*Min(4,p.Size.y)/(1+.086f*d.sqrMagnitude);
+                    if (amount>crackle) { crackle=amount; firePan=DotTo(d,right); }
+                    hot+=amount;
+                }
+                if (heat.Burning>0)
+                {
+                    for (int s=0;s<Thermal.Bands;s++)
+                    {
+                        var stripe=heat.ActiveSet(s);
+                        for (int j=0;j<stripe.Count;j++)
+                        {
+                            int k=stripe[j];
+                            float flame=heat.Field(k).Heat.Flame;
+                            if (flame<.01f) continue;
+                            var xy=Thermal.Location(k);
+                            float range=(ear.x-xy.x)*(ear.x-xy.x)+(ear.z-xy.y)*(ear.z-xy.y);
+                            if (range>3600) continue;
+                            var d=heat.Position(k)-ear;
+                            float amount=flame/(1+.19f*d.sqrMagnitude);
+                            if (amount>crackle) { crackle=amount;firePan=DotTo(d,right); }
+                            hot+=.32f*amount;
+                        }
+                    }
+                }
+            }
+            float fire=1-Exp(-hot*.67f);
+            float gust=Clamp01((wind-2)/25);
+            float hush=Clamp01(1-rain*2.31f-.94f*gust-1.62f*fire)*Clamp01(w.Forest.Cover*2);
+            float groundLevel=1/(1+.028f*ground);
+            float sea=Clamp01((b.Mouth.z-ear.z+6)*.033f)*groundLevel;
+            var mix=new MixFrame
+            {
+                Birds=.093f*hush*groundLevel,
+                Stream=.39f*Clamp01(flow*.83f), Bank=.097f*shore,
+                Rain=rain*.34f*groundLevel,
+                Hearth=.88f*Clamp01(.95f*crackle+.43f*fire),
+                Wind=(.038f+.41f*gust)*air,
+                Surf=.26f*sea+.058f*shore*Min(1,wind*.133f),
+                Roar=.25f*fire,
+                FlowPan=pan,FirePan=firePan
+            };
+            if (underwater)
+            {
+                mix.Birds=mix.Hearth=0;
+                mix.Stream*=.56f;
+                mix.Wind*=.18f;
+                mix.Dive=.25f;
+            }
+            return mix;
+        }
+    }
+}

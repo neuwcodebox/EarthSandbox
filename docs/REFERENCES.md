@@ -109,3 +109,7 @@
 숲은 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01)의 2K JPG 솔잎 색과 불투명도(`twig_diff`, `twig_alpha`)를 쓴다. [BakeNeedles](../Tools/BakeNeedles.cs)는 두 원본을 `Artifacts/PolyHaven/pine_tree_01_twig_diff.jpg`, `pine_tree_01_twig_alpha.jpg`에서 읽어 잔가지 다발 네 종류를 `Pine.png` 한 장에 굽는다. 큰 줄기와 가지는 지형 시드에서 만든다. [GPU Gems 3의 식생 표현 사례](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis)에서 줄기와 가장자리 흔들림 분리, 잎의 투과광, 거리에 따른 표현 비용을 참고했다.
 
 한글 조작 화면에는 [Pretendard](https://github.com/orioncactus/pretendard)의 Medium과 Bold 원본을 포함한다. [글꼴 사용 허가문](https://github.com/orioncactus/pretendard/blob/main/LICENSE)과 TextMesh Pro 기본 글꼴의 허가문은 실행본의 `EarthSandbox_Data/StreamingAssets/Notices`에 보관한다.
+
+## 빌드에 포함한 현장 소리
+
+PDsounds.org에서 저작자가 퍼블릭 도메인으로 공개한 녹음 11개에서 14개 구간을 잘라 쓴다. [원본·기여자·가공 구간](../Assets/StreamingAssets/Notices/FieldRecordings.txt)을 빌드에도 동봉한다. 새·물·비·불은 양 끝을 겹쳐 반복하고, 나무·돌·물방울은 접촉에 맞춰 한 번씩 재생한다. 바람과 수중의 낮은 소리, 충격의 저음·유리·금속 울림은 합성한다. [Unity 6.7의 오디오 필터](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/onaudiofilterread)는 별도 오디오 스레드에서 호출되므로 리소스 로딩과 물리 질의는 미리 끝낸다.

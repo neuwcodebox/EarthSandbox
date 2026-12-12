@@ -119,7 +119,7 @@ namespace EarthSandbox
 
         void BuildSettings()
         {
-            var box=Panel(Page.Settings,"환경 설정",0,0,388,354,true);
+            var box=Panel(Page.Settings,"환경 설정",0,0,388,525,true);
             var eye=game.Eye;
             fov=new Parameter(ui,box,24,72,340);
             fov.Bind("수직 화각","°",16,95,eye.Lens.fieldOfView,v=>eye.Lens.fieldOfView=v);
@@ -127,9 +127,16 @@ namespace EarthSandbox
             movement.Bind("이동 속도","배",.25f,3,1,v=>eye.MoveScale=v);
             var turn=new Parameter(ui,box,24,186,340);
             turn.Bind("감도","배",.12f,2.5f,eye.Sensitivity,v=>eye.Sensitivity=v);
-            ui.Button(box,"화면 숨기기   H",21,246,168,38,()=>SetVisible(false));
-            ui.Button(box,"조작법   F1",198,246,167,38,()=>Toggle(Page.Help));
-            ui.Button(box,"게임 종료",21,296,344,38,()=>
+            var sound=game.Sounds.Field;
+            var volume=new Parameter(ui,box,24,243,340);
+            volume.Bind("전체 음량","%",0,1,sound.Master,v=>sound.Master=v);
+            var background=new Parameter(ui,box,24,300,340);
+            background.Bind("주변음","%",0,1,sound.Background,v=>sound.Background=v);
+            var impacts=new Parameter(ui,box,24,357,340);
+            impacts.Bind("충돌·파손음","%",0,1,sound.Effects,v=>sound.Effects=v);
+            ui.Button(box,"화면 숨기기   H",21,417,168,38,()=>SetVisible(false));
+            ui.Button(box,"조작법   F1",198,417,167,38,()=>Toggle(Page.Help));
+            ui.Button(box,"게임 종료",21,467,344,38,()=>
             {
                 if (Application.isEditor) { Close(); return; }
                 Application.Quit();

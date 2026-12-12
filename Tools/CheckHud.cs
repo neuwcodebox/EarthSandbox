@@ -51,6 +51,24 @@ public static class CheckHud
         return $"tool {g.Input.Current}, radius {g.Input.Settings.Radius} m, icons {icon.GetMesh().vertexCount} vertices, tick {tick} -> {g.Clock.Tick}";
     }
 
+    public static string Audio()
+    {
+        var g=Game;
+        g.Hud.SetVisible(true);
+        g.Hud.Close();
+        Click("Preferences/Settings");
+        var items=Find("Settings").GetComponentsInChildren<Slider>();
+        var sound=g.Sounds.Field;
+        if (!g.Hud.Modal || !g.Clock.Paused || items.Length!=6) throw new Exception("Settings controls");
+        float[] levels={sound.Master,sound.Background,sound.Effects};
+        items[3].value=.34f;
+        items[4].value=.13f;
+        items[5].value=.91f;
+        if (sound.Master!=.34f || sound.Background!=.13f || sound.Effects!=.91f) throw new Exception("Level binding");
+        for (int j=0;j<3;j++) items[j+3].value=levels[j];
+        return $"master {sound.Master}, ambient {sound.Background}, cues {sound.Effects}";
+    }
+
     public static string Preview()
     {
         var g=Game;

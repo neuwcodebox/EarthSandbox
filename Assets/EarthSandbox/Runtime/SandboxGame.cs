@@ -11,6 +11,7 @@ namespace EarthSandbox
         public Experiment World { get; private set; }
         public Observer Eye { get; private set; }
         public Manipulator Input { get; private set; }
+        public Soundscape Sounds { get; private set; }
         public Hud Hud { get; private set; }
 
         public EnvironmentView View { get; private set; }
@@ -30,6 +31,7 @@ namespace EarthSandbox
             Eye = new Observer(GetComponent<Camera>());
             View = new EnvironmentView(Eye.Lens);
             Input = new Manipulator(this);
+            Sounds = Soundscape.Create(transform);
             Restart();
             Hud = new Hud(this);
             PlayerCheck.Begin(this);
@@ -45,6 +47,7 @@ namespace EarthSandbox
             var next = new Experiment(++generation, options, View);
             Options = options;
             Input.Reset();
+            Sounds.Field.Reset();
             World?.Dispose();
             World = next;
             simulate = World.Step;
@@ -106,6 +109,7 @@ namespace EarthSandbox
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
             Eye.Constrain(World);
+            Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
             World.Surface.Upload(World.Tick);
             World.Forest.Draw(Eye.Lens);
             View.Present(World, Eye.Position);
@@ -120,6 +124,7 @@ namespace EarthSandbox
         void OnApplicationQuit() => quitting = true;
         void OnDestroy()
         {
+            Sounds?.Field?.Reset();
             World?.Close(quitting);
             Hud?.Dispose();
             Input?.Dispose();
