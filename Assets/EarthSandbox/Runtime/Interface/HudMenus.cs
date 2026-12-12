@@ -120,9 +120,42 @@ namespace EarthSandbox
             ui.Label(box,"멈춘 동안에도 시점을 옮길 수 있습니다.  정지 중 확정한 조작은 다음 단계에 적용됩니다.",24,517,575,39,14,Subtle);
         }
 
+        TextMeshProUGUI displayInfo,modeName;
+        Vector2Int measuredResolution;
+        bool measuredFull;
+
+        void RefreshDisplay()
+        {
+            var size=new Vector2Int(Screen.width,Screen.height);
+            if (size==measuredResolution && measuredFull==Screen.fullScreen) return;
+            measuredResolution=size;
+            measuredFull=Screen.fullScreen;
+            displayInfo.text=Application.isEditor ? "게임 뷰   "+size.x+" × "+size.y :
+                (measuredFull ? "전체 화면   " : "창 모드   ")+size.x+" × "+size.y;
+            modeName.text=measuredFull ? "창 모드로" : "전체 화면으로";
+        }
+
+        static void Resolution(int height,bool toggle=false)
+        {
+            if (Application.isEditor) return;
+            bool full=toggle ? !Screen.fullScreen : Screen.fullScreen;
+            int w=Display.main.systemWidth,h=Display.main.systemHeight;
+            bool fit=height<=0;
+            if (fit) height=h;
+            float aspect=(float)w/Mathf.Max(1,h);
+            if (!full)
+            {
+                // Leave room for the taskbar and title bar on small desktops.
+                if (fit || toggle) height=Mathf.Min(height,Mathf.RoundToInt(.86f*h));
+                aspect=Mathf.Min(16f/9,aspect);
+            }
+            int width=Mathf.RoundToInt(height*aspect*.5f)*2;
+            Screen.SetResolution(width,height,full ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
+        }
+
         void BuildSettings()
         {
-            var box=Panel(Page.Settings,"환경 설정",0,0,388,525,true);
+            var box=Panel(Page.Settings,"환경 설정",0,0,388,625,true);
             var eye=game.Eye;
             fov=new Parameter(ui,box,24,72,340);
             fov.Bind("수직 화각","°",16,95,eye.Lens.fieldOfView,v=>eye.Lens.fieldOfView=v);
@@ -137,9 +170,18 @@ namespace EarthSandbox
             background.Bind("주변음","%",0,1,sound.Background,v=>sound.Background=v);
             var impacts=new Parameter(ui,box,24,357,340);
             impacts.Bind("충돌·파손음","%",0,1,sound.Effects,v=>sound.Effects=v);
-            ui.Button(box,"화면 숨기기   H",21,417,168,38,()=>SetVisible(false));
-            ui.Button(box,"조작법   F1",198,417,167,38,()=>Toggle(Page.Help));
-            ui.Button(box,"게임 종료",21,467,344,38,()=>
+            displayInfo=ui.Label(box,"",24,413,201,35,16,Sea,true);
+            var mode=ui.Button(box,"화면 전환",230,412,135,36,()=>Resolution(Screen.height,true));
+            mode.interactable=!Application.isEditor;
+            modeName=mode.GetComponentInChildren<TextMeshProUGUI>();
+            ui.Button(box,"720p",21,456,78,36,()=>Resolution(720)).interactable=!Application.isEditor;
+            ui.Button(box,"1080p",105,456,78,36,()=>Resolution(1080)).interactable=!Application.isEditor;
+            ui.Button(box,"1440p",189,456,78,36,()=>Resolution(1440)).interactable=!Application.isEditor;
+            ui.Button(box,"화면 맞춤",273,456,92,36,()=>Resolution(0)).interactable=!Application.isEditor;
+            ui.Separator(box,23,504,342,1);
+            ui.Button(box,"화면 숨기기   H",21,517,168,38,()=>SetVisible(false));
+            ui.Button(box,"조작법   F1",198,517,167,38,()=>Toggle(Page.Help));
+            ui.Button(box,"게임 종료",21,567,344,38,()=>
             {
                 if (Application.isEditor) { Close(); return; }
                 Application.Quit();

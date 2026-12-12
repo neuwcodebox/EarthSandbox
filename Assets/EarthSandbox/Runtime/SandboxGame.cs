@@ -50,6 +50,7 @@ namespace EarthSandbox
             if (Reviewing) ReturnToLive();
             var next = new Experiment(++generation, options, View);
             Options = options;
+            Hud?.ShowMeters(false);
             Input.Reset();
             Sounds.Field.Reset();
             History?.Dispose();

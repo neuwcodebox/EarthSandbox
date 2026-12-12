@@ -17,6 +17,7 @@ namespace EarthSandbox
 
         IEnumerator Interact()
         {
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             InputSystem.settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
             keys=InputSystem.AddDevice<Keyboard>();
             pointer=InputSystem.AddDevice<Mouse>();
@@ -28,7 +29,7 @@ namespace EarthSandbox
             todo.Push(mode switch
             {
                 "basin"=>Survey(), "works"=>Works(), "climate"=>Materials(),
-                "rapid"=>Fast(), "archive"=>Archive(), _=>Window()
+                "rapid"=>Fast(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
             {
@@ -144,8 +145,64 @@ namespace EarthSandbox
             if (!game.Clock.Paused) yield return Tap(Key.Space);
         }
 
+        void Fit(string first,string second)
+        {
+            var corners=new Vector3[4];
+            Rect Bounds(string name)
+            {
+                ((RectTransform)Control(name).transform).GetWorldCorners(corners);
+                var r=Rect.MinMaxRect(corners[0].x,corners[0].y,corners[2].x,corners[2].y);
+                Require(r.xMin>=-.5f && r.xMax<=Screen.width+.5f && r.yMin>=-.5f && r.yMax<=Screen.height+.5f,
+                    name+" outside screen "+r);
+                return r;
+            }
+            var a=Bounds(first);
+            var b=Bounds(second);
+            Require(!a.Overlaps(b),first+" overlaps "+second);
+        }
+
+        IEnumerator DisplayTrial()
+        {
+            Note($"desktop={Display.main.systemWidth}x{Display.main.systemHeight} fullscreen={Screen.fullScreen} path={Application.persistentDataPath}");
+            yield return Press("Preferences/Settings");
+            int initial=Screen.height;
+            long tick=game.World.Tick;
+            yield return Shot("Before");
+            yield return Press(initial>720 ? "Settings/720p" : "Settings/1080p");
+            double until=Time.realtimeSinceStartupAsDouble+8;
+            while (Screen.height==initial && Time.realtimeSinceStartupAsDouble<until) yield return null;
+            yield return null;
+            Note($"resized={Screen.width}x{Screen.height} full={Screen.fullScreen}");
+            Require(initial!=Screen.height && game.Hud.Modal && game.Clock.Paused && game.World.Tick==tick,"Display change");
+            yield return Shot("Changed");
+            bool full=Screen.fullScreen;
+            yield return Press("Settings/화면 전환");
+            until=Time.realtimeSinceStartupAsDouble+8;
+            while (Screen.fullScreen==full && Time.realtimeSinceStartupAsDouble<until) yield return null;
+            yield return null;
+            Note($"toggle={Screen.width}x{Screen.height} full={Screen.fullScreen}");
+            Require(Screen.fullScreen!=full && game.World.Tick==tick,"Display mode");
+            yield return Press("Settings/1080p");
+            until=Time.realtimeSinceStartupAsDouble+8;
+            while (Screen.height!=1080 && Time.realtimeSinceStartupAsDouble<until) yield return null;
+            yield return null;
+            Note($"final={Screen.width}x{Screen.height} full={Screen.fullScreen}");
+            Require(Screen.height==1080 && game.World.Tick==tick,"1080p");
+            yield return Shot("Mode");
+            yield return Press("Settings/조작법   F1");
+            yield return Shot("Help");
+            yield return Tap(Key.Escape);
+            Require(!game.Hud.Modal,"Help modal");
+            yield return Tap(Key.F5);
+            Fit("Lens","Tools");
+            yield return Shot("Swim");
+        }
+
         IEnumerator Window()
         {
+            yield return Shot("First");
+            Fit("World","Explore");
+            Fit("Explore","Time");
             yield return RunFor(60);
             yield return Shot("Start");
             long tick=game.Clock.Tick;
@@ -164,6 +221,25 @@ namespace EarthSandbox
             yield return RestartPaused();
             yield return Shot("Restart");
             Require(game.Hud.Visible,"Restore HUD");
+            yield return Tap(Key.F5);
+            Fit("Lens","Tools");
+            yield return Shot("Lens");
+            yield return Tap(Key.F4);
+            yield return Press("Tools/Inspect");
+            yield return Click(new Vector2(Screen.width*.5f,Screen.height*.5f));
+            yield return Tap(Key.P);
+            Require(game.World.Gauges[0]!=null,"Meter placement");
+            yield return RunFor(205);
+            yield return Tap(Key.L);
+            Require(game.World.Gauges[0]!=null,"Recorded gauge");
+            Fit("Instruments","Timeline");
+            yield return Shot("Timeline");
+            yield return Tap(Key.L);
+            yield return Press("Preferences/Settings");
+            yield return Shot("Preferences");
+            Require(game.Hud.Modal,"No preferences");
+            yield return Tap(Key.Escape);
+            Note($"menu layout checked at {Screen.width}x{Screen.height}");
         }
 
         IEnumerator Survey()

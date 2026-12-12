@@ -108,6 +108,7 @@ namespace EarthSandbox
                 case "climate":
                 case "rapid":
                 case "archive":
+                case "display":
                 case "window":
                     yield return Interact();
                     break;

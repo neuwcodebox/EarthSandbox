@@ -65,8 +65,10 @@ namespace EarthSandbox
             Canvas.sortingOrder=50;
             var scale=go.AddComponent<UnityEngine.UI.CanvasScaler>();
             scale.uiScaleMode=UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scale.referenceResolution=new Vector2(1600,900);
-            scale.matchWidthOrHeight=.5f;
+            // Keep the bottom tools clear of the lens indicator and leave room
+            // for the timeline below the instruments even in a panoramic window.
+            scale.referenceResolution=new Vector2(1600,840);
+            scale.screenMatchMode=UnityEngine.UI.CanvasScaler.ScreenMatchMode.Expand;
             raycaster=go.AddComponent<UnityEngine.UI.GraphicRaycaster>();
         }
 

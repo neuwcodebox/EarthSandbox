@@ -14,7 +14,7 @@ namespace EarthSandbox
         readonly WorldMenu worldMenu;
         readonly TextMeshProUGUI seed,clock,rate,notice;
         readonly Glyph pause;
-        readonly RectTransform dock, status, shade;
+        readonly RectTransform dock, status, shade, welcome;
         readonly RectTransform[] pages=new RectTransform[8];
         readonly UnityEngine.UI.Button[] choices;
         readonly TextMeshProUGUI[] names;
@@ -89,6 +89,20 @@ namespace EarthSandbox
                 names[j]=ui.Label(button.transform,tool.Name,0,37,66,24,14,Paper,true,TextAlignmentOptions.Midline);
                 x+=68;
             }
+            welcome=Box(ui.Root,"First controls",0,-115,463,38,BC);
+            ui.Fill(welcome,Ink,12);
+            ui.Label(welcome,"WASD",17,0,52,38,14,Sea,true);
+            ui.Label(welcome,"이동",65,0,45,38,14);
+            ui.Separator(welcome,105,11,1,16);
+            ui.Label(welcome,"우클릭 드래그",121,0,91,38,14,Sea,true);
+            ui.Label(welcome,"둘러보기",209,0,62,38,14);
+            ui.Separator(welcome,275,11,1,16);
+            ui.Label(welcome,"B",292,0,16,38,14,Sun,true);
+            ui.Label(welcome,"실험",309,0,36,38,14);
+            ui.Separator(welcome,350,11,1,16);
+            ui.Label(welcome,"F1",366,0,30,38,14,Sea,true);
+            ui.Label(welcome,"조작법",391,0,58,38,14);
+
             var gear=ui.Panel(ui.Root,"Preferences",-20,-21,54,54,BR);
             ui.Symbol(gear,Mark.Settings,6,6,42,()=>Toggle(Page.Settings),out _);
             shade=Box(ui.Root,"Modal backdrop",0,0,1,1);
@@ -181,6 +195,10 @@ namespace EarthSandbox
 
         public bool Keys(Keyboard keyboard)
         {
+            if (welcome.gameObject.activeSelf && Application.isFocused &&
+                (keyboard?.anyKey.wasPressedThisFrame==true || Mouse.current?.leftButton.wasPressedThisFrame==true ||
+                 Mouse.current?.rightButton.wasPressedThisFrame==true))
+                welcome.gameObject.SetActive(false);
             if (keyboard==null) return Modal;
             if (keyboard.escapeKey.wasPressedThisFrame && open!=Page.None)
             {
@@ -212,7 +230,11 @@ namespace EarthSandbox
 
         public void SetVisible(bool visible)
         {
-            if (!visible) Close();
+            if (!visible)
+            {
+                Close();
+                welcome.gameObject.SetActive(false);
+            }
             game.Input.Hidden=!visible;
             ui.Root.gameObject.SetActive(visible);
         }
@@ -225,8 +247,11 @@ namespace EarthSandbox
                 Close();
                 generation=game.World.Generation;
                 selected=(Tool)(-1);
-                ShowMeters(false);
+                // Switching between a recording, a branch and the original must
+                // preserve the choice of instruments, even at the same tick.
+                lastChart=measuredAt=-1;
             }
+            if (open==Page.Settings) RefreshDisplay();
             worldMenu.Update();
             RefreshHistory();
             var time=game.Clock;
