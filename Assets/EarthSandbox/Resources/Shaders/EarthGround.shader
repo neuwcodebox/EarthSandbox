@@ -50,7 +50,11 @@ Shader "EarthSandbox/Coastal rock and soil"
             float interior = 1 - step(192.1, max(abs(p.x),abs(p.z)));
             float waterline = lerp(0,water.r,interior);
             float delta = p.y - waterline + 5 * interior * saturate(-water.g);
-            float coast = 1 - smoothstep(-.55,.6, delta - .70 - irregular * .8);
+            // Long-term beach deposits follow the bank, even where no hydraulic
+            // cell is currently wet. Only the damp band follows the moving water.
+            float height=i.extra.x-MeanWaterLevel(p.z);
+            float margin=height+.69-1.07*irregular-.31*patches+.33*(.5-gravel);
+            float coast = 1 - smoothstep(.13,1.14,margin);
             float wet = 1 - smoothstep(.02,.31, delta + .12 * (gravel - .5));
             float4 air = AirAt(p.xz);
             wet = max(wet,air.z);
@@ -72,6 +76,11 @@ Shader "EarthSandbox/Coastal rock and soil"
             sod=lerp(sod,sod*float3(1.86,1.14,.78),saturate(straw));
             sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
             float3 ground = lerp(soil, sod, meadow);
+            float drift=coast*(1-cut)*smoothstep(.52,.87,n.y);
+            float3 grit=TEX(_ESScree,q*.68+.37*irregular);
+            float gravelBar=smoothstep(.29,.77,patches+.22*(gravel-.5)+.2*grit.r);
+            float3 shingle=lerp(soil*float3(.71,.8,.91),grit*float3(2.06,1.8,1.48),gravelBar);
+            ground = lerp(ground,shingle,drift*.64);
 
             float tread = _ESTrails.SampleLevel(sampler_ESMeadow,p.xz/384.5+.5,0).x * interior;
             tread = smoothstep(.12,.94,tread + (gravel-.5)*.42) * (1-cut);
@@ -101,6 +110,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             colour = lerp(colour, float3(.84,.87,.91), snow);
             colour *= lerp(1,.62,wet);
             float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;
+            perturb+=drift*gravelBar*(TEX(_ESScreeN,q*.68+.37*irregular).xy*2-1)*.8;
             float3 fineN = float3(perturb.x, 0, perturb.y);
             float2 a = TEX(_ESStrataN,fold.zy).xy * 2 - 1;
             float2 b = TEX(_ESStrataN,fold.xz).xy * 2 - 1;

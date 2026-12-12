@@ -56,7 +56,6 @@ namespace EarthSandbox
                 reference=world.Terrain.ReferenceRevision;
                 initial.SetPixelData(b.Original,0);
                 initial.Apply(false,false);
-                material.SetVector("_ESBasin",new Vector4(b.Shape.Level,b.Shape.Mouth,b.Shape.Outlet-5,0));
                 last=world;
                 revision=-1;
             }

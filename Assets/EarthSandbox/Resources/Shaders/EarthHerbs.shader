@@ -4,7 +4,6 @@ Shader "EarthSandbox/Ground cover"
     {
         [HideInInspector] _ESHeight("Ground", 2D) = "black" {}
         [HideInInspector] _ESBed("Initial surface", 2D) = "black" {}
-        [HideInInspector] _ESBasin("Stage model", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -16,9 +15,6 @@ Shader "EarthSandbox/Ground cover"
         Texture2D<float> _ESHeight,_ESBed;
         Texture2D _ESTrails;
         SamplerState sampler_ESTrails;
-        CBUFFER_START(UnityPerMaterial)
-        float4 _ESBasin;
-        CBUFFER_END
 
         struct InputData
         {
@@ -51,7 +47,7 @@ Shader "EarthSandbox/Ground cover"
             float bed=_ESBed.Load(int3(cell,0));
             float h=uv.x+uv.y<=1 ? h00+(h10-h00)*uv.x+(h01-h00)*uv.y :
                 h11+(h01-h11)*(1-uv.x)+(h10-h11)*(1-uv.y);
-            float stage=_ESBasin.x*smoothstep(_ESBasin.y,_ESBasin.z,root.y);
+            float stage=MeanWaterLevel(root.y);
             float slope=2*length(float2(h10,h01)-h00);
             float path=_ESTrails.SampleLevel(sampler_ESTrails,root/384.5+.5,0).r;
             float3 tuft=CloudNoise(root*.018,.7);

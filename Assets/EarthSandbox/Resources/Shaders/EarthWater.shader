@@ -24,12 +24,40 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 rws : TEXCOORD0;
                 float outer : TEXCOORD1;
                 float3 waveN : TEXCOORD2;
+                float crestHeight : TEXCOORD3;
             };
 
-            float Neighbour(float2 p,float level)
+            // Sample a cubic B-spline on a half-metre display mesh. Four bilinear
+            // fetches give the separable weights 1:4:1 at survey points and
+            // 1:23:23:1 at half steps. Ignore dry extensions at the waterline.
+            float Sheet(float2 p,out float3 waveN,out float crestHeight)
             {
-                float4 sample = WaterAt(p);
-                return sample.y < 0 ? level : clamp(sample.x,level-1.45,level+1.45);
+                float4 centre=WaterAt(p);
+                float2 span=lerp(1.0/3.0,13.0/24.0,step(.25,frac(p+.125)));
+                float2 a=WaterAt(p-span).xy,b=WaterAt(p+float2(span.x,-span.y)).xy;
+                float2 c=WaterAt(p+float2(-span.x,span.y)).xy,d=WaterAt(p+span).xy;
+                float4 levels=float4(a.x,b.x,c.x,d.x);
+                float4 wet=step(0,float4(a.y,b.y,c.y,d.y));
+                levels=lerp(centre.x,levels,wet);
+                float2 tilt=float2(levels.y+levels.w-levels.x-levels.z,
+                    levels.z+levels.w-levels.x-levels.y)/(.001+4*span);
+                waveN=normalize(float3(-tilt.x,1,-tilt.y));
+                float fit=clamp(dot(levels,.25)-centre.x,-.62,.62);
+                float influence=smoothstep(.074,1.1,centre.y);
+                float h=centre.x+influence*fit;
+                // Restore part of the broad crest that the spline attenuates.
+                // Never project displaced land into neighbouring water.
+                crestHeight=0;
+                [branch] if (centre.y>.074)
+                {
+                    float2 e=WaterAt(p+float2(2,0)).xy,w=WaterAt(p-float2(2,0)).xy;
+                    float2 n=WaterAt(p+float2(0,2)).xy,s=WaterAt(p-float2(0,2)).xy;
+                    float4 valid=step(.052,float4(e.y,w.y,n.y,s.y));
+                    float curvature=dot((h-float4(e.x,w.x,n.x,s.x))*valid,.25);
+                    h+=influence*clamp(.236*curvature,-.28,.34)*smoothstep(.038,.27,abs(curvature));
+                    crestHeight=max(0,curvature);
+                }
+                return h;
             }
 
             Varyings Vert(float3 position : POSITION)
@@ -37,12 +65,10 @@ Shader "EarthSandbox/Inland and coastal water"
                 Varyings o;
                 float3 p = GetAbsolutePositionWS(TransformObjectToWorld(position));
                 o.outer = position.y < -.5 ? 1 : 0;
-                p.y = o.outer ? 0 : WaterAt(p.xz).x;
-                float l = Neighbour(p.xz-float2(1,0),p.y);
-                float r = Neighbour(p.xz+float2(1,0),p.y);
-                float b = Neighbour(p.xz-float2(0,1),p.y);
-                float f = Neighbour(p.xz+float2(0,1),p.y);
-                o.waveN = o.outer ? float3(0,1,0) : normalize(float3(l-r,2,b-f));
+                p.y=0;
+                o.waveN=float3(0,1,0);
+                o.crestHeight=0;
+                if (!o.outer) p.y=Sheet(p.xz,o.waveN,o.crestHeight);
                 o.rws = GetCameraRelativePositionWS(p);
                 o.pos = TransformWorldToHClip(o.rws);
                 return o;
@@ -96,6 +122,17 @@ Shader "EarthSandbox/Inland and coastal water"
                 return a + d*dot(a,d)*.29;
             }
 
+            // Advect two overlapping bands of detail. A band resets only while the
+            // other owns the full weight, even with a rapidly reversing current.
+            float3 FoamPattern(float2 p,float2 flow,float seconds)
+            {
+                float phase=frac(seconds*.83), other=frac(phase+.5);
+                float2 offset=flow*.81;
+                float3 a=CloudNoise((p-(phase-.5)*offset)*.226,.27);
+                float3 b=CloudNoise((p-(other-.5)*offset)*.226+.618,.27);
+                return lerp(a,b,abs(2*phase-1));
+            }
+
             float4 Water(Varyings i) : SV_Target
             {
                 float3 p = GetAbsolutePositionWS(i.rws);
@@ -116,10 +153,19 @@ Shader "EarthSandbox/Inland and coastal water"
                 float2 waterNoise = CloudNoise(p.xz*.073 - t*.008,.78).xz-.5;
                 float2 advected = p.xz + .63*waterNoise - column.zw*.23;
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
-                float4 heat=i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
+                float4 heat = i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
                 float rolling=smoothstep(.026,.059,heat.x+(turbulence.x-.5)*.012)*(1-step(.01,heat.w));
                 float agitation = surface.r+rolling*.38;
                 float dirt = surface.g*surface.g*saturate(4.7/(.84+column.y));
+                float speed=length(column.zw);
+                float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
+                float3 swirls=.5;
+                [branch] if (spilling+agitation+dirt>.004)
+                {
+                    swirls=FoamPattern(p.xz+.56*waterNoise,column.zw,t);
+                    dirt*=max(.17,.16+swirls.y+.57*swirls.x+.43*(turbulence.z-.5));
+                    agitation=max(agitation,.72*spilling);
+                }
                 float2 ripple = Slopes(p.xz, t, column.zw, wind);
                 if (rain>.005 && range < 75)
                 {
@@ -131,7 +177,7 @@ Shader "EarthSandbox/Inland and coastal water"
                     float delta = r2-age*.52;
                     ripple += rain*(1-age)*sin(delta*59)*exp(-abs(delta)*16)*dir/(r2+.06)*3;
                 }
-                float rough = (.024 + .104 * min(1.8,length(wind)) + min(.11,length(column.zw)*.04)) / (1 + .014 * range);
+                float rough = (.024 + .104 * min(1.8,length(wind)) + min(.11,speed*.04)) / (1 + .014 * range);
                 ripple += waterNoise*.58 + 5.2*agitation*(turbulence.xz-.5);
                 if (rolling>.001)
                 {
@@ -165,7 +211,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y);
                 float3 deep = lerp(float3(.011,.109,.119),float3(.004,.061,.085),saturate(column.y / 13));
                 deep *= lerp(.53,1.27,shadow);
-                deep = lerp(deep,float3(.177,.111,.049)*(.45+.8*shadow),saturate(2.4*dirt));
+                float3 sediment=lerp(float3(.086,.073,.045),float3(.24,.138,.054),saturate(.31*swirls.z+.92*dirt));
+                deep = lerp(deep,sediment*(.45+.8*shadow),1-exp(-2.61*dirt));
                 float3 transmittance = exp(-(float3(.72,.37,.31)+4.2*dirt)*path);
                 float3 result = lerp(deep,through,transmittance);
                 result=lerp(result,reflected,fresnel);
@@ -187,7 +234,7 @@ Shader "EarthSandbox/Inland and coastal water"
                     float spec=pow(saturate(dot(r,_ESDirect.xyz)),.29*power);
                     result+=shadow*_ESDirect.w*(float3(.009,.051,.063)+float3(8.9,8.1,7)*spec);
                 }
-                float flow=length(column.zw);
+                float flow=speed;
                 float foam=pool*saturate(flow*.65-1.15)*smoothstep(.49,.84,turbulence.x);
                 float crest=saturate((1-waveN.y)*5)*smoothstep(1.32,6.58,flow);
                 float2 broken=p.xz*.16+(turbulence.xz-.5)*.087-t*.023;
@@ -197,12 +244,18 @@ Shader "EarthSandbox/Inland and coastal water"
                 if (agitation>.002)
                 {
                     float fine = CloudNoise(advected*1.14+t*.062,.38).x;
-                    float holes = .43*turbulence.x+.33*turbulence.z+.24*fine;
+                    float holes = .27*turbulence.x+.17*turbulence.z+.29*fine+.27*swirls.x;
                     float white = smoothstep(.55,.95,.81*holes+.45*agitation);
                     foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
-                    result = lerp(result,float3(.125,.313,.324)*(.41+.56*shadow),agitation*.59);
+                    float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
+                    float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);
+                    foam=max(foam,breaking);
+                    result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.49+.29*swirls.y));
                 }
-                result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow),foam);
+                // Broken foam still transmits light through the water below it.
+                float lightness=.56+.44*turbulence.x+.22*(rippleMask-.5)+.18*swirls.z;
+                float flecks=saturate(.63+.53*turbulence.x+.47*(swirls.y-.58));
+                result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow)*lightness,foam*flecks*.86);
                 result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));
                 [branch] if (_WorldSpaceCameraPos.y>780)
                     result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);

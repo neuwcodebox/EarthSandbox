@@ -110,7 +110,9 @@ namespace EarthSandbox
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
-            var options=world.Basin.Shape.Options;
+            var shape=world.Basin.Shape;
+            Shader.SetGlobalVector("_ESBasin",new Vector4(shape.Level,shape.Mouth,shape.Outlet-5,0));
+            var options=shape.Options;
             Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,world.Forest.Cover,options.Climate,0));
             herbs.Draw(world,eye);
             Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);

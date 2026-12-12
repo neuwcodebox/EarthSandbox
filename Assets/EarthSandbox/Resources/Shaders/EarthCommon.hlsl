@@ -11,6 +11,12 @@
 
 float4 _ESView; // t, submerged, wind xz
 float4 _ESSeason;
+float4 _ESBasin; // lake level, mouth, upper reach
+
+float MeanWaterLevel(float z)
+{
+    return _ESBasin.x*smoothstep(_ESBasin.y,_ESBasin.z,z);
+}
 float3 _Sunward;
 float4 _ESDirect; // dominant light direction and entry radiance
 float4 _ESCloud; // advected offset, cloud cover, precipitation

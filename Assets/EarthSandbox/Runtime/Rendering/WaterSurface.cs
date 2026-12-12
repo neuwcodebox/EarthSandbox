@@ -32,7 +32,7 @@ namespace EarthSandbox
             {
                 name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
             };
-            lake = Grid(Basin.Span, 1, Vector3.zero, "Liquid");
+            lake = Grid(2 * Basin.Span, .5f, Vector3.zero, "Liquid");
             ocean = Grid(128, 76, new Vector3(0, -1, -4800), "Offshore swell");
             Landscape.Attach(world.Root.transform, lake, material, false);
             Landscape.Attach(world.Root.transform, ocean, material, false);
@@ -93,8 +93,11 @@ namespace EarthSandbox
                     (byte)(255*saturate(Deposit[i]*42)),(byte)(255*saturate(-Deposit[i]*28)));
                 if (c.Depth > film)
                 {
-                    float inv = 1 / max(.1f, c.Depth);
-                    Output[i] = new float4(Bed[i] + c.Depth, c.Depth, c.X * inv, c.Z * inv);
+                    // Flux lives on faces. Interpolate it to the same point as depth.
+                    float inv = .5f / max(.1f, c.Depth);
+                    float u = c.X + (i % Basin.Side == 0 ? 0 : Cells[i-1].X);
+                    float v = c.Z + (i < Basin.Side ? 0 : Cells[i-Basin.Side].Z);
+                    Output[i] = new float4(Bed[i] + c.Depth, c.Depth, u * inv, v * inv);
                     return;
                 }
                 // Continue the last wetted height for one vertex so the real bank clips the sheet.
