@@ -60,11 +60,17 @@ namespace EarthSandbox
                     Generate(next);
                     return;
                 }
+                if (k.vKey.wasPressedThisFrame)
+                {
+                    if (World.Weather.State.TargetRain > 0) World.Weather.Set(new Vector2(2.7f,1.5f),.29f,0);
+                    else World.Weather.Set(new Vector2(-12,5),.94f,.91f);
+                }
                 if (k.spaceKey.wasPressedThisFrame) Clock.Pause(!Clock.Paused);
                 if (k.periodKey.wasPressedThisFrame) Clock.SingleStep(simulate);
             }
             Clock.Advance(elapsed, simulate);
             World.Surface.Upload(World.Tick);
+            World.Forest.Draw(Eye.Lens);
             View.Present(World, Eye.Position);
         }
 

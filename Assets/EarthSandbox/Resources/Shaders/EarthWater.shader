@@ -65,9 +65,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 return colour;
             }
 
-            float2 Slopes(float2 p, float t, float2 flow)
+            float2 Slopes(float2 p, float t, float2 flow, float2 wind)
             {
-                float2 d = normalize(_ESView.zw + flow*.35 + .0001);
+                float2 d = normalize(wind + flow*.35 + .0001);
                 float2 a = float2(dot(p,d),dot(p,float2(-d.y,d.x)));
                 a -= t * float2(.38,.07);
                 float r = Noise(a * 1.26) - .5;
@@ -94,8 +94,20 @@ Shader "EarthSandbox/Inland and coastal water"
                 float path = max(0,SceneDistance(uv)-z);
                 float3 waveN = normalize(cross(ddy(i.rws), ddx(i.rws)));
                 if (waveN.y < 0) waveN = -waveN;
-                float2 ripple = Slopes(p.xz, t, column.zw);
-                float rough = (.039 + .07 * length(_ESView.zw) + min(.11,length(column.zw)*.04)) / (1 + .014 * range);
+                float2 wind = (i.outer ? _ESSky.zw : WindOnWater(p.xz))*.08;
+                float rain = AirAt(p.xz).w;
+                float2 ripple = Slopes(p.xz, t, column.zw, wind);
+                if (rain>.005 && range < 75)
+                {
+                    float2 raindrop = p.xz*3.9;
+                    float2 cell = floor(raindrop);
+                    float2 dir = frac(raindrop)-.5;
+                    float r2 = length(dir);
+                    float age = frac(t*2.48 + Hash21(cell));
+                    float delta = r2-age*.52;
+                    ripple += rain*(1-age)*sin(delta*59)*exp(-abs(delta)*16)*dir/(r2+.06)*3;
+                }
+                float rough = (.024 + .104 * min(1.8,length(wind)) + min(.11,length(column.zw)*.04)) / (1 + .014 * range);
                 float3 n = normalize(waveN + rough * float3(ripple.x,0,ripple.y));
                 float shadow = SunMask(i.rws, float3(0,1,0), i.pos.xy);
                 float2 refractUV = clamp(uv + float2(n.x, n.z) * .055 * saturate(path*.5),.001,.999);
@@ -111,9 +123,11 @@ Shader "EarthSandbox/Inland and coastal water"
                 }
 
                 float3 r = reflect(-v, n);
-                float3 sky = lerp(float3(.55,.69,.83), float3(.14,.36,.67), saturate(r.y*1.45));
+                float3 sky = SkyGradient(r);
                 float3 reflected = Reflection(i.rws + float3(0,.055,0), r, sky);
                 float fresnel = .029 + .89 * pow(1 - cosine, 5);
+                float pool = smoothstep(.021,.135, column.y);
+                fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y);
                 float3 deep = lerp(float3(.011,.109,.119),float3(.004,.061,.085),saturate(column.y / 13));
                 deep *= lerp(.53,1.27,shadow);
                 float3 transmittance = exp(-float3(.72,.37,.31)*path);
@@ -121,9 +135,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 result = lerp(result,reflected,fresnel);
                 float shine = pow(saturate(dot(r,_Sunward)),1150);
                 result += shadow * float3(7.4,6.8,5.5) * shine;
-                float foam = saturate(length(column.zw)*.65-1.15) * smoothstep(.49,.84,Noise(p.xz*4 - column.zw*t));
+                float foam = pool * saturate(length(column.zw)*.65-1.15) * smoothstep(.49,.84,Noise(p.xz*4 - column.zw*t));
                 result = lerp(result, float3(.66,.74,.74)*(.4+.6*shadow),foam);
-                result = lerp(result, float3(.54,.67,.8), 1 - exp(-range*.0015));
+                result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));
                 return float4(result,1);
             }
             ENDHLSL

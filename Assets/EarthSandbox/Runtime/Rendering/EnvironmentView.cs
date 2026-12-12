@@ -10,6 +10,8 @@ namespace EarthSandbox
     {
         public readonly Material Land, Lake;
         public readonly ShapeLibrary Shapes;
+        internal readonly Conifer Trees;
+        readonly Sky sky;
         readonly Light sun;
         readonly Fog fog;
         readonly VolumeProfile volume;
@@ -49,6 +51,8 @@ namespace EarthSandbox
             ao.radius.Override(1.2f);
 
             Shapes = new ShapeLibrary();
+            Trees = new Conifer();
+            sky = new Sky(Shapes,camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
@@ -71,7 +75,9 @@ namespace EarthSandbox
         {
             var water = world.Basin.Sample(eye);
             Submerged = water.Depth > .01f && eye.y < water.Level;
-            Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, .22f, .12f));
+            sky.Update(world.Weather,eye);
+            var wind = world.Weather.State.Background / 12;
+            Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalVector("_ESSeason", new Vector4(world.Basin.Shape.Options.Season, 0, 0, 0));
             fog.enabled.value = Submerged;
             fog.meanFreePath.value = Submerged ? 19 : 640;
@@ -81,6 +87,8 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            sky.Dispose();
+            Trees.Dispose();
             Shapes.Dispose();
             Object.Destroy(Land);
             Object.Destroy(Lake);

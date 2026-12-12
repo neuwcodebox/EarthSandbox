@@ -99,3 +99,5 @@
 | Scree | [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) |
 | Bark | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) |
 | Timber | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) |
+
+숲은 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01)의 2K JPG 솔잎 색과 불투명도(`twig_diff`, `twig_alpha`)를 쓴다. [BakeNeedles](../Tools/BakeNeedles.cs)는 두 원본을 `Artifacts/PolyHaven/pine_tree_01_twig_diff.jpg`, `pine_tree_01_twig_alpha.jpg`에서 읽어 잔가지 다발 네 종류를 `Pine.png` 한 장에 굽는다. 큰 줄기와 가지는 지형 시드에서 만든다. [GPU Gems 3의 식생 표현 사례](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis)에서 줄기와 가장자리 흔들림 분리, 잎의 투과광, 거리에 따른 표현 비용을 참고했다.

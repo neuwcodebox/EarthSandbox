@@ -64,8 +64,11 @@ namespace EarthSandbox
 
             public void Execute(int i)
             {
+                // Millimetric runoff belongs to the damp soil response. A separate free
+                // surface at this spacing would bridge neighbouring hollows on a slope.
+                const float film = .029f;
                 var c = Cells[i];
-                if (c.Depth > .0005f)
+                if (c.Depth > film)
                 {
                     float inv = 1 / max(.1f, c.Depth);
                     Output[i] = new float4(Bed[i] + c.Depth, c.Depth, c.X * inv, c.Z * inv);
@@ -79,8 +82,10 @@ namespace EarthSandbox
                 for (int dx = -1; dx <= 1; ++dx)
                 {
                     int j = i + dx + dz * Basin.Side;
-                    if (x + dx < 0 || x + dx >= Basin.Side || j < 0 || j >= Cells.Length || Cells[j].Depth <= .0005f) continue;
-                    level += Cells[j].Depth + Bed[j];
+                    if (x + dx < 0 || x + dx >= Basin.Side || j < 0 || j >= Cells.Length || Cells[j].Depth <= film) continue;
+                    float stage = Cells[j].Depth + Bed[j];
+                    if (Bed[i] + .043f < stage) continue;
+                    level += stage;
                     ++count;
                 }
                 Output[i] = new float4(count == 0 ? Bed[i] - 1.4f : level / count, count == 0 ? -1 : 0, 0, 0);

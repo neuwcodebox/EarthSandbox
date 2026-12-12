@@ -12,6 +12,8 @@ namespace EarthSandbox
         public readonly PhysicsScene Physics;
         public readonly Basin Basin;
         public readonly PieceStore Pieces;
+        public readonly Forest Forest;
+        public readonly Weather Weather;
         public readonly Landscape Land;
         public readonly WaterSurface Surface;
         readonly Scene scene;
@@ -31,6 +33,8 @@ namespace EarthSandbox
                 Basin = new Basin(options);
                 Pieces = new PieceStore(this, view.Shapes);
                 ShoreBuilder.Build(Basin, Pieces);
+                Forest = new Forest(this, view);
+                Weather = new Weather(Basin);
                 Land = new Landscape(this, view.Land);
                 Surface = new WaterSurface(this, view.Lake);
                 UnityEngine.Physics.SyncTransforms();
@@ -40,6 +44,7 @@ namespace EarthSandbox
 
         public void Step(long tick)
         {
+            Weather.Step(tick, SimulationClock.StepSeconds);
             Physics.Simulate(SimulationClock.StepSeconds);
             Basin.Flow(SimulationClock.StepSeconds);
             Tick = tick;
@@ -54,6 +59,7 @@ namespace EarthSandbox
             if (Root) Root.SetActive(false);
             Surface?.Dispose();
             Land?.Dispose();
+            Weather?.Dispose();
             Basin?.Dispose();
             if (!quitting && scene.isLoaded && Application.isPlaying) SceneManager.UnloadSceneAsync(scene);
         }

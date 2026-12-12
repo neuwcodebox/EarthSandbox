@@ -50,6 +50,8 @@ Shader "EarthSandbox/Coastal rock and soil"
             float delta = p.y - waterline + 5 * interior * saturate(-water.g);
             float coast = 1 - smoothstep(-.55,.6, delta - .70 - irregular * .8);
             float wet = 1 - smoothstep(.02,.31, delta + .12 * (gravel - .5));
+            float4 air = AirAt(p.xz);
+            wet = max(wet,air.z);
             float cut = smoothstep(.08,.85, i.extra.x - p.y);
             float rock = 1 - smoothstep(.47,.85,n.y + (irregular - .5) * .4);
             rock = max(rock,smoothstep(1.1,3,i.extra.x - p.y));

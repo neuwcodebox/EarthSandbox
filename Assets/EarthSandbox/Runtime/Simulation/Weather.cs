@@ -1,0 +1,200 @@
+using System;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using static Unity.Mathematics.math;
+
+namespace EarthSandbox
+{
+    [Serializable]
+    public struct WeatherState
+    {
+        public Vector2 Background, TargetWind, Advection;
+        public float Overcast, TargetCover, Humidity, TargetRain, Rain, AirK;
+        public Vector2 Cloud, Gust, GustCentre;
+        public float ShowerRadius, ShowerTime, Shower, GustRadius, GustTime;
+    }
+
+    /// <summary>Resolved wind, rain and soil film on a four-metre grid. No camera input.</summary>
+    public sealed class Weather : IDisposable
+    {
+        public const int Interval = 4, N = Basin.Span/Interval+1, Stride = 4;
+        public NativeArray<float4> Air, WaterWind;
+        public WeatherState State;
+        public double RainVolume { get; private set; }
+        public long Revision { get; private set; }
+        readonly Basin basin;
+        NativeArray<double> tally;
+
+        public Weather(Basin basin)
+        {
+            this.basin = basin;
+            var options = basin.Shape.Options;
+            State.Humidity = options.Climate;
+            State.TargetCover = State.Overcast = .12f + .34f*options.Climate;
+            State.TargetWind = State.Background = new Vector2(2.73f,1.49f);
+            State.AirK = 278 + 8*options.Climate - 10*cos(options.Season*PI*2);
+            State.Advection = new Vector2(basin.Shape.Phase.x,basin.Shape.Phase.y);
+            Air = new NativeArray<float4>(N*N,Allocator.Persistent);
+            WaterWind = new NativeArray<float4>(N*N,Allocator.Persistent);
+            tally = new NativeArray<double>(1,Allocator.Persistent);
+            Map(0);
+        }
+
+        public void Set(Vector2 wind, float cloud, float rain)
+        {
+            State.TargetWind = Vector2.ClampMagnitude(wind,36);
+            State.TargetCover = saturate(cloud);
+            State.TargetRain = saturate(rain);
+        }
+
+        public void Shower(Vector3 centre, float radius, float strength, float seconds)
+        {
+            State.Cloud = new Vector2(centre.x,centre.z);
+            State.ShowerRadius = max(3,radius);
+            State.ShowerTime = seconds;
+            State.Shower = saturate(strength);
+        }
+
+        public void Wind(Vector3 centre, float radius, Vector2 wind, float seconds)
+        {
+            State.GustCentre = new Vector2(centre.x,centre.z);
+            State.Gust = Vector2.ClampMagnitude(wind,48);
+            State.GustRadius = max(3,radius);
+            State.GustTime = seconds;
+        }
+
+        public void Step(long tick, float dt)
+        {
+            State.Background = Vector2.Lerp(State.Background,State.TargetWind,1-exp(-dt*1.4f));
+            State.Advection += State.Background * dt * 1.34f;
+            State.Overcast = lerp(State.Overcast,State.TargetCover,1-exp(-dt*.67f));
+            State.Rain = lerp(State.Rain,State.TargetRain,1-exp(-dt*1.1f));
+            if (State.GustTime > 0) State.GustTime = max(0,State.GustTime-dt);
+            if (State.ShowerTime > 0)
+            {
+                State.ShowerTime = max(0,State.ShowerTime-dt);
+                State.Cloud += State.Background*dt*.28f;
+            }
+            if (tick%Stride != 0) return;
+            Map(tick*dt);
+            if (State.Rain < .01f && State.ShowerTime<=0) return;
+            new Collect
+            {
+                Air = Air, Columns = basin.Water.Cells, Sum = tally, Dt = Stride*dt
+            }.Run();
+            RainVolume += tally[0];
+        }
+
+        static float2 VectorXZ(Vector2 v) => new float2(v.x,v.y);
+
+        void Map(float time)
+        {
+            new WindMap
+            {
+                Flow = VectorXZ(State.Background), Rain = State.Rain,
+                Gust = State.GustTime > 0 ? VectorXZ(State.Gust)*min(1,State.GustTime*2) : default,
+                GustPos = VectorXZ(State.GustCentre), GustScale = max(1,State.GustRadius),
+                Cloud = VectorXZ(State.Cloud), Shower = State.ShowerTime > 0 ? State.Shower*min(1,State.ShowerTime) : 0,
+                CloudSize = max(1,State.ShowerRadius), Terrain = basin.Ground,
+                Grid = Air, Waves = WaterWind, T = time, Dt = Stride*SimulationClock.StepSeconds,
+                Humidity = State.Humidity
+            }.Schedule(Air.Length,256).Complete();
+            Revision++;
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct WindMap : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float> Terrain;
+            public NativeArray<float4> Grid, Waves;
+            public float T, Dt, Humidity, GustScale, CloudSize, Rain, Shower;
+            public float2 Flow, Gust, GustPos, Cloud;
+
+            float Height(float2 p)
+            {
+                int2 k = clamp((int2)round((p+Basin.Radius)*2),0,Basin.GroundSide-1);
+                return Terrain[k.x+k.y*Basin.GroundSide];
+            }
+
+            public void Execute(int i)
+            {
+                float2 p = new float2(i%N,i/N)*Interval-Basin.Radius;
+                float2 air = Flow + Gust*(1-smoothstep(.24f,1f,length(p-GustPos)/GustScale));
+                float2 windward = -normalizesafe(air);
+                float h = Height(p);
+                float obstruction = max((Height(p+windward*8)-h)/8,(Height(p+windward*24)-h)/24);
+                float exposure = lerp(1.14f,.22f,smoothstep(-.26f,.65f,obstruction));
+                float gust = 1+.17f*sin(dot(p,new float2(.11f,.073f))-T*1.54f) +
+                    .087f*sin(dot(p,new float2(.31f,.21f))+T*2.47f);
+                float2 target = air*(exposure*gust);
+                float2 local = T==0 ? target : lerp(Grid[i].xy,target,1-exp(-5.5f*Dt));
+                float2 lag = T==0 ? target : lerp(Waves[i].xy,local,1-exp(-.74f*Dt));
+                float d = length(p-Cloud-Flow*1.13f)/CloudSize;
+                float rain = max(Rain,Shower*(1-smoothstep(.47f,1,d)));
+                float wet = T==0 ? .112f*Humidity : Grid[i].z;
+                wet = saturate(wet+Dt*(rain*.286f-(1-rain)*(.007f+(1-Humidity)*.008f+.00047f*length(local))));
+                Grid[i] = new float4(local,wet,rain);
+                Waves[i] = new float4(lag,exposure,h);
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Collect : IJob
+        {
+            [ReadOnly] public NativeArray<float4> Air;
+            public NativeArray<Column> Columns;
+            [WriteOnly] public NativeArray<double> Sum;
+            public float Dt;
+            public void Execute()
+            {
+                double total = 0;
+                for (int z=0; z<Basin.Side; ++z)
+                for (int x=0; x<Basin.Side; ++x)
+                {
+                    float4 c = Air[((x+2)/Interval)+((z+2)/Interval)*N];
+                    if (c.w<.001f) continue;
+                    int i = x + z*Basin.Side;
+                    var v = Columns[i];
+                    // Accelerated shower. Soil first absorbs the film, then sheds part of the rainfall.
+                    float runoff = v.Depth>.001f ? 1 : .48f*smoothstep(.74f,1,c.z);
+                    if (runoff<=0) continue;
+                    float old = v.Depth;
+                    v.Depth += Dt*.00047f*runoff*c.w;
+                    total += v.Depth-old;
+                    Columns[i] = v;
+                }
+                Sum[0]=total;
+            }
+        }
+
+        public static int Index(float x, float z) =>
+            clamp((int)round((x+Basin.Radius)/Interval),0,N-1) +
+            clamp((int)round((z+Basin.Radius)/Interval),0,N-1)*N;
+
+        public float4 At(Vector3 p) => Air[Index(p.x,p.z)];
+
+        public Vector3 WindAt(Vector3 p)
+        {
+            int k = Index(p.x,p.z);
+            var local = Air[k];
+            float h = max(0,p.y-WaterWind[k].w);
+            float shear = smoothstep(7,114,h);
+            float u = lerp(local.x,State.Background.x*1.41f,shear);
+            float v = lerp(local.y,State.Background.y*1.41f,shear);
+            float jet = 22*smoothstep(980,9700,p.y)*exp(-abs(p.y-11300)*.000057f);
+            return new Vector3(u+jet,0,v-.41f*jet);
+        }
+
+        public float Ambient(Vector3 p) => max(208,State.AirK-.006f*max(0,p.y));
+
+        public void Dispose()
+        {
+            if (Air.IsCreated) Air.Dispose();
+            if (WaterWind.IsCreated) WaterWind.Dispose();
+            if (tally.IsCreated) tally.Dispose();
+        }
+    }
+}
