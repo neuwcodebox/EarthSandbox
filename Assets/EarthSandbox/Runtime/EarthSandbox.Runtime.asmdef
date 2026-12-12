@@ -3,6 +3,8 @@
     "rootNamespace": "EarthSandbox",
     "references": [
         "Unity.InputSystem",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.HighDefinition.Runtime",
         "Unity.Burst",
