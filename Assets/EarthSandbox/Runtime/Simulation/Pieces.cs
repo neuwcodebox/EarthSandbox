@@ -27,6 +27,8 @@ namespace EarthSandbox
         public float SupportedFraction = 1;
         public float Submerged, LastImpact, Deflection;
         public float ContactTime = -100;
+        internal Vector3 LastContact;
+        internal int LastTarget = -1;
         public bool Removed, InWater;
         public long LastEntry = -60;
         public float StrainRate;

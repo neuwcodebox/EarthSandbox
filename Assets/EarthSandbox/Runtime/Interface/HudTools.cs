@@ -151,7 +151,7 @@ namespace EarthSandbox
             {
                 pointName.text=selection.Water ? "수면 관측점" : "지표 관측점";
                 string layer=strata[(int)w.Terrain.Stratum(p.x,p.z,bed)];
-                details.text=$"지층    {layer}\n바닥 높이    {bed:0.00} m\n수심    {water.Depth:0.00} m\n유속    {water.Current.magnitude:0.00} m/s\n풍속    {wind.magnitude:0.0} m/s\n기온    {w.Weather.Ambient(p)-273.15f:0.0} °C";
+                details.text=$"지층    {layer}\n바닥 높이    {bed:0.00} m\n수심    {water.Depth:0.00} m\n유속    {water.Current.magnitude:0.00} m/s\n부유 토사    {water.Silt*100:0.00} %\n풍속    {wind.magnitude:0.0} m/s\n기온    {w.Weather.Ambient(p)-273.15f:0.0} °C";
             }
         }
     }

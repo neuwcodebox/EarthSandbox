@@ -116,7 +116,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float2 advected = p.xz + .63*waterNoise - column.zw*.23;
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
                 float agitation = surface.r;
-                float dirt = surface.g*surface.g;
+                float dirt = surface.g*surface.g*saturate(4.7/(.84+column.y));
                 float2 ripple = Slopes(p.xz, t, column.zw, wind);
                 if (rain>.005 && range < 75)
                 {

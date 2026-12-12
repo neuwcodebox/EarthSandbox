@@ -138,7 +138,11 @@ namespace EarthSandbox
         void Resolve(Strike hit)
         {
             var p=hit.Source;
-            if (p.Removed || p.ContactTime+.077f>world.Seconds && hit.Speed<p.LastImpact*.85f) return;
+            int other=hit.Target?.Id ?? -1;
+            if (p.Removed || p.LastTarget==other && p.ContactTime+.077f>world.Seconds &&
+                (p.LastContact-hit.Point).sqrMagnitude<.21f && hit.Speed<p.LastImpact*1.3f) return;
+            p.LastContact=hit.Point;
+            p.LastTarget=other;
             p.LastImpact=hit.Speed;
             p.ContactTime=world.Seconds;
             var target=hit.Target;
@@ -147,8 +151,21 @@ namespace EarthSandbox
             float radius=Mathf.Clamp(Mathf.Pow(p.Volume,1f/3f)*.52f,.034f,8);
             var surface=world.Basin.Sample(hit.Point);
             bool atBed=target==null && hit.Point.y<surface.Level-.05f && surface.Depth>.05f;
+            if (atBed && !p.InWater && hit.Velocity.y<-.56f && p.LastEntry+8<world.Tick)
+            {
+                // A sloping bank can meet a face before any of its vertices enter the
+                // same wet cell. The confirmed submerged point bounds the crossing time.
+                Vector3 entry=new Vector3(hit.Point.x,surface.Level,hit.Point.z);
+                float phase=1-(surface.Level-hit.Point.y)/(-hit.Velocity.y*SimulationClock.StepSeconds);
+                world.Events.Add(Occurrence.Entry,entry,hit.Velocity,radius,energy,p.Id,Vector3.up,phase);
+                p.LastEntry=world.Tick;
+                p.InWater=true;
+                p.Moisture=1;
+                world.Pieces.Redraw(p);
+            }
             world.Events.Add(atBed ? Occurrence.BedHit : Occurrence.Contact,hit.Point,hit.Velocity,radius,
                 energy,p.Id,hit.Normal);
+            if (atBed) world.Sediment.Stir(hit.Point,radius,energy);
             if (target!=null && target.Attached)
             {
                 float shock=energy/Mathf.Max(1,target.Mass);

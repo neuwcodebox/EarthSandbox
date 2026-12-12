@@ -76,6 +76,13 @@ Shader "EarthSandbox/Coastal rock and soil"
             stone *= float3(.71,.96,1.25) * (1.04 - .26 * smoothstep(.73,1,seam) * patches);
             stone *= .86 + broad * .45 + .28 * (moss.g-.2);
             float3 colour = lerp(ground, stone, rock);
+            float4 sediment = SurfaceAt(p.xz)*interior;
+            float raised = smoothstep(.035,.31,p.y-i.extra.x);
+            float3 fill = soil*float3(1.28,.93,.66) * (.83+.44*gravel);
+            colour = lerp(colour,fill,raised*(.87+.13*patches));
+            float3 sand = float3(.34,.224,.14)*(.68+irregular*.61+soil.r*.61);
+            colour = lerp(colour, sand, sediment.b*(.68+.29*patches));
+            colour = lerp(colour, lerp(soil,stone,.37),sediment.a*.72);
             float snow = smoothstep(188,266,p.y+103*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
             colour = lerp(colour, float3(.84,.87,.91), snow);
             colour *= lerp(1,.49,wet);

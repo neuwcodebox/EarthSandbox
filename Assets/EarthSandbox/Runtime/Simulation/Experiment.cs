@@ -23,6 +23,7 @@ namespace EarthSandbox
         public readonly Landscape Land;
         public readonly WaterSurface Surface;
         public readonly Aeration Aeration;
+        public readonly Sediment Sediment;
         readonly Scene scene;
         bool disposed;
         public long Tick { get; private set; }
@@ -47,8 +48,9 @@ namespace EarthSandbox
                 Events = new Signals(Basin,Weather);
                 Land = new Landscape(this, view.Land);
                 Aeration = new Aeration(Basin.Water);
-                Surface = new WaterSurface(this, view.Lake);
                 Terrain = new Earthworks(Basin,Land);
+                Sediment = new Sediment(Basin,Terrain);
+                Surface = new WaterSurface(this, view.Lake);
                 Dynamics = new Dynamics(this);
                 Actions = new Actions(this);
                 UnityEngine.Physics.SyncTransforms();
@@ -64,6 +66,7 @@ namespace EarthSandbox
             int start=Events.Count;
             Actions.Step(dt);
             Weather.Step(tick,dt);
+            Sediment.Step(tick);
             Dynamics.Before(dt);
             Physics.Simulate(dt);
             Dynamics.After();
@@ -81,6 +84,7 @@ namespace EarthSandbox
             Dynamics?.Dispose();
             Surface?.Dispose();
             Aeration?.Dispose();
+            Sediment?.Dispose();
             Land?.Dispose();
             Weather?.Dispose();
             Basin?.Dispose();

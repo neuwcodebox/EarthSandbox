@@ -27,7 +27,7 @@ namespace EarthSandbox
                         block.Size.x*.468f,block.Size.y*.644f));
                     break;
                 case Example.Immersion:
-                    game.Eye.SetView(b.Lake+new Vector3(-5,2.4f,-12),b.Lake+new Vector3(0,1.43f,0),61);
+                    game.Eye.SetView(b.Lake+new Vector3(-2,2,-9),b.Lake+new Vector3(0,1.52f,0),49);
                     input.Submit(new Intervention(Tool.Stone,b.Lake+new Vector3(-2,5.6f,0),.8f)
                         { Rotation=Quaternion.Euler(0,29,0) });
                     input.Submit(new Intervention(Tool.Log,b.Lake+new Vector3(2,5.6f,0),1.64f)

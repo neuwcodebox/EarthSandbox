@@ -141,6 +141,22 @@ namespace EarthSandbox
             return region;
         }
 
+        // Bilinear basis for a one-metre water column on the half-metre land lattice.
+        // 1 + 4/2 + 4/4 samples x 0.25 m² integrates to exactly one square metre.
+        internal float Exchange(int x,int z,float amount)
+        {
+            int gx=2*x,gz=2*z;
+            float volume=Modify(gx,gz,amount);
+            for (int j=-1;j<=1;j+=2)
+            {
+                volume+=Modify(gx+j,gz,.5f*amount);
+                volume+=Modify(gx,gz+j,.5f*amount);
+                volume+=Modify(gx+j,gz-1,.25f*amount);
+                volume+=Modify(gx+j,gz+1,.25f*amount);
+            }
+            return volume*.25f;
+        }
+
         // Bed changes are incremental so an occupied column keeps its solid displacement.
         internal float Modify(int gx,int gz,float dh)
         {
