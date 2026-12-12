@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace EarthSandbox
+{
+    public enum PieceKind { Rock, Shingle, Clod, Log, Post, Beam, Board, Tree, Stump, Concrete, Metal, Glass, Ice }
+    public enum Fixing { Free, Resting, Rooted, Fixed, Supported }
+
+    /// <summary>Persistent identity and material state outlive the switch from attached to mobile.</summary>
+    public sealed class Piece
+    {
+        public readonly int Id, Variant;
+        public readonly PieceKind Kind;
+        public readonly Vector3 Size;
+        public readonly ShapeLibrary.Shape Shape;
+        public readonly Transform Node;
+        public readonly MeshRenderer Renderer;
+        public readonly Collider Collider;
+        public readonly float Volume, Density;
+        public readonly Vector3 Origin;
+        public readonly Quaternion Basis;
+        public int Left = -1, Right = -1;
+        public Rigidbody Body { get; internal set; }
+        public Fixing Support;
+        public float Temperature = 288, Moisture = .12f, Char, Damage, Fuel = 1;
+        public bool Removed;
+        public float Mass => Volume * Density;
+        public Vector3 Position => Node.position;
+        public Quaternion Rotation => Node.rotation;
+        public bool Wood => Kind >= PieceKind.Log && Kind <= PieceKind.Stump;
+        public bool Mobile => Body && !Body.isKinematic;
+
+        internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
+            Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent)
+        {
+            Id = id;
+            Kind = kind;
+            Variant = variant;
+            Size = size;
+            Support = support;
+            Origin = position;
+            Basis = rotation;
+            Shape = shapes.For(kind, variant);
+            Density = kind switch
+            {
+                PieceKind.Clod => 1550, PieceKind.Glass => 2480, PieceKind.Concrete => 2290,
+                PieceKind.Metal => 7800, PieceKind.Ice => 916, _ => Wood ? 600 : 2630
+            };
+            Volume = Shape.Fill * size.x * size.y * size.z;
+
+            GameObject go;
+            if (kind == PieceKind.Tree)
+            {
+                go = new GameObject("Trunk");
+                go.transform.SetParent(parent, false);
+            }
+            else
+            {
+                go = Landscape.Attach(parent, Shape.Mesh, shapes.Material);
+                Renderer = go.GetComponent<MeshRenderer>();
+            }
+            Node = go.transform;
+            Node.SetPositionAndRotation(position, rotation);
+            Node.localScale = size;
+            if (kind == PieceKind.Tree)
+            {
+                var capsule = go.AddComponent<CapsuleCollider>();
+                capsule.radius = .46f;
+                capsule.height = 1;
+                Collider = capsule;
+            }
+            else if (kind == PieceKind.Rock || kind == PieceKind.Shingle || kind == PieceKind.Clod
+                || kind == PieceKind.Post || kind == PieceKind.Log || kind == PieceKind.Stump)
+            {
+                var mesh = go.AddComponent<MeshCollider>();
+                mesh.convex = true;
+                Collider = mesh;
+            }
+            else Collider = go.AddComponent<BoxCollider>();
+        }
+
+        public void Paint(MaterialPropertyBlock block)
+        {
+            if (!Renderer) return;
+            int finish = Kind switch
+            {
+                PieceKind.Log or PieceKind.Post or PieceKind.Stump => 1,
+                PieceKind.Beam or PieceKind.Board => 2, PieceKind.Metal => 3, PieceKind.Glass => 4,
+                PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
+            };
+            block.SetVector("_ESFinish", new Vector4(finish, (Id * .618034f) % 1, Moisture, Char));
+            block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
+            Renderer.SetPropertyBlock(block);
+        }
+    }
+
+    public sealed class PieceStore
+    {
+        readonly ShapeLibrary shapes;
+        readonly Transform root;
+        readonly Dictionary<Collider, Piece> lookup = new Dictionary<Collider, Piece>();
+        readonly List<Piece> parts = new List<Piece>();
+        readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+        public IReadOnlyList<Piece> All => parts;
+        public int Count => parts.Count;
+        public Piece this[int id] => id >= 0 && id < parts.Count ? parts[id] : null;
+        public Piece Find(Collider c) => c && lookup.TryGetValue(c, out var piece) && !piece.Removed ? piece : null;
+        public Piece Headstone { get; internal set; }
+        public Piece PierEnd { get; internal set; }
+
+        public PieceStore(Experiment world, ShapeLibrary library)
+        {
+            shapes = library;
+            root = world.Root.transform;
+        }
+
+        public Piece Add(PieceKind kind, Vector3 position, Vector3 size, Quaternion rotation,
+            Fixing fixing, int variant = 0, int left = -1, int right = -1)
+        {
+            var piece = new Piece(parts.Count, kind, variant, position, rotation, size, fixing, shapes, root)
+            {
+                Left = left, Right = right
+            };
+            parts.Add(piece);
+            lookup.Add(piece.Collider, piece);
+            piece.Paint(block);
+            return piece;
+        }
+
+        public void Redraw(Piece piece) => piece.Paint(block);
+    }
+}

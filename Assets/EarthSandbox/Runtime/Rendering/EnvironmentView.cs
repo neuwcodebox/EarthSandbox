@@ -9,6 +9,7 @@ namespace EarthSandbox
     public sealed class EnvironmentView : IDisposable
     {
         public readonly Material Land, Lake;
+        public readonly ShapeLibrary Shapes;
         readonly Light sun;
         readonly Fog fog;
         readonly VolumeProfile volume;
@@ -47,6 +48,7 @@ namespace EarthSandbox
             ao.intensity.Override(.9f);
             ao.radius.Override(1.2f);
 
+            Shapes = new ShapeLibrary();
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
@@ -79,6 +81,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            Shapes.Dispose();
             Object.Destroy(Land);
             Object.Destroy(Lake);
         }

@@ -11,6 +11,7 @@ namespace EarthSandbox
         public readonly GameObject Root;
         public readonly PhysicsScene Physics;
         public readonly Basin Basin;
+        public readonly PieceStore Pieces;
         public readonly Landscape Land;
         public readonly WaterSurface Surface;
         readonly Scene scene;
@@ -28,6 +29,8 @@ namespace EarthSandbox
             try
             {
                 Basin = new Basin(options);
+                Pieces = new PieceStore(this, view.Shapes);
+                ShoreBuilder.Build(Basin, Pieces);
                 Land = new Landscape(this, view.Land);
                 Surface = new WaterSurface(this, view.Lake);
                 UnityEngine.Physics.SyncTransforms();
