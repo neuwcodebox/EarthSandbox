@@ -155,6 +155,52 @@ namespace EarthSandbox.Tests
             Assert.Less(bounce, direct * .1f);
         }
 
+        [Test]
+        public void AnObliqueFrontTurnsTowardTheNormalOnAShallowShelf()
+        {
+            // A plane pulse starts along a 30 degree normal. Observe its
+            // first transmitted maximum, before it can return from the walls.
+            const int width=108, height=112, middle=height/2, edge=52;
+            const float step=.5f;
+            using var grid=new WaterGrid(width,height,step) { Friction=0 };
+            for (int z=0, i=0;z<height;z++)
+            for (int x=0;x<width;x++,i++)
+            {
+                float distance=step*(.8660254f*(x-24)+.5f*(z-middle));
+                grid.Fill(i,x<edge ? -2f : -.5f,.006f*Mathf.Exp(-distance*distance/3));
+            }
+            // Measure both components of the arrival-time gradient over 4 m.
+            int[] stations={42+middle*width,62+middle*width};
+            int[] offset={-4,4,-4*width,4*width};
+            float[,] head=new float[2,4], at=new float[2,4];
+            for (int n=1;n*Dt<=6.5f;n++)
+            {
+                grid.Step(Dt);
+                for (int k=0;k<2;k++)
+                for (int j=0;j<4;j++)
+                {
+                    float h=grid.Surface(stations[k]+offset[j]);
+                    if (h<=head[k,j]) continue;
+                    head[k,j]=h;
+                    at[k,j]=n*Dt;
+                }
+            }
+
+            for (int k=0;k<2;k++)
+            {
+                for (int j=0;j<4;j++)
+                    Assert.Greater(head[k,j],.001f,"The pulse must reach each station");
+                float dx=at[k,1]-at[k,0], dz=at[k,3]-at[k,2];
+                float bearing=Mathf.Atan2(dz,dx)*Mathf.Rad2Deg;
+                float speed=4/Mathf.Sqrt(dx*dx+dz*dz);
+                float depth=k==0 ? 2 : .5f;
+                float expected=Mathf.Asin(.5f*Mathf.Sqrt(depth/2))*Mathf.Rad2Deg;
+                TestContext.WriteLine($"h={depth} m, angle {bearing:F2}°, speed {speed:F3} m/s");
+                Assert.AreEqual(expected,bearing,3,"Front direction from the surface crests");
+                Assert.AreEqual(Mathf.Sqrt(9.81f*depth),speed,.2f);
+            }
+        }
+
         [TestCase(2f)]
         [TestCase(.5f)]
         public void LongPulseReflectsAtDepthDependentTime(float depth)
