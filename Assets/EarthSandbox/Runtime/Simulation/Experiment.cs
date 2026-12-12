@@ -56,7 +56,7 @@ namespace EarthSandbox
                 Forest = new Forest(this, view);
                 Events = new Signals(Basin,Weather);
                 Land = new Landscape(this, view.Land);
-                Aeration = new Aeration(Basin.Water);
+                Aeration = new Aeration(Basin);
                 Terrain = new Earthworks(Basin,Land);
                 Sediment = new Sediment(Basin,Terrain);
                 Surface = new WaterSurface(this, view.Lake);

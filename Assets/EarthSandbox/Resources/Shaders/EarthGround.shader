@@ -100,15 +100,18 @@ Shader "EarthSandbox/Coastal rock and soil"
             stone *= 1-.66*joint.x;
             float3 colour = lerp(ground, stone, rock);
             float4 sediment = SurfaceAt(p.xz)*interior;
+            float layer=(sediment.b*255-128)/127*interior;
+            float soak=saturate(sediment.a*(1.23+.6*(gravel-.5))-.16);
+            wet=max(wet,soak);
             float raised = smoothstep(.035,.31,p.y-i.extra.x);
             float3 fill = soil*float3(1.28,.93,.66) * (.83+.44*gravel);
             colour = lerp(colour,fill,raised*(.87+.13*patches));
             float3 sand = float3(.34,.224,.14)*(.68+irregular*.61+soil.r*.61);
-            colour = lerp(colour, sand, sediment.b*(.68+.29*patches));
-            colour = lerp(colour, lerp(soil,stone,.37),sediment.a*.72);
+            colour = lerp(colour, sand, saturate(layer)*(.68+.29*patches));
+            colour = lerp(colour, lerp(soil,stone,.37),saturate(-layer)*.72);
             float snow = smoothstep(188,266,p.y+103*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
             colour = lerp(colour, float3(.84,.87,.91), snow);
-            colour *= lerp(1,.62,wet);
+            colour *= lerp(1,.49,wet);
             float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;
             perturb+=drift*gravelBar*(TEX(_ESScreeN,q*.68+.37*irregular).xy*2-1)*.8;
             float3 fineN = float3(perturb.x, 0, perturb.y);
@@ -158,6 +161,13 @@ Shader "EarthSandbox/Coastal rock and soil"
                 }
             }
             float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);
+            if (_ESView.y<.5 && wet>.14 && delta>-.06)
+            {
+                float3 eye=normalize(-i.rws);
+                float3 dampN=normalize(lerp(n,normal,.36));
+                float fresnel=.018+.18*pow(1-saturate(dot(eye,dampN)),5);
+                lit+=SkyGradient(reflect(-eye,dampN))*wet*wet*fresnel*i.extra.y*(.42+.55*patches);
+            }
             lit+=glowing*saturate(1-length(i.rws)*.0016);
             [branch] if (_WorldSpaceCameraPos.y>780)
                 lit=Orbital(normalize(i.rws),_WorldSpaceCameraPos,lit);

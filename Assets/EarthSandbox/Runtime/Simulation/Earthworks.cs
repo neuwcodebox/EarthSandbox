@@ -188,6 +188,8 @@ namespace EarthSandbox
             {
                 int water = gx/2 + (gz/2)*Basin.Side;
                 basin.Water.Bed[water] += next-h;
+                if (Mathf.Abs(next-h)>.15f && basin.Water.Cells[water].Depth<=.012f)
+                    basin.BankWetness[water]=0;
             }
             ChangedVertices?.Add(k);
             tiles?.Mark(gx,gz);

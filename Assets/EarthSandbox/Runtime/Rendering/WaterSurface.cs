@@ -16,6 +16,7 @@ namespace EarthSandbox
         readonly Texture2D field, foam;
         readonly Aeration aeration;
         readonly Sediment sediment;
+        readonly NativeArray<byte> bank;
         readonly WaterGrid water;
         long version = -1;
 
@@ -24,6 +25,7 @@ namespace EarthSandbox
             water = world.Basin.Water;
             aeration = world.Aeration;
             sediment = world.Sediment;
+            bank = world.Basin.BankWetness;
             foam = new Texture2D(Basin.Side,Basin.Side,TextureFormat.RGBA32,false,true)
             {
                 name = "Surface foam and mineral load", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
@@ -65,7 +67,8 @@ namespace EarthSandbox
             new Pack
             {
                 Bed = water.Bed, Cells = water.Cells, Output = field.GetRawTextureData<float4>(),
-                Froth = aeration.Foam, Deposit = sediment.LayerDepth, Optics = foam.GetRawTextureData<Color32>()
+                Froth = aeration.Foam, Deposit = sediment.LayerDepth, Bank = bank,
+                Optics = foam.GetRawTextureData<Color32>()
             }.Schedule(water.Cells.Length, 512).Complete();
             field.Apply(false, false);
             foam.Apply(false, false);
@@ -80,6 +83,7 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Column> Cells;
             [WriteOnly] public NativeArray<float4> Output;
             [ReadOnly] public NativeArray<float> Froth, Deposit;
+            [ReadOnly] public NativeArray<byte> Bank;
             [WriteOnly] public NativeArray<Color32> Optics;
 
             public void Execute(int i)
@@ -89,8 +93,10 @@ namespace EarthSandbox
                 const float film = .029f;
                 var c = Cells[i];
                 float mineral = c.Silt>0 ? 1-exp(-338*c.Silt/max(.01f,c.Depth)) : 0;
-                Optics[i] = new Color32((byte)(255*saturate(Froth[i])),(byte)(255*sqrt(mineral)),
-                    (byte)(255*saturate(Deposit[i]*42)),(byte)(255*saturate(-Deposit[i]*28)));
+                // Erosion and deposition are opposite signs of the same layer.
+                float layer=Deposit[i];
+                byte grade=(byte)(128+round(127*clamp(layer*(layer>0 ? 42 : 28),-1,1)));
+                Optics[i]=new Color32((byte)(255*saturate(Froth[i])),(byte)(255*sqrt(mineral)),grade,Bank[i]);
                 if (c.Depth > film)
                 {
                     // Flux lives on faces. Interpolate it to the same point as depth.

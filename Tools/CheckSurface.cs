@@ -58,6 +58,61 @@ public static class CheckSurface
         return count==0 ? "" : $" diagonal={count} meanGap={former/count:F3}->{current/count:F3} crest={corrected:F3}";
     }
 
+    public static string Pour(int seed)
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.ReturnToLive();
+        g.ReturnToOriginal();
+        var options=WorldOptions.Default;
+        options.Seed=seed;
+        g.Generate(options);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var p=Source(w.Basin);
+        g.Eye.SetView(p+new Vector3(-4.8f,3.92f,-8.61f),p+new Vector3(0,-.53f,-1.2f),48);
+        if (!w.Actions.Submit(new Intervention(Tool.Pour,p,1.73f,4.4f) { Duration=1.4f }))
+            throw new Exception("Runoff rejected");
+        return p.ToString("F3");
+    }
+
+    static Vector3 Source(Basin b)
+    {
+        const float x=84;
+        float z=-183;
+        while (z<48 && b.Height(x,z)<b.Shape.Stage(z)+2.35f) z+=1;
+        return new Vector3(x,b.Height(x,z),z);
+    }
+
+    public static async Task<string> Drain(int seed)
+    {
+        var log=new StringBuilder(Pour(seed)+"\n");
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var w=g.World;
+        var b=w.Basin;
+        var p=Source(b);
+        int i=Basin.Cell(p.x,p.z);
+        double initial=b.Water.Volume();
+        foreach (int tick in new[]{0,12,80,100,161,220,366,540,840,1260,1728,2260})
+        {
+            while (w.Tick<tick)
+            {
+                g.AdvanceOne();
+                if (w.Tick%60==0) await Task.Yield();
+            }
+            var error=b.Water.Volume()-initial+w.Thermal.HeldWater-w.Actions.WaterAdded-w.Weather.RainVolume-
+                b.SpringVolume-b.Water.BoundaryVolume;
+            int n=0;
+            for (int a=-8;a<=8;a++)
+            for (int c=-8;c<=8;c++)
+            {
+                int j=i+a+Basin.Side*c;
+                if (b.Water.Cells[j].Depth<.012f && b.BankWetness[j]>0) n++;
+            }
+            log.AppendLine($"{tick} depth={b.Water.Cells[i].Depth:F4} damp={b.BankWetness[i]} saturated dry cells={n} add={w.Actions.WaterAdded:F3} residual={error:F6}m3");
+        }
+        return log.ToString();
+    }
+
     public static async Task<string> Overwash(int seed)
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

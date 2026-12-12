@@ -24,6 +24,8 @@ namespace EarthSandbox
         public readonly WaterGrid Water;
         public readonly Vector3 Lake, Bluff, Pier, Outlet, Mouth, Grove;
         public NativeArray<float> Ground, Original;
+        // Local saturation of the exposed bed. This is a surface property, never mobile water.
+        public NativeArray<byte> BankWetness;
         public double SpringVolume { get; private set; }
 
         public Basin(WorldOptions options)
@@ -32,6 +34,7 @@ namespace EarthSandbox
             Water = new WaterGrid(Side, Side, 1) { SeaBoundary = true, Friction = .12f };
             Ground = new NativeArray<float>(GroundSide * GroundSide, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             Original = new NativeArray<float>(Ground.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            BankWetness = new NativeArray<byte>(Side * Side, Allocator.Persistent);
             try
             {
                 new Generate { Values = Ground, Model = Shape }.Schedule(Ground.Length, 256).Complete();
@@ -40,7 +43,11 @@ namespace EarthSandbox
                 {
                     float stage = Shape.Stage(z - Radius);
                     for (int x = 0; x < Side; x++)
-                        Water.Fill(x + z * Side, Ground[2 * x + 2 * z * GroundSide], stage);
+                    {
+                        int i=x+z*Side;
+                        Water.Fill(i, Ground[2*x+2*z*GroundSide],stage);
+                        if (Water.Cells[i].Depth>.012f) BankWetness[i]=255;
+                    }
                 }
                 Lake = new Vector3(Shape.Lake.x, Shape.Level, Shape.Lake.y);
                 Bluff = FindBank(Lake.z + Shape.Radius.y * .035f, -1, Shape.Level);
@@ -156,6 +163,7 @@ namespace EarthSandbox
         {
             if (Original.IsCreated) Original.Dispose();
             if (Ground.IsCreated) Ground.Dispose();
+            if (BankWetness.IsCreated) BankWetness.Dispose();
             Water.Dispose();
         }
 

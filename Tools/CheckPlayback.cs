@@ -46,6 +46,7 @@ public static class CheckPlayback
         public readonly float Cover;
         public readonly double Volume,Occupied,HeatWater;
         public readonly float[] Ground,Depth,Bed;
+        public readonly byte[] Damp;
         public readonly Part[] Pieces;
         public readonly Signal[] Events;
         public readonly Reading? Gauge;
@@ -58,6 +59,7 @@ public static class CheckPlayback
             Cover=w.Forest.Cover;
             Ground=w.Basin.Ground.ToArray();
             Bed=w.Basin.Water.Bed.ToArray();
+            Damp=w.Basin.BankWetness.ToArray();
             var water=w.Basin.Water.Cells;
             Depth=new float[water.Length];
             for (int i=0;i<Depth.Length;i++) Depth[i]=water[i].Depth;
@@ -127,6 +129,7 @@ public static class CheckPlayback
                 if (basin.Ground[i]!=Ground[i]) throw new Exception($"ground {Tick} #{i}");
             for (int i=0;i<Depth.Length;i++)
             {
+                if (Damp[i]!=basin.BankWetness[i]) throw new Exception($"bank {Tick} #{i}");
                 if (Bed[i]!=basin.Water.Bed[i]) throw new Exception($"bed {Tick} #{i}");
                 max=Mathf.Max(max,Mathf.Abs(basin.Water.Cells[i].Depth-Depth[i]));
             }

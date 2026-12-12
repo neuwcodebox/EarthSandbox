@@ -16,7 +16,11 @@ namespace EarthSandbox
         const int Land=Basin.GroundSide*Basin.GroundSide;
         struct Change
         {
-            public int Index;
+            // The 385×385 cell ID fits in 24 bits. Store bank saturation
+            // in the remaining byte so a changed column still costs 32 bytes.
+            public int Cell;
+            public int Index => Cell & 0xffffff;
+            public byte Wet => (byte)((uint)Cell>>24);
             public float Bed,Foam,Layer;
             public Column Water;
         }
@@ -65,6 +69,7 @@ namespace EarthSandbox
                 r.Native(water.Bed);
                 r.Native(water.Cells);
                 r.Native(w.Aeration.Foam);
+                r.Native(b.BankWetness);
                 r.Native(w.Sediment.LayerDepth);
             }
             else
@@ -92,7 +97,7 @@ namespace EarthSandbox
             Edits.Clear();
             var collect=new Collect
             {
-                Cells=water.Cells, Bed=water.Bed, Foam=w.Aeration.Foam, Layer=w.Sediment.LayerDepth,
+                Cells=water.Cells, Bed=water.Bed, Foam=w.Aeration.Foam, Layer=w.Sediment.LayerDepth, Bank=b.BankWetness,
                 Previous=reference, Out=changes,Count=count,Key=r.Key,Load=!r.Write
             };
             if (r.Write) collect.Run();
@@ -127,6 +132,7 @@ namespace EarthSandbox
         {
             public NativeArray<Column> Cells;
             public NativeArray<float> Bed,Foam,Layer;
+            public NativeArray<byte> Bank;
             public NativeArray<Change> Previous,Out;
             public NativeArray<int> Count;
             public bool Key,Load;
@@ -142,6 +148,7 @@ namespace EarthSandbox
                         Bed[a.Index]=a.Bed;
                         Foam[a.Index]=a.Foam;
                         Layer[a.Index]=a.Layer;
+                        Bank[a.Index]=a.Wet;
                     }
                     return;
                 }
@@ -150,12 +157,12 @@ namespace EarthSandbox
                 {
                     var x=Cells[k];
                     var p=Previous[k];
-                    if (!Key && p.Bed==Bed[k] && math.abs(p.Water.Depth-x.Depth)<.00025f &&
+                    if (!Key && p.Bed==Bed[k] && p.Wet==Bank[k] && math.abs(p.Water.Depth-x.Depth)<.00025f &&
                         (p.Water.Depth>.029f)==(x.Depth>.029f) &&
                         math.abs(p.Water.X-x.X)<.0008f && math.abs(p.Water.Z-x.Z)<.0008f &&
                         math.abs(p.Water.Silt-x.Silt)<.0000005f && math.abs(p.Foam-Foam[k])<.003f &&
                         math.abs(p.Layer-Layer[k])<.00005f) continue;
-                    var a=new Change { Index=k,Water=x,Bed=Bed[k],Foam=Foam[k],Layer=Layer[k] };
+                    var a=new Change { Cell=k | (Bank[k]<<24),Water=x,Bed=Bed[k],Foam=Foam[k],Layer=Layer[k] };
                     Previous[k]=a;
                     if (!Key) Out[n++]=a;
                 }

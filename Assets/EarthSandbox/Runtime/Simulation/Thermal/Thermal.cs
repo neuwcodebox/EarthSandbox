@@ -91,7 +91,8 @@ namespace EarthSandbox
                 fertility=(.38f+.62f*patch)*(.48f+world.Forest.Cover*.52f);
                 if (world.Settlement.Cleared(point.x,point.z)) fertility=0;
             }
-            return new HeatState(ambient,Max(air.z,.061f+.173f*weather.State.Humidity),fertility);
+            float damp=Max(air.z,basin.BankWetness[i]/255f);
+            return new HeatState(ambient,Max(damp,.061f+.173f*weather.State.Humidity),fertility);
         }
 
         ref Cell Wake(int i)
@@ -242,6 +243,7 @@ namespace EarthSandbox
                 }
                 float gone=HeatTransfer.Advance(ref c.Heat,input,Dt,ambient,weather.State.Humidity,speed,
                     air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
+                if (gone>0) basin.BankWetness[i]=(byte)Min(basin.BankWetness[i],RoundToInt(c.Heat.Moisture*255));
                 c.Steam=Clamp01(c.Steam+gone*4);
                 Pool(i,p,ref c);
             }

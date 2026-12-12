@@ -13,12 +13,14 @@ namespace EarthSandbox
     {
         const int N=Basin.Side, Stride=3;
         readonly WaterGrid water;
+        readonly NativeArray<byte> bank;
         NativeArray<float> previous;
         public NativeArray<float> Foam;
 
-        public Aeration(WaterGrid water)
+        public Aeration(Basin basin)
         {
-            this.water=water;
+            water=basin.Water;
+            bank=basin.BankWetness;
             Foam=new NativeArray<float>(N*N,Allocator.Persistent);
             previous=new NativeArray<float>(N*N,Allocator.Persistent);
         }
@@ -28,7 +30,10 @@ namespace EarthSandbox
             if (tick%Stride==0)
             {
                 (previous,Foam)=(Foam,previous);
-                new Carry { Cells=water.Cells, From=previous, To=Foam }.Schedule(N*N,768).Complete();
+                new Carry
+                {
+                    Cells=water.Cells, From=previous, To=Foam, Bank=bank, Dry=tick%(Stride*2)==0
+                }.Schedule(N*N,768).Complete();
             }
             for (int k=first;k<events.Count;k++)
             {
@@ -68,10 +73,16 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Column> Cells;
             [ReadOnly] public NativeArray<float> From;
             [WriteOnly] public NativeArray<float> To;
+            public NativeArray<byte> Bank;
+            public bool Dry;
 
             public void Execute(int i)
             {
                 var c=Cells[i];
+                // Leave the high-water mark on a receding shore and dry it
+                // gradually, using simulation steps even when the bank is off screen.
+                if (c.Depth>.012f) Bank[i]=255;
+                else if (Dry && Bank[i]>0) Bank[i]=(byte)(Bank[i]-1);
                 if (c.Depth<.024f || i<N || i>=N*(N-1) || i%N==0 || i%N==N-1)
                 {
                     To[i]=0;

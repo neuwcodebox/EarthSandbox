@@ -63,6 +63,8 @@ namespace EarthSandbox
         {
             var column=basin.Sample(at);
             float wet=column.Depth>.028f && at.y<=column.Level+.016f ? 1 : atmosphere.At(at).z;
+            if (wet<1 && Basin.Contains(at.x,at.z) && at.y<=basin.Height(at.x,at.z)+.17f)
+                wet=Mathf.Max(wet,basin.BankWetness[Basin.Cell(at.x,at.z)]/255f);
             entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,
                 offset,axis,atmosphere.WindAt(at),wet,column,target);
             Count++;
