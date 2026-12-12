@@ -24,21 +24,38 @@ namespace EarthSandbox
             public float Bed,Foam,Layer;
             public Column Water;
         }
-        // Most marine cells change their water level and discharges on every
-        // tick. Store only those differences in a display frame. 18 bits name
-        // one of 385² cells, leaving 14 signed bits for the depth increment.
-        // Replay starts from the preceding reconstructed sample, never the
-        // preceding unquantized state. Physics always resumes from a full key.
-        struct FlowChange
+        // A negative word starts a run, with 18 bits of cell index and
+        // a signed 13-bit depth delta. The next word holds two 16-bit
+        // discharge deltas. Adjacent cells with small changes then need
+        // only one positive word each (9 + 11 + 11 signed bits).
+        static class FlowChange
         {
-            public int Address;
-            public short X,Z;
-            public int Index => Address&0x3ffff;
-            public Column Apply(Column c)
+            public static void Encode(NativeArray<int> stream,ref int n,int index,int next,int3 d)
             {
-                c.Depth+=(Address>>18)*(1f/2048);
-                c.X+=X*(1f/1024);
-                c.Z+=Z*(1f/1024);
+                if (index==next && math.all(math.abs(d)<new int3(256,1024,1024)))
+                    stream[n++]=(d.x&511)|((d.y&2047)<<9)|((d.z&2047)<<20);
+                else
+                {
+                    stream[n++]=int.MinValue|index|(d.x<<18);
+                    stream[n++]=(d.y&65535)|(d.z<<16);
+                }
+            }
+
+            public static int3 Decode(NativeArray<int> stream,ref int n,ref int index)
+            {
+                int a=stream[n++];
+                if (a>=0) return new int3((a<<23)>>23,(a<<12)>>21,(a<<1)>>21);
+                index=a&0x3ffff;
+                int b=stream[n++];
+                return new int3((a<<1)>>19,(short)b,b>>16);
+            }
+
+            // Keep writer and reader on the same reconstructed values.
+            public static Column Apply(Column c,int3 d)
+            {
+                c.Depth+=d.x*(1f/2048);
+                c.X+=d.y*(1f/1024);
+                c.Z+=d.z*(1f/1024);
                 return c;
             }
         }
@@ -50,7 +67,7 @@ namespace EarthSandbox
         }
 
         NativeArray<Change> reference,changes;
-        NativeArray<FlowChange> currents;
+        NativeArray<int> currents;
         NativeArray<float> prior;
         NativeArray<int> count,changed;
         internal readonly List<int> Edits=new List<int>(1024);
@@ -58,7 +75,7 @@ namespace EarthSandbox
         {
             reference=new NativeArray<Change>(Area,Allocator.Persistent);
             changes=new NativeArray<Change>(Area,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
-            currents=new NativeArray<FlowChange>(Area,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            currents=new NativeArray<int>(2*Area,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             prior=new NativeArray<float>(Land,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             changed=new NativeArray<int>(Land,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             count=new NativeArray<int>(2,Allocator.Persistent);
@@ -159,7 +176,7 @@ namespace EarthSandbox
             public NativeArray<float> Bed,Foam,Layer;
             public NativeArray<byte> Bank;
             public NativeArray<Change> Previous,Out;
-            public NativeArray<FlowChange> Flow;
+            public NativeArray<int> Flow;
             public NativeArray<int> Count;
             public bool Key,Load;
 
@@ -176,14 +193,16 @@ namespace EarthSandbox
                         Layer[a.Index]=a.Layer;
                         Bank[a.Index]=a.Wet;
                     }
-                    for (int i=0;i<Count[1];i++)
+                    int word=0,index=0;
+                    while (word<Count[1])
                     {
-                        var a=Flow[i];
-                        Cells[a.Index]=a.Apply(Cells[a.Index]);
+                        int3 delta=FlowChange.Decode(Flow,ref word,ref index);
+                        Cells[index]=FlowChange.Apply(Cells[index],delta);
+                        index++;
                     }
                     return;
                 }
-                int n=0,m=0;
+                int n=0,m=0,next=-1;
                 for (int k=0;k<Cells.Length;k++)
                 {
                     var x=Cells[k];
@@ -196,15 +215,15 @@ namespace EarthSandbox
                         if (math.all(math.abs(d)<new float3(.00025f,.0008f,.0008f)) &&
                             (p.Water.Depth>.029f)==(x.Depth>.029f)) continue;
                         // Preserve shallow wet / dry transitions and large jumps exactly.
-                        if (x.Depth>.05f && math.all(math.abs(d)<new float3(3.99f,31.99f,31.99f)))
+                        if (x.Depth>.05f && math.all(math.abs(d)<new float3(1.99f,31.99f,31.99f)))
                         {
                             int3 units=(int3)math.round(d*new float3(2048,1024,1024));
-                            var f=new FlowChange { Address=k|(units.x<<18),X=(short)units.y,Z=(short)units.z };
-                            p.Water=f.Apply(p.Water);
+                            p.Water=FlowChange.Apply(p.Water,units);
                             if (math.abs(p.Water.Depth-x.Depth)<.00025f)
                             {
                                 Previous[k]=p;
-                                Flow[m++]=f;
+                                FlowChange.Encode(Flow,ref m,k,next,units);
+                                next=k+1;
                                 continue;
                             }
                         }
