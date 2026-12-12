@@ -21,6 +21,7 @@ namespace EarthSandbox
 
         public WaterSurface(Experiment world, EnvironmentView view)
         {
+            contacts = world.Events;
             water = world.Basin.Water;
             aeration = world.Aeration;
             sediment = world.Sediment;
@@ -80,8 +81,54 @@ namespace EarthSandbox
             return mesh;
         }
 
+        // The contact log is shared by replay, the vertical sheet and these
+        // short waves. The wave grid continues to carry the main displacement.
+        const int RippleLimit=6;
+        readonly Signals contacts;
+        readonly Vector4[] wakes=new Vector4[RippleLimit], sections=new Vector4[RippleLimit];
+
+        void BindRipples(float seconds)
+        {
+            int count=0;
+            for (int j=contacts.Count-1;j>=contacts.First;j--)
+            {
+                var e=contacts[j];
+                float age=seconds-e.Time;
+                if (age>3.2f) break;
+                if (e.Kind!=Occurrence.Entry || age<=0 || e.Depth<.04f) continue;
+                var entry=new WaterEntry(e,age);
+                // Resolve only the packet close to the entry. Larger wakes and
+                // depth-dependent travel times come from the fluid solver.
+                float size=clamp(entry.Radius,.09f,1.35f);
+                float falloff=saturate((3.2f-age)*1.85f)/(1+age*age*1.63f);
+                float force=saturate(entry.Kick*.134f)*saturate(entry.Radius*4.3f)
+                    *falloff*(1-smoothstep(1.35f,3.7f,entry.Radius));
+                if (force<.007f) continue;
+                int slot=count;
+                while (slot>0 && wakes[slot-1].w<force)
+                {
+                    if (slot<RippleLimit)
+                    {
+                        wakes[slot]=wakes[slot-1];
+                        sections[slot]=sections[slot-1];
+                    }
+                    slot--;
+                }
+                if (slot>=RippleLimit) continue;
+                count=min(count+1,RippleLimit);
+                var p=entry.Centre;
+                wakes[slot]=new Vector4(p.x,p.z,age,force);
+                sections[slot]=new Vector4(entry.Half.x,entry.Half.z,size,p.y);
+            }
+            Shader.SetGlobalInteger("_ESWakeCount",count);
+            if (count==0) return;
+            Shader.SetGlobalVectorArray("_ESWakes",wakes);
+            Shader.SetGlobalVectorArray("_ESCuts",sections);
+        }
+
         public void Upload(long tick)
         {
+            BindRipples(tick*SimulationClock.StepSeconds);
             if (version == tick)
             {
                 // A frozen world can become visible again after another

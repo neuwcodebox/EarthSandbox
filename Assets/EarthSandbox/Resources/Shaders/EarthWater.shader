@@ -120,13 +120,18 @@ Shader "EarthSandbox/Inland and coastal water"
                 {
                     float3 q = origin + ray * travel;
                     float2 uv = ComputeNormalizedDeviceCoordinates(q,UNITY_MATRIX_VP);
-                    if (any(uv < .001) || any(uv > .999)) break;
+                    // A short reflected continuation at the lateral viewport
+                    // boundary avoids turning both shores into vertical strips
+                    // of sky. Fade to the environment as the ray leaves view.
+                    float2 side=abs(uv-.5);
+                    if (side.y>.499 || side.x>.65) break;
+                    uv.x-=2*sign(uv.x-.5)*max(0,side.x-.489);
                     float scene = SceneDistance(uv);
                     float gap = z - viewDir.z * travel - scene;
                     if (gap > 0 && gap < .48 + travel * .29)
                     {
-                        float2 m = saturate(16 * min(uv,1 - uv));
-                        colour = lerp(sky, SampleCameraColor(uv), m.x*m.y*.91);
+                        float2 fade=1-smoothstep(float2(.465,.43),float2(.65,.5),side);
+                        colour = lerp(sky, SampleCameraColor(uv), fade.x*fade.y*.91);
                         break;
                     }
                     travel = travel * 1.36 + .12;
@@ -168,6 +173,44 @@ Shader "EarthSandbox/Inland and coastal water"
                 return lerp(a,b,abs(2*phase-1));
             }
 
+            int _ESWakeCount;
+            float4 _ESWakes[6], _ESCuts[6];
+
+            // A short train of ripples from the wetted cross-section, with
+            // the longer crests leading. This perturbs the normal and aeration
+            // in the near field only. Water volume and elevation stay on the grid.
+            float3 EntryRipples(float3 p,float2 noise,float depth)
+            {
+                float3 response=0;
+                [loop] for (int k=0;k<_ESWakeCount;k++)
+                {
+                    float4 origin=_ESWakes[k], shape=_ESCuts[k];
+                    float2 delta=p.xz-origin.xy;
+                    float r=shape.z;
+                    float age=origin.z;
+                    float extent=r*2.71+age*(1.5+.89*r)+length(shape.xy);
+                    if (dot(delta,delta)>extent*extent || abs(p.y-shape.w)>.65+r) continue;
+                    float axis=clamp(dot(delta,shape.xy)/(.001+dot(shape.xy,shape.xy)),-1,1);
+                    delta-=shape.xy*axis;
+                    float radial=length(delta);
+                    float2 dir=delta/(.004+radial);
+                    float front=r*smoothstep(0,.143,age)+age*sqrt(4.2*r);
+                    float dist=(radial-front+dot(dir,noise)*(.19+.33*r))/(.15+.47*r+.086*age);
+                    if (dist>1.78) continue;
+                    float strength=origin.w*smoothstep(.0,.06,age)*smoothstep(.04,.19,depth);
+                    float2 midway=lerp(p.xz,origin.xy,.45);
+                    float2 between=WaterAt(midway).xy;
+                    strength*=smoothstep(0,.12,between.y)*(1-smoothstep(.5,1.54,abs(between.x-shape.w)));
+                    float band=exp2(-max(.55*dist*dist,2.9*dist));
+                    float slope=sin((dist-1.25)*dist*1.83+age*1.26);
+                    response.xy+=dir*strength*band*(.068+.154*slope);
+                    float lace=exp2(-2.7*dist*dist);
+                    float boil=1-smoothstep(.2,1.45,radial/r);
+                    response.z+=strength*(.53*lace+.79*boil+.11*band);
+                }
+                return clamp(response,float3(-.33,-.33,0),float3(.33,.33,1));
+            }
+
             float4 Water(Varyings i) : SV_Target
             {
                 float3 p = GetAbsolutePositionWS(i.rws);
@@ -191,7 +234,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
                 float4 heat = i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
                 float rolling=smoothstep(.026,.059,heat.x+(turbulence.x-.5)*.012)*(1-step(.01,heat.w));
-                float agitation = surface.r+rolling*.38;
+                float3 wake=0;
+                [branch] if (_ESWakeCount>0 && !i.outer) wake=EntryRipples(p,waterNoise,column.y);
+                float agitation = max(surface.r,wake.z)+rolling*.38;
                 float dirt = surface.g*surface.g*saturate(4.7/(.84+column.y));
                 float speed=length(column.zw);
                 float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
@@ -221,7 +266,7 @@ Shader "EarthSandbox/Inland and coastal water"
                     ripple+=rolling*7.6*(bubbles.xy-.5);
                     agitation+=rolling*.64*smoothstep(.58,.84,bubbles.z);
                 }
-                float3 n = normalize(waveN + rough * float3(ripple.x,0,ripple.y));
+                float3 n = normalize(waveN + rough * float3(ripple.x,0,ripple.y)+float3(wake.x,0,wake.y));
                 float shadow = SunMask(i.rws, float3(0,1,0), i.pos.xy);
                 float2 refractUV = clamp(uv + float2(n.x, n.z) * .055 * saturate(path*.5),.001,.999);
                 if (SceneDistance(refractUV) < z) refractUV = uv;
@@ -286,7 +331,8 @@ Shader "EarthSandbox/Inland and coastal water"
                     foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
                     float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
                     float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);
-                    foam=max(foam,breaking);
+                    float bubbles=smoothstep(.47,.99,holes+.42*wake.z+.46*(cell-.5)+.31*(rippleMask-.5));
+                    foam=max(foam,max(breaking,wake.z*bubbles));
                     result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.49+.29*swirls.y));
                 }
                 // Broken foam still transmits light through the water below it.

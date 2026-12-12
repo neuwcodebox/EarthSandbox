@@ -61,10 +61,17 @@ Shader "EarthSandbox/Suspended material"
                     float rim = smoothstep(.18,.82,r);
                     float spot = saturate(1-5*length(st+float2(.34,-.39)));
                     float glint = spot*(1.41+3.4*sun);
-                    float3 base = medium==0 ? float3(.056,.15,.189) : float3(.024,.128,.152);
+                    float3 base = medium==0 ? float3(.12,.235,.297) : float3(.024,.128,.152);
                     result *= (ambient+light*(.61+.28*st.y+.18*phase));
                     result = lerp(base,result,.22+rim*.79)+glint;
-                    alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
+                    if (medium==0)
+                    {
+                        float focus=1-smoothstep(.012,.45,r);
+                        result=lerp(result,ambient+.53*light,.43*focus);
+                        result+=float3(1,.94,.82)*sun*smoothstep(.68,.97,phase)*focus;
+                        alpha*=saturate((1-r)*3.6)*(.67+.27*rim+glint);
+                    }
+                    else alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
                 }
                 else if (medium==9)
                 {
@@ -152,20 +159,37 @@ Shader "EarthSandbox/Suspended material"
                     float froth = smoothstep(.09,.59,f.x*.56+n*.31+f.z*.16);
                     float ridge = smoothstep(.74,.98,st.y);
                     float holes = f.x*.54+n*.46 + .31*(1-st.y) - phase*.79;
+                    float3 face=plane;
                     if (!cavity)
                     {
+                        // In the thin wall, stretched streams separate before the base loses contact.
+                        // Sample the azimuth on a circle so the noise joins at 2 pi.
+                        float2 ring;
+                        sincos(6.2831853*st.x,ring.x,ring.y);
+                        face=float3(ring.y,-.21-.63*smoothstep(.53,.89,st.y)+phase*.46,ring.x);
+                        float2 at = ring*(.67+.038*st.y)+float2(.024,-.079)*(phase+st.y);
+                        float filaments = CloudNoise(at,.31).x;
                         float2 patch = (p.xz+float2(.53,1.83)*p.y)*.53;
                         float3 micro = CloudNoise(patch+f.xy*.14+phase*.17,.25);
                         float spin = CloudNoise(patch*2.46-phase*.19,.28).x;
                         float lace = dot(micro.xz,float2(.46,.24))+.3*spin;
-                        float body = .54*holes+.74*lace;
-                        float taper = .534+.286*st.y+.204*phase;
-                        alpha *= smoothstep(taper-.31,taper+.07,body);
-                        alpha *= (1-smoothstep(.66+.19*n,.99,st.y))*smoothstep(.013,.22,st.y);
-                        froth *= smoothstep(.15,.91,lace);
+                        float body = .42*holes+.64*lace+.33*filaments;
+                        float taper = .49+.187*st.y+.316*phase;
+                        alpha *= smoothstep(taper-.21,taper+.059,body);
+                        alpha *= (1-smoothstep(.76+.145*n,1,st.y))*smoothstep(.064,.32,st.y);
+                        alpha *= smoothstep(-.028,.113,p.y-WaterAt(p.xz).x+.082*(spin-.5));
+                        froth *= smoothstep(.25,.89,lace)+.21*ridge;
+                        froth *= .68+.37*st.y;
+                        face+=float3(micro.z,spin,micro.x)*.87-.435;
+                        float fragments=smoothstep(.24,.82,spin*.47+lace*.72);
+                        alpha*=.25+.65*fragments;
+                        alpha*=smoothstep(.12,.51,st.y+.18*(micro.y-.5));
+                        // Folded sections overlap along a grazing line of sight.
+                        alpha*=.52+.48*smoothstep(.037,.39,abs(dot(plane,v)));
                     }
                     else alpha *= smoothstep(.01,.18,st.y)*(1-smoothstep(.91,1,st.y));
-                    float3 normal = normalize(plane+.42*(f-.5)+.52*(n-.5));
+                    float3 normal = normalize(face+.42*(f-.5)+.52*(n-.5));
+                    if (cavity) normal=normalize(normal+.45*(CloudNoise(p.xz*.92+p.y*.41,.22)-.5));
                     float facing = abs(dot(normal,v));
                     float outside = saturate(1-facing);
                     float3 ray = reflect(-v,normal);
@@ -181,8 +205,8 @@ Shader "EarthSandbox/Suspended material"
                     }
                     else
                     {
-                        float white = saturate(.084+ridge*.21+froth*.57+outside*.25+phase*.09);
-                        result = lerp(lerp(back,surface,.61),result*(ambient+light*(.66+.32*f.z)),white);
+                        float white = saturate(.038+ridge*.26+froth*.56+outside*.19+phase*.12);
+                        result = lerp(lerp(back,surface,.78),result*(ambient+light*(.66+.32*f.z)),white);
                         result += float3(1,.87,.58)*pow(saturate(dot(ray,_Sunward)),55)*sun*3;
                         alpha *= .49+.47*white;
                     }

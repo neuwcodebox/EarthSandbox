@@ -84,112 +84,105 @@ namespace EarthSandbox
 
         // A tilted cylinder first wets at one end. Let the source follow the line of
         // intersection, instead of emitting a circular crown at the rigid body's pivot.
-        struct Front
-        {
-            public float Speed, Radius, Kick, Crossing, Seal, Stretch;
-            public Vector3 Side, Half, Centre, Drive;
-
-            public Front(in Signal e,float t)
-            {
-                float speed=Mathf.Min(46,Mathf.Abs(e.Motion.y));
-                Speed=speed;
-                var axis=e.Axis.y>=0 ? e.Axis : -e.Axis;
-                Stretch=axis.magnitude;
-                Radius=e.Radius*(Stretch>0 ? Mathf.Clamp(Mathf.Sqrt(e.Radius/Stretch)*.85f,.33f,1) : 1);
-                var projected=new Vector3(axis.x,0,axis.z);
-                Side=projected.normalized;
-                float span=speed*t;
-                Crossing=(2*axis.y+Radius*.71f)/Mathf.Max(.55f,speed);
-                float length=Mathf.Clamp01(span/(2*axis.y+Radius*.18f));
-                Half=projected*length;
-                Drive=Vector3.ClampMagnitude(new Vector3(e.Motion.x,0,e.Motion.z),speed*1.4f);
-                Centre=e.At+e.Offset*Ease(span/(.8f*Radius+2*axis.y)) + Drive*Mathf.Min(t,.55f*Radius/(speed+1));
-                float depth=Mathf.Clamp01(e.Depth/Mathf.Max(.15f,1.06f*Radius));
-                Radius=Mathf.Min(Radius,Mathf.Max(.14f,e.Depth*1.53f));
-                Kick=Mathf.Min(speed,9+6*Mathf.Sqrt(Radius))*Mathf.Sqrt(depth)
-                    *Mathf.Clamp(Mathf.Sqrt(Radius/.91f),.25f,1.18f)
-                    *Mathf.Min(1,Mathf.Sqrt(e.Energy/(1420*e.Radius*e.Radius*e.Radius+2)));
-                Seal=Mathf.Sqrt(2.7f*Radius/Gravity)*Mathf.Lerp(.55f,1.2f,Mathf.Clamp01(Kick/14));
-            }
-        }
-
         static float Crest(float a,float seed)
         {
             return .88f+.122f*Mathf.Sin(5*a+seed)+.106f*Mathf.Sin(9*a-seed*1.5f)+
                 .042f*Mathf.Sin(15*a+3.3f*seed)+.037f*Mathf.Sin(25*a+seed);
         }
 
-        // Sample a torn annulus along its height. The lower edge goes under the moving
-        // surface so that the depth buffer, not a guessed shoreline, trims the film.
-        static Vector3 Lip(in Front f,float time,float angle,float v,float seed,bool cavity)
+        // Build one meridian at a time. The cross-section rolls out at the rim
+        // and pinches in above a deep, compact entry. Grazing and very energetic
+        // impacts tear before they can seal. Use the previous meridian once.
+        static void Profile(in WaterEntry f,float time,float angle,float seed,bool cavity,System.Span<Vector3> column)
         {
-            Vector3 outwards=Direction(angle);
-            float s=Crest(angle,seed);
-            float r=f.Radius;
+            int rows=column.Length-1;
+            var normal=Direction(angle);
+            float s=Crest(angle,seed),r=f.Radius;
             float spread=Ease(time*f.Speed/(r*1.48f));
-            float a=Vector3.Dot(outwards,f.Side);
-            Vector3 axial=f.Half*(1.32f*a-.32f*a*a*a);
-            float tilted=Vector3.Dot(f.Drive,outwards)/(f.Speed+1);
-            float along=1+.3f*tilted;
+            float a=Vector3.Dot(normal,f.Side);
+            var axial=f.Half*(1.32f*a-.32f*a*a*a);
+            float progress=time/Mathf.Max(.035f,f.Seal);
             if (cavity)
             {
-                float x=time/Mathf.Max(.035f,f.Seal);
-                float taper=1-.94f*Ease((v-.66f)*2.93f)*Ease(x);
-                float waist=1-Mathf.Exp(-28*(v-.73f)*(v-.73f))*Ease((x-.28f)*1.33f);
-                float depth=f.Speed*time/(1+time*.76f/Mathf.Sqrt(r));
-                float w=r*(.17f+.99f*spread)*(1.15f-.41f*v)*taper*waist;
-                var centre=f.Centre+f.Drive*(v*time*.53f);
-                return centre+axial*taper*waist+outwards*w*(.86f+.16f*s+.068f*Mathf.Sin(23*v+angle*3))
-                    +Vector3.up*(.12f*r-depth*v);
+                float depth=Mathf.Min(f.Depth+.21f*r,f.Speed*time/(1+time*.76f/Mathf.Sqrt(r)));
+                var drift=f.Drive*(time*.53f);
+                float pinch=Ease((progress-.28f)*1.33f);
+                for (int j=0;j<=rows;j++)
+                {
+                    float u=(float)j/rows;
+                    float taper=1-.94f*Ease((u-.66f)*2.93f)*Ease(progress);
+                    float waist=1-Mathf.Exp(-28*(u-.73f)*(u-.73f))*pinch;
+                    float w=r*(.17f+.99f*spread)*(1.15f-.41f*u)*taper*waist;
+                    column[j]=f.Centre+drift*u+axial*(taper*waist)
+                        +normal*(w*(.86f+.16f*s+.068f*Mathf.Sin(23*u+angle*3)))
+                        +Vector3.up*(.12f*r-depth*u);
+                }
+                return;
             }
-            float rise=f.Kick*.492f*s*along*time-4.905f*time*time;
-            float top=Mathf.Max(.02f*r,rise);
-            float baseWidth=(.09f+spread*.76f)*r+time*f.Kick*.136f;
-            float waveWidth=baseWidth+v*(f.Kick*time*.21f*along-.61f*time*time)+v*v*r*.41f*(s-1);
-            float waver=Mathf.Sin(14*angle+seed+v*3)*.063f*v;
-            var curve=f.Drive*(v*.23f*time);
-            float y=Mathf.Lerp(-r*.45f,top,v)+r*waver;
-            return f.Centre+axial+outwards*(Mathf.Max(.03f*r,waveWidth)*(1+.08f*(s-1)))+curve+Vector3.up*y;
+
+            float shear=Vector3.Dot(f.Drive,normal)/(f.Speed+1);
+            float along=1+.29f*shear;
+            float travel=f.Kick*time;
+            float fold=f.Pinch*Ease((progress-.48f)*1.64f);
+            float height=.51f*travel*s*along-.5f*Gravity*time*time;
+            float top=Mathf.Max(.021f*r,height);
+            float phase=angle*7+2.23f*seed;
+            float corrugation=.105f*Mathf.Sin(phase)+.071f*Mathf.Sin(13*angle-seed)+.061f*Mathf.Sin(23*angle+seed);
+            float baseWidth=(.13f+.81f*spread)*r+travel*.129f/(1+.35f*travel/r);
+            float flare=spread*(r*.16f+travel*.167f*along)*(s+.16f);
+            float bend=.176f*time/(1+.73f*progress);
+            for (int j=0;j<=rows;j++)
+            {
+                float u=(float)j/rows;
+                float curl=Ease((u-.63f)*2.7f);
+                float neck=Ease((u-.05f)*1.39f);
+                float width=baseWidth*(1+.09f*(s-1)+corrugation*(.081f+.4f*u*u));
+                width+=flare*(.55f*u+.45f*curl);
+                width*=1-fold*(.16f+.81f*neck-.17f*curl);
+                width+=r*(.036f*Mathf.Sin(phase+u*6+.73f*progress)+.093f*(1-Ease(u*2.65f)));
+                float y=Mathf.Lerp(-.34f*r,top,u)+r*u*(.052f*Mathf.Sin(14*angle+seed+u*3)+.19f*corrugation);
+                var drift=f.Drive*(bend*(.47f*u+.47f*neck+.22f*curl));
+                column[j]=f.Centre+axial+normal*Mathf.Max(.045f*r,width)+drift+Vector3.up*y;
+            }
         }
 
-        void Film(in Front f,float time,float seed,float detail,float fraction,bool cavity)
+        void Film(in WaterEntry f,float time,float seed,float detail,float fraction,bool cavity)
         {
             if (Limited || fraction<=0 || fraction>=1) return;
             int segments=detail>.45f ? 136 : 64;
-            int rows=cavity ? 9 : 6;
+            int rows=cavity ? 9 : 8;
             Medium medium=cavity ? Medium.Cavity : Medium.Sheet;
-            var tint=Alpha(cavity?hollow:foam,(1-Ease((fraction-.48f)*1.92f))*Mathf.Clamp01(f.Kick*.31f));
+            float fade=1-Ease((fraction-.48f)*1.92f);
+            var tint=Alpha(cavity?hollow:foam,fade*Mathf.Clamp01(f.Kick*.31f));
+            if (tint.a==0) return;
+            System.Span<Vector3> left=stackalloc Vector3[rows+1];
+            System.Span<Vector3> rightEdge=stackalloc Vector3[rows+1];
             float dr=1f/rows,du=1f/segments;
+            Profile(f,time,0,seed,cavity,left);
             for (int k=0;k<segments && !Limited;k++)
             {
                 float x=k*du;
-                float a=6.2831853f*x,b=6.2831853f*(x+du);
-                Vector3 here=Lip(f,time,a,0,seed,cavity),next=Lip(f,time,b,0,seed,cavity);
+                Profile(f,time,6.2831853f*(x+du),seed,cavity,rightEdge);
                 for (int j=0;j<rows;j++)
-                {
-                    var p=Lip(f,time,a,(j+1)*dr,seed,cavity);
-                    var q=Lip(f,time,b,(j+1)*dr,seed,cavity);
-                    Segment(medium,here,next,q,p,x,du,j*dr,dr,tint,fraction);
-                    here=p;
-                    next=q;
-                }
+                    Segment(medium,left[j],rightEdge[j],rightEdge[j+1],left[j+1],x,du,j*dr,dr,tint,fraction);
+                var swap=left;
+                left=rightEdge;
+                rightEdge=swap;
             }
         }
 
         void Splash(in Signal e,float t,float detail,ref Random rng)
         {
-            var f=new Front(e,t);
+            var f=new WaterEntry(e,t);
             if (f.Kick<.46f) return;
             float r=f.Radius;
             float seed=rng.NextFloat(-3,4);
-            float life=.086f*f.Kick;
+            float life=Mathf.Min(.093f*f.Kick,f.Seal*(1.61f-.71f*f.Tear));
             Film(f,t,seed,detail,t/life,false);
 
             // One short upward return flow in the space vacated by a sinking, compact
             // body. Buoyant or grazing entries mostly spread along the free surface.
-            float vertical=f.Kick/(e.Motion.magnitude+.1f);
-            float density=e.Energy/(.5f*f.Speed*f.Speed+1)/Mathf.Pow(e.Radius/.67f,3);
-            float jet=Ease((density-650)/1200)*Ease((vertical-.32f)*1.7f)*Ease(e.Depth/(r*4));
+            float jet=f.Pinch;
             float fraction=Mathf.Min(1.65f,r*.83f+.27f)*Mathf.Clamp01(f.Kick*.27f);
             int n=(int)((340+1360*fraction)*(1+Mathf.Min(1.3f,f.Stretch*.31f))*detail);
             float distance=Vector3.Distance(eye,f.Centre);
@@ -233,16 +226,16 @@ namespace EarthSandbox
                 }
                 else
                 {
-                    float radius=Mathf.Max(.00056f*distance,(.006f+.017f*r)*size*size);
-                    if (flake>.93f) radius*=1.8f;
-                    Streak(Medium.Droplet,p,v,radius,Alpha(foam,(.51f+.45f*size)*fade),flake,.0038f);
+                    float radius=Mathf.Max(.00056f*distance,(.0034f+.0103f*r)*size*size);
+                    if (flake>.957f) radius*=1.61f;
+                    Streak(Medium.Droplet,p,v,radius,Alpha(foam,(.63f+.35f*size)*fade),flake,.0023f);
                 }
             }
         }
 
         void Entrained(in Signal e,float t,float detail,ref Random rng)
         {
-            var f=new Front(e,t);
+            var f=new WaterEntry(e,t);
             float r=f.Radius;
             if (f.Kick<.4f) return;
             Film(f,t,rng.NextFloat(0,5),detail,t/(f.Seal*1.26f),true);
