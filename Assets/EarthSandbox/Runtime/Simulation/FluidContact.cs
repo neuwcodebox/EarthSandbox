@@ -86,16 +86,65 @@ namespace EarthSandbox
             next[index] += share;
         }
 
-        void Displace(Vector3 p, float volume)
+        static Vector4 Spline(float f)
+        {
+            float s=1-f;
+            return new Vector4(s*s*s,4+f*f*(3*f-6),4+s*s*(3*s-6),f*f*f)/6;
+        }
+
+        void Displace(Vector3 p, float volume, bool wide)
         {
             float x = p.x+Basin.Radius, z = p.z+Basin.Radius;
             int ix = Mathf.Min((int)x,N-2), iz = Mathf.Min((int)z,N-2);
             float u=x-ix, v=z-iz;
+            // A large solid's quadrature points can be metres apart. A cubic kernel
+            // covers gaps as they rotate and sums to one, even against the map edge.
+            if (wide)
+            {
+                Vector4 a=Spline(u)*volume, b=Spline(v);
+                for (int row=0;row<4;row++)
+                {
+                    int offset=Mathf.Clamp(iz+row-1,0,N-1)*N;
+                    float t=b[row];
+                    Deposit(offset+Mathf.Max(0,ix-1),t*a.x);
+                    Deposit(offset+ix,t*a.y);
+                    Deposit(offset+ix+1,t*a.z);
+                    Deposit(offset+Mathf.Min(N-1,ix+2),t*a.w);
+                }
+                return;
+            }
             int i = ix+iz*N;
             Deposit(i,(1-u)*(1-v)*volume);
             Deposit(i+1,u*(1-v)*volume);
             Deposit(i+N,(1-u)*v*volume);
             Deposit(i+N+1,u*v*volume);
+        }
+
+        // Unfastening a wet post must not create a new water crossing.
+        public void CheckInitialContact(Piece piece)
+        {
+            var m=piece.Node.localToWorldMatrix;
+            foreach (var v in piece.Shape.Hull)
+            {
+                var p=m.MultiplyPoint3x4(v);
+                if (!Basin.Contains(p.x,p.z)) continue;
+                var c=basin.Sample(p);
+                if (c.Depth>.025f && p.y<=c.Level)
+                {
+                    piece.InWater=true;
+                    piece.Moisture=1;
+                    return;
+                }
+            }
+        }
+
+        static Vector3 LongAxis(Piece piece)
+        {
+            var d=piece.Size;
+            if (d.y>2.45f*Mathf.Max(d.x,d.z)) return piece.Rotation*Vector3.up*(.5f*d.y);
+            if (d.x>2.45f*Mathf.Max(d.y,d.z)) return piece.Rotation*Vector3.right*(.5f*d.x);
+            if (d.z>2.45f*Mathf.Max(d.x,d.y)) return piece.Rotation*Vector3.forward*(.5f*d.z);
+            return Vector3.zero;
         }
 
         public void Measure(Piece piece)
@@ -105,6 +154,8 @@ namespace EarthSandbox
             float unit = piece.Volume/samples.Length;
             float span = HeightSpan(piece,m);
             float underwater = 0;
+            Vector3 cut=default;
+            float surfaceWeight=0;
             Vector3 centre = piece.Position;
             foreach (var node in samples)
             {
@@ -112,9 +163,16 @@ namespace EarthSandbox
                 if (!Basin.Contains(p.x,p.z)) continue;
                 var column = basin.Sample(p);
                 if (column.Depth<.001f || column.Level<p.y-.5f*span) continue;
-                float v = unit*Immersion(column.Level,p.y,span);
+                float coverage=Immersion(column.Level,p.y,span);
+                float v=unit*coverage;
+                if (coverage<1)
+                {
+                    float weight=coverage*(1-coverage);
+                    cut+=new Vector3(p.x,column.Level,p.z)*weight;
+                    surfaceWeight+=weight;
+                }
                 underwater += v;
-                Displace(p,v);
+                Displace(p,v,unit>.054f);
             }
 
             // A sparse volume rule is fine for pressure, but contact timing needs the actual hull.
@@ -143,7 +201,10 @@ namespace EarthSandbox
                     piece.Moisture = 1;
                     if (speed>.56f && log.Tick-piece.LastEntry>8)
                     {
-                        log.Add(Occurrence.Entry,point,motion,radius,.5f*piece.Mass*speed*speed,piece.Id,Vector3.up,phase);
+                        var offset=centre-point;
+                        offset.y=0;
+                        log.Add(Occurrence.Entry,point,motion,radius,.5f*piece.Mass*speed*speed,
+                            piece.Id,Vector3.up,phase,offset,LongAxis(piece));
                         piece.LastEntry = log.Tick;
                         Splash(point,radius,speed,piece.Volume);
                     }
@@ -154,6 +215,23 @@ namespace EarthSandbox
                     if (gap<float.MaxValue && piece.Body.linearVelocity.y>.42f)
                         log.Add(Occurrence.Exit,point,piece.Body.linearVelocity,Mathf.Pow(piece.Volume,.333f)*.5f,
                             .5f*piece.Mass*piece.Body.linearVelocity.sqrMagnitude,piece.Id);
+                }
+            }
+            // A slowly tipping large rock touches the strand before the broad face
+            // enters. Continue to use the actually wetted section as it sweeps forward.
+            float dv=underwater-piece.Submerged;
+            if (piece.InWater && dv>.00045f && surfaceWeight>.003f && log.Tick-piece.LastEntry>6 &&
+                (log.Tick+piece.Id)%4==0 && !piece.Body.IsSleeping())
+            {
+                cut/=surfaceWeight;
+                Vector3 relative=piece.Body.GetPointVelocity(cut)-basin.Sample(cut).Current;
+                float v=Mathf.Max(0,-relative.y)+.32f*new Vector2(relative.x,relative.z).magnitude;
+                if (v>.92f)
+                {
+                    float radius=Mathf.Clamp(Mathf.Sqrt(dv*60/(v*3.14f)),.12f,4.3f);
+                    float energy=500*dv*v*v;
+                    Vector3 away=new Vector3(cut.x-centre.x,0,cut.z-centre.z).normalized;
+                    log.Add(Occurrence.Wash,cut,relative,radius,energy,piece.Id,away);
                 }
             }
             piece.Submerged = underwater;

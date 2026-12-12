@@ -12,8 +12,11 @@ namespace EarthSandbox
         public readonly ShapeLibrary Shapes;
         internal readonly Conifer Trees;
         readonly Sky sky;
+        readonly Traces traces;
+        public int Quads => traces.Quads;
+        public int Sprays => traces.Sprays;
+        public int SiltClouds => traces.SiltClouds;
         readonly Light sun;
-        readonly Fog fog;
         readonly VolumeProfile volume;
         public bool Submerged { get; private set; }
 
@@ -40,7 +43,7 @@ namespace EarthSandbox
             var bloom = Get<Bloom>();
             bloom.intensity.Override(.13f);
             bloom.threshold.Override(1.5f);
-            fog = Get<Fog>();
+            var fog = Get<Fog>();
             fog.enabled.Override(false);
             fog.enableVolumetricFog.Override(false);
             fog.baseHeight.Override(15);
@@ -53,6 +56,7 @@ namespace EarthSandbox
             Shapes = new ShapeLibrary();
             Trees = new Conifer();
             sky = new Sky(Shapes,camera);
+            traces = new Traces(camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
@@ -76,17 +80,16 @@ namespace EarthSandbox
             var water = world.Basin.Sample(eye);
             Submerged = water.Depth > .01f && eye.y < water.Level;
             sky.Update(world.Weather,eye);
+            traces.Render(world,Submerged);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalVector("_ESSeason", new Vector4(world.Basin.Shape.Options.Season, 0, 0, 0));
-            fog.enabled.value = Submerged;
-            fog.meanFreePath.value = Submerged ? 19 : 640;
-            fog.colorMode.Override(Submerged ? FogColorMode.ConstantColor : FogColorMode.SkyColor);
-            fog.color.Override(new Color(.055f, .26f, .28f, 1));
+            Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);
         }
 
         public void Dispose()
         {
+            traces.Dispose();
             sky.Dispose();
             Trees.Dispose();
             Shapes.Dispose();

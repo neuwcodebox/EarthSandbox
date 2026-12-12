@@ -13,13 +13,19 @@ namespace EarthSandbox
     public sealed class WaterSurface : IDisposable
     {
         readonly Mesh lake, ocean;
-        readonly Texture2D field;
+        readonly Texture2D field, foam;
+        readonly Aeration aeration;
         readonly WaterGrid water;
         long version = -1;
 
         public WaterSurface(Experiment world, Material material)
         {
             water = world.Basin.Water;
+            aeration = world.Aeration;
+            foam = new Texture2D(Basin.Side,Basin.Side,TextureFormat.RGBA32,false,true)
+            {
+                name = "Surface foam and mineral load", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
+            };
             field = new Texture2D(Basin.Side, Basin.Side, TextureFormat.RGBAFloat, false, true)
             {
                 name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
@@ -49,9 +55,12 @@ namespace EarthSandbox
             version = tick;
             new Pack
             {
-                Bed = water.Bed, Cells = water.Cells, Output = field.GetRawTextureData<float4>()
+                Bed = water.Bed, Cells = water.Cells, Output = field.GetRawTextureData<float4>(),
+                Froth = aeration.Foam, Optics = foam.GetRawTextureData<Color32>()
             }.Schedule(water.Cells.Length, 512).Complete();
             field.Apply(false, false);
+            foam.Apply(false, false);
+            Shader.SetGlobalTexture("_ESOptics",foam);
             Shader.SetGlobalTexture("_ESWater", field);
         }
 
@@ -61,6 +70,8 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<float> Bed;
             [ReadOnly] public NativeArray<Column> Cells;
             [WriteOnly] public NativeArray<float4> Output;
+            [ReadOnly] public NativeArray<float> Froth;
+            [WriteOnly] public NativeArray<Color32> Optics;
 
             public void Execute(int i)
             {
@@ -68,6 +79,8 @@ namespace EarthSandbox
                 // surface at this spacing would bridge neighbouring hollows on a slope.
                 const float film = .029f;
                 var c = Cells[i];
+                float mineral = saturate(22*c.Silt/max(.01f,c.Depth));
+                Optics[i] = new Color32((byte)(255*saturate(Froth[i])),(byte)(255*sqrt(mineral)),0,0);
                 if (c.Depth > film)
                 {
                     float inv = 1 / max(.1f, c.Depth);
@@ -97,6 +110,7 @@ namespace EarthSandbox
             Object.Destroy(lake);
             Object.Destroy(ocean);
             Object.Destroy(field);
+            Object.Destroy(foam);
         }
     }
 }

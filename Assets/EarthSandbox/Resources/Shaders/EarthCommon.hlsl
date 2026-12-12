@@ -61,7 +61,8 @@ float3 SkyGradient(float3 r)
     float storm = saturate(max(_ESCloud.z*_ESCloud.z*.66,_ESSky.y*.83));
     return lerp(sky,float3(.35,.436,.55)*(1.32-.69*clear),storm);
 }
-Texture2D<float4> _ESWater;
+Texture2D<float4> _ESWater, _ESOptics;
+float _ESImmersion;
 SamplerState sampler_ESWater;
 
 float2 BasinUV(float2 p)
@@ -72,6 +73,27 @@ float2 BasinUV(float2 p)
 float4 WaterAt(float2 p)
 {
     return _ESWater.SampleLevel(sampler_ESWater, BasinUV(p), 0);
+}
+
+float4 SurfaceAt(float2 p)
+{
+    return _ESOptics.SampleLevel(sampler_ESWater,BasinUV(p),0);
+}
+
+// Water scattering is in the same exposure space as these surfaces. The horizon
+// tends to the same colour from either side of the submerged, grazing sightline.
+float3 InWater(float3 light,float3 rws,float dirt)
+{
+    float3 dir = normalize(rws);
+    float d = length(rws);
+    float solar = pow(saturate(dot(dir,_Sunward)),5);
+    float intensity = exp(-_ESImmersion*.047)*(1-.43*_ESCloud.w);
+    float3 base = lerp(float3(.004,.035,.056),float3(.032,.191,.206),saturate(.51+dir.y*.84));
+    base += solar*float3(.091,.16,.16);
+    base = lerp(base,float3(.096,.101,.061),saturate(dirt*1.54));
+    float3 decay = exp(-d*(float3(.203,.083,.073)+.42*dirt));
+    float3 colour = lerp(base*intensity,light,decay);
+    return colour;
 }
 
 float Hash21(float2 p)
@@ -125,8 +147,19 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     float3 c = albedo * (indirect + ndl * direct) + shine * lerp(.009,.22,wet) * ndl * direct;
     if (_ESView.y > .5)
     {
-        float fog = 1 - exp(-length(relativeWS) * .085);
-        c = lerp(c * float3(.49,.87,.86), float3(.024,.112,.121), fog);
+        float4 opt = SurfaceAt(w.xz);
+        float4 column = WaterAt(w.xz);
+        float depth = max(0,column.r-w.y);
+        float3 sunlight = exp(-depth*float3(.195,.072,.06));
+        float2 caustic = w.xz + depth * _Sunward.xz*.82;
+        float a = CloudNoise(caustic*.079+_ESView.x*float2(.012,.016),.39).z;
+        float b = CloudNoise(caustic*.118-_ESView.x*float2(.014,.003),.61).z;
+        float ripple = smoothstep(.48,.884,a*b)*2.3;
+        float2 shaft = w.xz - w.y*_Sunward.xz*.94;
+        float columns = CloudNoise(shaft*float2(.071,.033)+_ESView.x*.0048,1.74).x;
+        c *= (.58+sunlight*float3(.79,1.18,1.21))*(1+shadow*ripple);
+        c += columns*columns*float3(.018,.05,.044)*shadow;
+        c = InWater(c,relativeWS,opt.g*opt.g);
     }
     else
     {

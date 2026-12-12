@@ -19,9 +19,10 @@ namespace EarthSandbox
         public readonly Actions Actions;
         public readonly Dynamics Dynamics;
         public readonly Earthworks Terrain;
-        public readonly Signals Events = new Signals();
+        public readonly Signals Events;
         public readonly Landscape Land;
         public readonly WaterSurface Surface;
+        public readonly Aeration Aeration;
         readonly Scene scene;
         bool disposed;
         public long Tick { get; private set; }
@@ -43,7 +44,9 @@ namespace EarthSandbox
                 ShoreBuilder.Build(Basin, Pieces);
                 Forest = new Forest(this, view);
                 Weather = new Weather(Basin);
+                Events = new Signals(Basin,Weather);
                 Land = new Landscape(this, view.Land);
+                Aeration = new Aeration(Basin.Water);
                 Surface = new WaterSurface(this, view.Lake);
                 Terrain = new Earthworks(Basin,Land);
                 Dynamics = new Dynamics(this);
@@ -58,12 +61,14 @@ namespace EarthSandbox
         {
             const float dt = SimulationClock.StepSeconds;
             Tick = Events.Tick = tick;
+            int start=Events.Count;
             Actions.Step(dt);
             Weather.Step(tick,dt);
             Dynamics.Before(dt);
             Physics.Simulate(dt);
             Dynamics.After();
             Basin.Flow(dt);
+            Aeration.Step(tick,Events,start);
         }
 
         public void Dispose() => Close(false);
@@ -75,6 +80,7 @@ namespace EarthSandbox
             if (Root) Root.SetActive(false);
             Dynamics?.Dispose();
             Surface?.Dispose();
+            Aeration?.Dispose();
             Land?.Dispose();
             Weather?.Dispose();
             Basin?.Dispose();

@@ -85,6 +85,8 @@ namespace EarthSandbox
             piece.Body.WakeUp();
             if (fallen)
             {
+                Water.CheckInitialContact(piece);
+                if (piece.InWater) world.Pieces.Redraw(piece);
                 world.Events.Add(Occurrence.Release,piece.Position,velocity,Mathf.Pow(piece.Volume,1f/3f)*.5f,
                     piece.Mass*9.81f,piece.Id,Vector3.up,0);
                 Supports.Invalidate();

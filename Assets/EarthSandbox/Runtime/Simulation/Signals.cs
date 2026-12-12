@@ -5,7 +5,7 @@ namespace EarthSandbox
     public enum Occurrence
     {
         Excavate, Raise, Release, Break, Contact, Entry, Exit, BedHit, Inflow,
-        Flame, Extinguish, Gust, Slip, Flash, Passage, Condense, Melt, Freeze
+        Flame, Extinguish, Gust, Slip, Flash, Passage, Condense, Melt, Freeze, Wash
     }
 
     public readonly struct Signal
@@ -14,10 +14,11 @@ namespace EarthSandbox
         public readonly long Tick;
         public readonly float Time, Radius, Energy;
         public readonly Occurrence Kind;
-        public readonly Vector3 At, Motion, Normal;
+        public readonly Vector3 At, Motion, Normal, Offset, Axis, Wind;
+        public readonly float Wetness, Depth, Surface;
 
         public Signal(int sequence,long tick,Occurrence kind,Vector3 point,Vector3 motion,Vector3 normal,
-            float radius,float energy,int source,float phase)
+            float radius,float energy,int source,float phase,Vector3 offset,Vector3 axis,Vector3 wind,float wet,SurfaceSample column)
         {
             Sequence=sequence;
             Source=source;
@@ -29,6 +30,12 @@ namespace EarthSandbox
             At=point;
             Motion=motion;
             Normal=normal;
+            Offset=offset;
+            Axis=axis;
+            Wind=wind;
+            Wetness=wet;
+            Depth=column.Depth;
+            Surface=column.Level;
         }
     }
 
@@ -37,15 +44,26 @@ namespace EarthSandbox
     {
         const int Slots = 4096;
         readonly Signal[] entries = new Signal[Slots];
+        readonly Basin basin;
+        readonly Weather atmosphere;
+
+        public Signals(Basin basin, Weather weather)
+        {
+            this.basin=basin;
+            atmosphere=weather;
+        }
         public long Tick { get; internal set; }
         public int Count { get; private set; }
         public int First => Mathf.Max(0,Count-Slots);
         public Signal this[int i] => i>=First && i<Count ? entries[i%Slots] : default;
 
         public void Add(Occurrence kind,Vector3 at,Vector3 motion,float radius,float energy,int source=-1,
-            Vector3 normal=default,float phase=1)
+            Vector3 normal=default,float phase=1,Vector3 offset=default,Vector3 axis=default)
         {
-            entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase);
+            var column=basin.Sample(at);
+            float wet=column.Depth>.028f && at.y<=column.Level+.016f ? 1 : atmosphere.At(at).z;
+            entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,
+                offset,axis,atmosphere.WindAt(at),wet,column);
             Count++;
         }
     }
