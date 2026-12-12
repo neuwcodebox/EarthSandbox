@@ -326,18 +326,53 @@ namespace EarthSandbox
             // which may describe an earlier frame and occasionally report 0.
             RenderPipelineManager.beginCameraRendering+=BeginScene;
             RenderPipelineManager.endCameraRendering+=EndScene;
-            csv.Append("tick,ms,main,render,wait,gpu,limited,awake,quads,burning,revision,hot,smoke,events,frame,collections,probe,preCamera,camera,postCamera,update");
+            csv.Append("tick,ms,limited,awake,quads,burning,revision,hot,smoke,events,frame,collections,probe,preCamera,camera,postCamera,update");
             costs.Header(csv);
+            csv.AppendLine(",main,render,wait,gpu,cpuFrameTime,frameStartTimestamp,counterFrame");
             int before = rendered;
             begin?.Invoke();
             long start = game.World.Tick;
             double time = Time.realtimeSinceStartupAsDouble, previous = time;
-            long peak = 0, ram = 0;
+            long ram = 0;
             int limited = 0, valid = 0, gpuValid = 0;
             int gc=GC.CollectionCount(0);
             double probe=0;
             int awake=0,quads=0,burning=0,smoke=0;
             double main = 0, draw = 0, gpu = 0, wait = 0;
+            const int lag=4;
+            var pending=new StringBuilder[lag];
+            var due=new int[lag];
+            int head=0;
+            ulong lastStamp=0;
+            for (int i=0;i<lag;i++) pending[i]=new StringBuilder(540);
+
+            void FinishSample()
+            {
+                var row=pending[head];
+                if (row.Length==0) return;
+                FrameTiming ft=default;
+                if (due[head]!=Time.frameCount) Debug.LogError("Timing sequence interrupted");
+                if (FrameTimingManager.GetLatestTimings(1,timings)>0 &&
+                    (timings[0].frameStartTimestamp==0 || timings[0].frameStartTimestamp>lastStamp))
+                {
+                    ft=timings[0];
+                    lastStamp=ft.frameStartTimestamp;
+                    main+=ft.cpuMainThreadFrameTime;
+                    draw+=ft.cpuRenderThreadFrameTime;
+                    wait+=ft.cpuMainThreadPresentWaitTime;
+                    valid++;
+                    if (ft.gpuFrameTime>0)
+                    {
+                        gpu+=ft.gpuFrameTime;
+                        gpuValid++;
+                    }
+                }
+                csv.Append(row).AppendFormat(CultureInfo.InvariantCulture,",{0:F4},{1:F4},{2:F4},{3:F4},{4:F4},{5},{6}",
+                    ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
+                    ft.gpuFrameTime,ft.cpuFrameTime,ft.frameStartTimestamp,Time.frameCount).AppendLine();
+                row.Clear();
+            }
+
             while (game.World.Tick-start < ticks)
             {
                 FrameTimingManager.CaptureFrameTimings();
@@ -352,38 +387,25 @@ namespace EarthSandbox
                 int collections=GC.CollectionCount(0);
                 durations.Add(dt);
                 if (game.Clock.Limited) limited++;
-                FrameTiming ft = default;
-                if (FrameTimingManager.GetLatestTimings(1,timings)>0)
-                {
-                    ft = timings[0];
-                    main += ft.cpuMainThreadFrameTime;
-                    draw += ft.cpuRenderThreadFrameTime;
-                    if (ft.gpuFrameTime>0)
-                    {
-                        gpu += ft.gpuFrameTime;
-                        gpuValid++;
-                    }
-                    wait += ft.cpuMainThreadPresentWaitTime;
-                    valid++;
-                }
+                FinishSample();
+                var row=pending[head];
+                due[head]=Time.frameCount+lag;
+                head=(head+1)%lag;
                 var w=game.World;
                 awake=Math.Max(awake,w.Dynamics.Awake);
                 quads=Math.Max(quads,game.View.Quads);
                 var heat=w.Thermal;
                 burning=Math.Max(burning,heat.Burning+heat.LitPieces);
                 smoke=Math.Max(smoke,heat.Smoke.Count);
-                csv.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6},{7},{8},{9},{10},{11},{12},{13}",
-                    game.World.Tick,dt,ft.cpuMainThreadFrameTime,ft.cpuRenderThreadFrameTime,ft.cpuMainThreadPresentWaitTime,
-                    ft.gpuFrameTime,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
+                row.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2},{3},{4},{5},{6},{7},{8},{9}",
+                    game.World.Tick,dt,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
                     heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.Smoke.Count,w.Events.Count);
-                csv.AppendFormat(CultureInfo.InvariantCulture,",{0},{1},{2:F4},{3:F4},{4:F4},{5:F4},{6:F4}",
+                row.AppendFormat(CultureInfo.InvariantCulture,",{0},{1},{2:F4},{3:F4},{4:F4},{5:F4},{6:F4}",
                     Time.frameCount,collections-gc,probe,preCamera*1000,camera*1000,postCamera*1000,update*1000);
                 gc=collections;
-                costs.Append(csv);
+                costs.Append(row);
                 if (durations.Count%48==1)
                 {
-                    process.Refresh();
-                    peak = Math.Max(peak,process.WorkingSet64);
                     ram = Math.Max(ram,Profiler.GetTotalAllocatedMemoryLong());
                 }
                 probe=(Time.realtimeSinceStartupAsDouble-now)*1000;
@@ -394,11 +416,21 @@ namespace EarthSandbox
             double wall = previous-time;
             int count = durations.Count;
             if (rendered-before < count-1) Debug.LogError("Missing renders in player sample");
+            // Recover the delayed hardware timestamps for the last four
+            // sampled frames without advancing the scenario or its clock.
+            game.Clock.Pause(true);
+            for (int i=0;i<lag;i++)
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                yield return null;
+                FinishSample();
+                head=(head+1)%lag;
+            }
             durations.Sort();
             int p99 = Mathf.Clamp(Mathf.CeilToInt(.99f*count)-1,0,count-1);
             Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
             Note($"peakAwake={awake} peakQuads={quads} peakFire={burning} peakSmoke={smoke}");
-            Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/Math.Max(1,gpuValid):F3} ms gpuSamples={gpuValid} residentMiB={peak>>20} allocatedMiB={ram>>20}");
+            Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/Math.Max(1,gpuValid):F3} ms gpuSamples={gpuValid} allocatedMiB={ram>>20}");
             File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
         }
     }

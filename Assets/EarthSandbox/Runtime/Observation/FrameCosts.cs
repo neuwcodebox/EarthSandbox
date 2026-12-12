@@ -32,14 +32,12 @@ namespace EarthSandbox
         public void Header(StringBuilder csv)
         {
             foreach (string s in Names) csv.Append(',').Append(s).Append("Ms");
-            csv.AppendLine();
         }
 
         public void Append(StringBuilder csv)
         {
             for (int i=0;i<ticks.Length;i++)
                 csv.Append(',').Append((ticks[i]*(1000.0/Stopwatch.Frequency)).ToString("F4",CultureInfo.InvariantCulture));
-            csv.AppendLine();
         }
     }
 }
