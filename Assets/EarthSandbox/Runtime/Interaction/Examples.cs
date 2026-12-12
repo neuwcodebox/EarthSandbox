@@ -2,13 +2,13 @@ using UnityEngine;
 
 namespace EarthSandbox
 {
-    public enum Example { Rockfall, Immersion, Pier, Storm, Flood }
+    public enum Example { Rockfall, Immersion, Pier, Storm, Flood, Wildfire }
 
     public static class Examples
     {
-        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑"};
+        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑","바람을 타는 불"};
         public static readonly string[] Commands={"암괴 아래를 깎습니다","같은 높이에서 놓습니다","한쪽 기둥 밑을 팝니다",
-            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다"};
+            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다","숲 가장자리에 열과 바람을 줍니다"};
 
         public static void Begin(SandboxGame game,Example example)
         {
@@ -49,6 +49,18 @@ namespace EarthSandbox
                     input.Submit(new Intervention(Tool.Rain,b.Lake,134,1) { Duration=22 });
                     input.Submit(new Intervention(Tool.Wind,b.Lake,123,24)
                         { Duration=16,Direction=new Vector3(-.88f,0,.48f) });
+                    break;
+                case Example.Wildfire:
+                    var tree=w.Forest.Focal;
+                    if (tree!=null && tree.Removed) tree=null;
+                    var at=tree!=null ? tree.Position-tree.Node.up*(tree.Size.y*.5f-.62f) : b.Grove;
+                    var eye=at+new Vector3(-13,3,-5);
+                    eye.y=Mathf.Max(eye.y,b.Height(eye.x,eye.z)+2);
+                    game.Eye.SetView(eye,at+Vector3.up*2.3f,54);
+                    input.Submit(new Intervention(Tool.Wind,at,70,7)
+                        { Direction=new Vector3(1,0,.34f),Duration=24 });
+                    input.Submit(new Intervention(Tool.Heat,at,1.66f,1.39f)
+                        { Target=tree?.Id??-1,Duration=3.2f });
                     break;
                 case Example.Flood:
                     game.Eye.Visit(w,Lookout.Outlet);

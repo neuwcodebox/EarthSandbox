@@ -80,6 +80,7 @@ namespace EarthSandbox
             var water = world.Basin.Sample(eye);
             Submerged = water.Depth > .01f && eye.y < water.Level;
             sky.Update(world.Weather,eye);
+            world.Thermal.Upload();
             traces.Render(world,Submerged);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));

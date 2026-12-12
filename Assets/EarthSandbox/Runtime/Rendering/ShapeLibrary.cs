@@ -44,6 +44,7 @@ namespace EarthSandbox
                 case PieceKind.Rock:
                 case PieceKind.Shingle:
                 case PieceKind.Clod:
+                case PieceKind.Ice:
                     return stones[variant & (Variants - 1)];
                 case PieceKind.Log:
                 case PieceKind.Post:

@@ -39,7 +39,16 @@ namespace EarthSandbox
         public HingeJoint Crease;
         public Rigidbody Body { get; internal set; }
         public Fixing Support;
-        public float Temperature = 288, Moisture = .12f, Char, Damage, Fuel = 1;
+        public HeatState Heat=new HeatState(288,.12f);
+        public float Temperature { get=>Heat.Temperature; set=>Heat.Temperature=value; }
+        public float Moisture { get=>Heat.Moisture; set=>Heat.Moisture=value; }
+        public float Char { get=>Heat.Char; set=>Heat.Char=value; }
+        public float Fuel { get=>Heat.Fuel; set=>Heat.Fuel=value; }
+        public float Damage;
+        internal bool Heated;
+        internal float Flux,Steam,Latent;
+        internal Vector3 ContactLocal;
+        public Vector3 HotFace => Node.TransformPoint(ContactLocal);
         public float SupportedFraction = 1;
         public float Submerged, LastImpact, Deflection;
         public float ContactTime = -100;
@@ -99,7 +108,7 @@ namespace EarthSandbox
                 capsule.height = 1;
                 Collider = capsule;
             }
-            else if (Fragment || kind == PieceKind.Rock || kind == PieceKind.Shingle || kind == PieceKind.Clod
+            else if (Fragment || kind == PieceKind.Ice || kind == PieceKind.Rock || kind == PieceKind.Shingle || kind == PieceKind.Clod
                 || kind == PieceKind.Post || kind == PieceKind.Log || kind == PieceKind.Stump)
             {
                 var mesh = go.AddComponent<MeshCollider>();
@@ -128,6 +137,7 @@ namespace EarthSandbox
 
     public sealed class PieceStore : IDisposable
     {
+        readonly Experiment world;
         readonly ShapeLibrary shapes;
         readonly Transform root;
         readonly Dictionary<Collider, Piece> lookup = new Dictionary<Collider, Piece>();
@@ -144,6 +154,7 @@ namespace EarthSandbox
 
         public PieceStore(Experiment world, ShapeLibrary library)
         {
+            this.world=world;
             shapes = library;
             root = world.Root.transform;
         }
@@ -154,7 +165,7 @@ namespace EarthSandbox
             if (geometry!=null) owned.Add(geometry.Mesh);
             var piece = new Piece(parts.Count, kind, variant, position, rotation, size, fixing, shapes, root, geometry)
             {
-                Left = left, Right = right
+                Left = left, Right = right, Temperature=world.Weather.Ambient(position)
             };
             parts.Add(piece);
             lookup.Add(piece.Collider, piece);

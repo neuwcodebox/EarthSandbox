@@ -143,10 +143,8 @@ namespace EarthSandbox
                 child.InitialSize=p.InitialSize;
                 child.TextureOffset=p.TextureOffset+shift;
                 child.Crown=crown;
-                child.Temperature=p.Temperature;
-                child.Moisture=p.Moisture;
-                child.Char=p.Char;
-                child.Fuel=p.Fuel;
+                child.Heat=p.Heat;
+                if (p.Heated) world.Thermal.Inherit(p,child);
                 child.Damage=Mathf.Min(.5f,p.Damage*.34f);
                 child.LastEntry=p.LastEntry;
                 child.BrokenAt=world.Tick;
@@ -164,6 +162,7 @@ namespace EarthSandbox
             }
             Piece first=Part(lower,lo,false);
             Piece second=Part(upper,hi,true);
+            if (p.Kind==PieceKind.Ice) world.Thermal.IceSplit();
             if (torn && p.Kind==PieceKind.Glass && p.Splits==0)
             {
                 // Continue two diverging cracks from the same point of impact.

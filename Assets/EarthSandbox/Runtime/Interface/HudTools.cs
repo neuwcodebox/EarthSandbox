@@ -143,15 +143,16 @@ namespace EarthSandbox
             pointLocation.text=$"X  {p.x:0.0}      Y  {p.y:0.0}      Z  {p.z:0.0} m";
             if (item!=null)
             {
-                pointName.text=partNames[(int)item.Kind]+(item.Removed ? "  ·  소실" : "   #"+item.Id);
+                pointName.text=partNames[(int)item.Kind]+(item.Removed ? "  ·  소실" : item.Heat.Burning ? "  ·  연소 중" :
+                    item.Char>.025f ? $"  ·  탄화 {item.Char*100:0}%" : "   #"+item.Id);
                 float speed=item.Mobile ? item.Body.linearVelocity.magnitude : 0;
-                details.text=$"지지    {fixNames[(int)item.Support]}    {item.SupportedFraction*100:0} %\n질량    {item.Mass:0.#} kg\n속력    {speed:0.00} m/s\n잠김    {item.Submerged/item.Volume*100:0.#} %\n온도    {item.Temperature-273.15f:0.#} °C\n수분    {item.Moisture*100:0}%      손상    {item.Damage*100:0}%";
+                details.text=$"지지    {fixNames[(int)item.Support]}    {item.SupportedFraction*100:0} %\n질량    {item.Mass:0.#} kg\n속력    {speed:0.00} m/s\n잠김    {item.Submerged/item.Volume*100:0.#} %\n온도    {item.Temperature-273.15f:0.#} °C\n수분    {item.Moisture*100:0}%      손상    {Mathf.Min(1,item.Damage)*100:0}%";
             }
             else
             {
                 pointName.text=selection.Water ? "수면 관측점" : "지표 관측점";
                 string layer=strata[(int)w.Terrain.Stratum(p.x,p.z,bed)];
-                details.text=$"지층    {layer}\n바닥 높이    {bed:0.00} m\n수심    {water.Depth:0.00} m\n유속    {water.Current.magnitude:0.00} m/s\n부유 토사    {water.Silt*100:0.00} %\n풍속    {wind.magnitude:0.0} m/s\n기온    {w.Weather.Ambient(p)-273.15f:0.0} °C";
+                details.text=$"지층    {layer}\n바닥 높이    {bed:0.00} m\n수심    {water.Depth:0.00} m\n유속    {water.Current.magnitude:0.00} m/s\n부유 토사    {water.Silt*100:0.00} %\n풍속    {wind.magnitude:0.0} m/s\n표면    {w.Thermal.At(p).Temperature-273.15f:0.0} °C     대기    {w.Weather.Ambient(p)-273.15f:0.0} °C";
             }
         }
     }

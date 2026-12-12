@@ -1,0 +1,138 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace EarthSandbox
+{
+    public sealed partial class Thermal
+    {
+        public double PouredRock { get; private set; }
+        public double Flowing { get; private set; }
+        public double Hardened { get; private set; }
+        int moved;
+        Vector2 low,high;
+
+        // Molten rock remains part of the physical bed. Only the mobile surface
+        // fraction can transfer to a neighbouring column. Solidification stops that flux.
+        float Shift(int i,float height)
+        {
+            int x=i%N,z=i/N;
+            if (x<=0 || z<=0 || x>=N-1 || z>=N-1) return 0;
+            float amount=world.Terrain.Exchange(x,z,height);
+            if (amount==0) return 0;
+            var p=Location(i);
+            low=moved==0 ? p : Vector2.Min(low,p);
+            high=moved==0 ? p : Vector2.Max(high,p);
+            moved++;
+            ground[i].MaterialHeight=basin.Height(p.x,p.y);
+            return amount;
+        }
+
+        void FinishMelt()
+        {
+            if (moved<=0) return;
+            world.Terrain.Include(new EditRegion(low-Vector2.one,high+Vector2.one,moved,0));
+            moved=0;
+        }
+
+        void Liquefy(Piece p)
+        {
+            var at=p.Position;
+            if (p.Mobile && at.y-basin.Sample(at).Level>Max(p.Size.y*.5f,.4f)) return;
+            float spread=Clamp(Sqrt(p.Volume/.74f),.93f,24);
+            int radius=CeilToInt(spread);
+            int cx=RoundToInt(at.x)+Edge,cz=RoundToInt(at.z)+Edge;
+            float weight=0;
+            for (int pass=0;pass<2;pass++)
+            for (int dz=-radius;dz<=radius;dz++)
+            for (int dx=-radius;dx<=radius;dx++)
+            {
+                if (cx+dx<=0 || cx+dx>=N-1 || cz+dz<=0 || cz+dz>=N-1) continue;
+                float w=DistanceWeight(dx*dx+dz*dz,spread);
+                if (w<=0) continue;
+                if (pass==0) { weight+=w; continue; }
+                int i=cx+dx+(cz+dz)*N;
+                ref Cell c=ref Wake(i);
+                float volume=Max(0,Shift(i,p.Volume*(w/weight)));
+                c.Liquid+=volume;
+                PouredRock+=volume;
+                Flowing+=volume;
+                c.Heat.Temperature=Max(c.Heat.Temperature,p.Temperature);
+                c.Heat.Fuel=0;
+                c.Heat.Moisture=0;
+            }
+            if (weight<=0) return;
+            if (p.Heated) p.Steam=0;
+            world.Dynamics.Remove(p);
+            world.Events.Add(Occurrence.Melt,at,Vector3.down,spread,p.Temperature,p.Id,Vector3.up);
+        }
+
+        void Solidify(int i,Vector3 at,ref Cell c)
+        {
+            float volume=c.Liquid;
+            c.Crust=Clamp01(c.Crust+volume*17);
+            c.Liquid=0;
+            c.MaterialHeight=basin.Height(at.x,at.z);
+            Flowing-=volume;
+            Hardened+=volume;
+            if (volume>.019f)
+                world.Events.Add(Occurrence.Harden,at,default,.62f,volume*430);
+        }
+
+        void Pool(int i,Vector3 p,ref Cell c)
+        {
+            if (c.Heat.Temperature>1495)
+            {
+                float energy=c.Heat.Temperature-1495;
+                float volume=Min(Max(0,.41f-c.Liquid),energy*.0012f);
+                if (volume>0)
+                {
+                    c.Heat.Temperature-=volume*710;
+                    if (c.Liquid==0) world.Events.Add(Occurrence.Melt,p,Vector3.zero,.59f,energy*21);
+                    c.Liquid+=volume;
+                    c.Heat.Moisture=0;
+                    c.Heat.Fuel=0;
+                    Flowing+=volume;
+                }
+            }
+            if (c.Liquid<=0) return;
+            if (c.Heat.Temperature<1120 || c.Liquid<.001f)
+            {
+                Solidify(i,p,ref c);
+                return;
+            }
+            if (SpreadKey(i,world.Tick,5)!=0) return;
+            int dest=-1;
+            float difference=.016f;
+            int x=i%N,z=i/N;
+            for (int d=0;d<4;d++)
+            {
+                int nx=x+(d==0 ? -1 : d==1 ? 1 : 0);
+                int nz=z+(d==2 ? -1 : d==3 ? 1 : 0);
+                if (nx<=0 || nz<=0 || nx>=N-1 || nz>=N-1) continue;
+                float dh=p.y-basin.Height(nx-Edge,nz-Edge);
+                if (dh<=difference) continue;
+                difference=dh;
+                dest=nx+nz*N;
+            }
+            if (dest<0) return;
+            float flux=Min(Min(c.Liquid*.41f,difference*.27f),.28f);
+            if (flux<.0045f) return;
+            float removed=Clamp(-Shift(i,-flux),0,c.Liquid);
+            if (removed<=0) return;
+            float deposit=Max(0,Shift(dest,removed));
+            if (removed>deposit+.00001f) Shift(i,removed-deposit);
+            deposit=Min(removed,deposit);
+            if (deposit<=0) return;
+            ref Cell other=ref Wake(dest);
+            c.Liquid-=deposit;
+            c.Crust=Clamp01(c.Crust+deposit*4);
+            float t=other.Liquid;
+            other.Liquid+=deposit;
+            other.Heat.Temperature=Lerp(other.Heat.Temperature,Max(1020,c.Heat.Temperature-71),
+                deposit/(.028f+other.Liquid));
+            other.Heat.Fuel=0;
+            if (t==0 && other.Heat.Moisture>.32f) other.Steam=1;
+            other.Heat.Moisture=0;
+        }
+    }
+}

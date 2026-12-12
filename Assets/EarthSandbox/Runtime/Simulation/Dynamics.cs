@@ -112,6 +112,7 @@ namespace EarthSandbox
             var edits=world.Terrain;
             edits.Publish();
             Supports.BedChanged(edits.Dirty);
+            world.Thermal.BedChanged(edits.Dirty);
             edits.Finish();
             Supports.Step(dt);
             Awake=0;

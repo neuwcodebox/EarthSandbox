@@ -100,6 +100,13 @@ namespace EarthSandbox
                 float time=Mathf.Min(dt,a.Duration);
                 if (a.Tool==Tool.Pour) Pour(a,time);
                 else if (a.Tool==Tool.Hand) Pull(a,time);
+                else if (a.Tool==Tool.Heat || a.Tool==Tool.Cool)
+                {
+                    Piece source=world.Pieces[a.Target];
+                    Vector3 at=source!=null && !source.Removed ? source.Node.TransformPoint(a.Direction) : a.Point;
+                    float rate=a.Tool==Tool.Heat ? HeatTransfer.Hot : HeatTransfer.Cold;
+                    world.Thermal.Apply(at,a.Radius,a.Strength*rate*time,source);
+                }
                 a.Duration-=dt;
                 if (a.Duration<=1e-6f) running.RemoveAt(i);
                 else running[i]=a;
@@ -147,6 +154,11 @@ namespace EarthSandbox
                 case Tool.Wind:
                     world.Weather.Wind(at,a.Radius,new Vector2(a.Direction.x,a.Direction.z)*a.Strength,a.Duration);
                     world.Events.Add(Occurrence.Gust,at,a.Direction,a.Radius,a.Strength);
+                    break;
+                case Tool.Heat:
+                case Tool.Cool:
+                    if (target!=null && !target.Removed) a.Direction=target.Node.InverseTransformPoint(at);
+                    running.Add(a);
                     break;
                 case Tool.Rain:
                     world.Weather.Shower(at,a.Radius,a.Strength,a.Duration);

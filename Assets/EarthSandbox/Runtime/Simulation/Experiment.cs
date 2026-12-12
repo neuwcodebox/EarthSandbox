@@ -17,6 +17,7 @@ namespace EarthSandbox
         public readonly Forest Forest;
         public readonly Settlement Settlement;
         public readonly Weather Weather;
+        public readonly Thermal Thermal;
         public readonly Actions Actions;
         public readonly Dynamics Dynamics;
         public readonly Fracture Fracture;
@@ -42,12 +43,12 @@ namespace EarthSandbox
             try
             {
                 Basin = new Basin(options);
+                Weather = new Weather(Basin);
                 Shapes = view.Shapes;
                 Pieces = new PieceStore(this, Shapes);
                 ShoreBuilder.Build(Basin, Pieces);
                 Settlement = new Settlement(this);
                 Forest = new Forest(this, view);
-                Weather = new Weather(Basin);
                 Events = new Signals(Basin,Weather);
                 Land = new Landscape(this, view.Land);
                 Aeration = new Aeration(Basin.Water);
@@ -56,6 +57,7 @@ namespace EarthSandbox
                 Surface = new WaterSurface(this, view.Lake);
                 Fracture = new Fracture(this);
                 Dynamics = new Dynamics(this);
+                Thermal = new Thermal(this);
                 Actions = new Actions(this);
                 UnityEngine.Physics.SyncTransforms();
                 ConstructionMs = watch.Elapsed.TotalMilliseconds;
@@ -70,6 +72,7 @@ namespace EarthSandbox
             int start=Events.Count;
             Actions.Step(dt);
             Weather.Step(tick,dt);
+            Thermal.Step(tick);
             Sediment.Step(tick);
             Dynamics.Before(dt);
             Physics.Simulate(dt);
@@ -85,6 +88,7 @@ namespace EarthSandbox
             if (disposed) return;
             disposed = true;
             if (Root) Root.SetActive(false);
+            Thermal?.Dispose();
             Dynamics?.Dispose();
             Pieces?.Dispose();
             Settlement?.Dispose();
