@@ -63,7 +63,9 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 moss = TEX(_ESMoss, floorUV * .82);
             float3 grass = TEX(_ESMeadow, q * .116);
             float beds = smoothstep(.14,.8, irregular + (grass.g - .11)*1.8);
-            float3 sod = lerp(moss * float3(.8,1.28,.81), grass * float3(.96,1.16,1.06), beds);
+            float3 sod = lerp(moss * float3(.87,1.24,.88), grass * float3(.99,1.12,1.12), beds);
+            float straw=smoothstep(.51,.98,_ESSeason.x+patches*.18)+(1-_ESSeason.z)*.11;
+            sod=lerp(sod,sod*float3(1.86,1.14,.78),saturate(straw));
             sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
             float3 ground = lerp(soil, sod, meadow);
 
@@ -90,7 +92,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             colour = lerp(colour, lerp(soil,stone,.37),sediment.a*.72);
             float snow = smoothstep(188,266,p.y+103*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
             colour = lerp(colour, float3(.84,.87,.91), snow);
-            colour *= lerp(1,.49,wet);
+            colour *= lerp(1,.62,wet);
             float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;
             float3 fineN = float3(perturb.x, 0, perturb.y);
             float2 a = TEX(_ESStrataN,fold.zy).xy * 2 - 1;

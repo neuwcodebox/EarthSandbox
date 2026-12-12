@@ -65,7 +65,7 @@ Texture2D<float4> _ESWater, _ESOptics, _ESHeat;
 float4 _ESGlow[7];
 int _ESGlowCount;
 float _ESImmersion;
-SamplerState sampler_ESWater;
+SamplerState sampler_ESWater, sampler_ESHeat;
 
 float2 BasinUV(float2 p)
 {
@@ -74,7 +74,7 @@ float2 BasinUV(float2 p)
 
 float4 HeatAt(float2 p)
 {
-    return _ESHeat.SampleLevel(sampler_ESWater,BasinUV(p),0);
+    return _ESHeat.SampleLevel(sampler_ESHeat,BasinUV(p),0);
 }
 
 float3 FireLight(float3 p,float3 n)
@@ -161,10 +161,13 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     float ssao = 1 - LOAD_TEXTURE2D_X(_AmbientOcclusionTexture, (uint2)pixel).x;
     float up = saturate(n.y * .5 + .5);
     float3 indirect = lerp(float3(.219,.192,.175), float3(.347,.469,.581), up * up) * lerp(.26,1,ao) * lerp(.18,1,ssao);
-    indirect *= 1 - .20 * _ESCloud.w;
+    float shade=1-shadow*ndl;
+    indirect *= (1-.14*_ESCloud.w)*(1+.43*shade);
+    indirect += float3(.048,.055,.061)*shade*ssao;
     float3 direct = float3(1.76,1.48,1.14) * shadow * lerp(.7,1,ssao);
     float shine = pow(saturate(dot(n, halfDir)), lerp(18, 100, wet));
     float3 c = albedo * (indirect + ndl * direct) + shine * lerp(.009,.22,wet) * ndl * direct;
+    c+=float3(.0061,.0071,.0078)*shade*ssao*lerp(.35,1,ao);
     [branch] if (_ESGlowCount>0)
         c+=FireLight(w,n)*(albedo+.009+.041*wet);
     if (_ESView.y > .5)

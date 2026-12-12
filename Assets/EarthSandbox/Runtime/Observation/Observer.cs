@@ -70,6 +70,43 @@ namespace EarthSandbox
             Aim(target-eye);
         }
 
+        public void AtFire(Experiment world,Vector3 root,Piece subject)
+        {
+            var b=world.Basin;
+            var aim=root+Vector3.up*.89f;
+            float best=float.NegativeInfinity;
+            Vector3 position=aim-Vector3.right*6;
+            // Pick an opening between trunks. This changes only the initial
+            // viewpoint. The burn location and the wind have already been chosen.
+            for (int j=0;j<16;j++)
+            {
+                float angle=(j+1)*Mathf.PI/8;
+                var d=new Vector3(-Mathf.Cos(angle),0,Mathf.Sin(angle));
+                var eye=root+d*6.71f;
+                eye.y=Mathf.Max(b.Shape.Stage(eye.z),b.Height(eye.x,eye.z))+1.82f;
+                var ray=eye-aim;
+                float score=1.32f*d.z-.86f*d.x-.52f*Mathf.Abs(eye.y-root.y-1.12f);
+                for (int k=2;k<9;k++)
+                {
+                    Vector3 p=aim+ray*(k*.105f);
+                    if (b.Height(p.x,p.z)>.3f+p.y) score-=20;
+                }
+                var trees=world.Forest.Trees;
+                for (int i=0;i<trees.Count;i++)
+                {
+                    var t=trees[i];
+                    if (t.Removed || t==subject || !t.Attached) continue;
+                    var delta=t.Origin-root;
+                    float depth=Vector3.Dot(delta,d);
+                    if (depth<.63f || depth>8.9f) continue;
+                    float side=Mathf.Abs(delta.x*d.z-delta.z*d.x)-t.Size.x*.52f;
+                    if (side<2) score-=Mathf.Max(0,1.1f-side)*4.76f;
+                }
+                if (score>best) { best=score; position=eye; }
+            }
+            SetView(position,aim,54);
+        }
+
         public void Visit(Experiment world, Lookout spot)
         {
             var b = world.Basin;

@@ -54,9 +54,7 @@ namespace EarthSandbox
                     var tree=w.Forest.Focal;
                     if (tree!=null && tree.Removed) tree=null;
                     var at=tree!=null ? tree.Position-tree.Node.up*(tree.Size.y*.5f-.62f) : b.Grove;
-                    var eye=at+new Vector3(-13,3,-5);
-                    eye.y=Mathf.Max(eye.y,b.Height(eye.x,eye.z)+2);
-                    game.Eye.SetView(eye,at+Vector3.up*2.3f,54);
+                    game.Eye.AtFire(w,at,tree);
                     input.Submit(new Intervention(Tool.Wind,at,70,7)
                         { Direction=new Vector3(1,0,.34f),Duration=24 });
                     input.Submit(new Intervention(Tool.Heat,at,1.66f,1.39f)

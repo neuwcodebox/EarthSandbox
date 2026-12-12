@@ -61,8 +61,8 @@ namespace EarthSandbox
             float strength=scale*force;
             if (strength<.005f) return;
             float cloudExtent=wet ? .45f+scale*.54f : .24f+scale*.57f;
-            float dust=wet ? 1 : 1-.98f*e.Wetness;
-            int count=(int)(detail*(12+35*strength));
+            float dust=wet ? 1 : (1-.93f*e.Wetness)*(1-.82f*e.Wetness);
+            int count=(int)(detail*(12+35*strength)*(wet ? 1 : Mathf.Lerp(.18f,1,Mathf.Sqrt(dust))));
             var curl=wet ? Vector3.zero : e.Wind;
             float life=wet ? 9 : 4.8f;
             for (int i=0;i<count && !Limited;i++)
@@ -83,8 +83,8 @@ namespace EarthSandbox
                 var p=e.At+source+velocity*(span*cloudExtent*(wet ? .64f : 1.93f));
                 var drift=curl*(t-span)*(.25f+.13f*size);
                 p+=drift+Vector3.up*(wet ? .15f*span-.03f*t : .16f*t);
-                float width=cloudExtent*size*(.32f+Mathf.Sqrt(t)*.83f);
-                float opacity=Ease(t*19)*(1-Ease(f))*dust*Mathf.Min(.88f,.14f+.38f*strength);
+                float width=cloudExtent*size*(.32f+Mathf.Sqrt(t)*.83f)*(soil && !wet ? 1.49f : 1);
+                float opacity=Ease(t*19)*(1-Ease(f))*dust*Mathf.Min(.88f,(soil && !wet ? .31f : .14f)+.38f*strength);
                 Cloud(wet ? Medium.Silt : Medium.Dust,p,width,Alpha(wet ? suspended : sand,opacity*(wet ? .72f : .63f)),seed+span*.31f);
             }
             if (age>1.94f || wet) return;

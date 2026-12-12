@@ -13,6 +13,7 @@ namespace EarthSandbox
         internal readonly Conifer Trees;
         readonly Sky sky;
         readonly Traces traces;
+        readonly Understory herbs;
         public int Quads => traces.Quads;
         public int Sprays => traces.Sprays;
         public int SiltClouds => traces.SiltClouds;
@@ -57,6 +58,7 @@ namespace EarthSandbox
             Trees = new Conifer();
             sky = new Sky(Shapes,camera);
             traces = new Traces(camera);
+            herbs = new Understory(camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
@@ -85,12 +87,15 @@ namespace EarthSandbox
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
-            Shader.SetGlobalVector("_ESSeason", new Vector4(world.Basin.Shape.Options.Season, 0, 0, 0));
+            var options=world.Basin.Shape.Options;
+            Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,options.TreeCover,options.Climate,0));
+            herbs.Draw(world,eye);
             Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);
         }
 
         public void Dispose()
         {
+            herbs.Dispose();
             traces.Dispose();
             sky.Dispose();
             Trees.Dispose();
