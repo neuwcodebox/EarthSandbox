@@ -46,7 +46,8 @@ public static class CheckPlayback
         public readonly int Signals,Smoke,Heated,Entry,Flight,Crossed,Marks,Burning,Airborne,Working;
         public readonly float Cover;
         public readonly double Volume,Occupied,HeatWater;
-        public readonly float[] Ground,Depth,Bed;
+        public readonly float[] Ground,Bed,Foam,Layer;
+        public readonly Column[] Columns;
         public readonly byte[] Damp;
         public readonly Part[] Pieces;
         public readonly Signal[] Events;
@@ -61,9 +62,9 @@ public static class CheckPlayback
             Ground=w.Basin.Ground.ToArray();
             Bed=w.Basin.Water.Bed.ToArray();
             Damp=w.Basin.BankWetness.ToArray();
-            var water=w.Basin.Water.Cells;
-            Depth=new float[water.Length];
-            for (int i=0;i<Depth.Length;i++) Depth[i]=water[i].Depth;
+            Columns=w.Basin.Water.Cells.ToArray();
+            Foam=w.Aeration.Foam.ToArray();
+            Layer=w.Sediment.LayerDepth.ToArray();
             Volume=w.Basin.Water.Volume();
             Occupied=w.Dynamics.Water.Displacement;
             HeatWater=w.Thermal.HeldWater;
@@ -128,11 +129,20 @@ public static class CheckPlayback
             var basin=w.Basin;
             for (int i=0;i<Ground.Length;i++)
                 if (basin.Ground[i]!=Ground[i]) throw new Exception($"ground {Tick} #{i}");
-            for (int i=0;i<Depth.Length;i++)
+            for (int i=0;i<Columns.Length;i++)
             {
                 if (Damp[i]!=basin.BankWetness[i]) throw new Exception($"bank {Tick} #{i}");
                 if (Bed[i]!=basin.Water.Bed[i]) throw new Exception($"bed {Tick} #{i}");
-                max=Mathf.Max(max,Mathf.Abs(basin.Water.Cells[i].Depth-Depth[i]));
+                var a=Columns[i];
+                var v=basin.Water.Cells[i];
+                float q=Mathf.Max(Mathf.Abs(a.X-v.X),Mathf.Abs(a.Z-v.Z));
+                float s=Mathf.Abs(a.Silt-v.Silt);
+                float foam=Mathf.Abs(w.Aeration.Foam[i]-Foam[i]);
+                float layer=Mathf.Abs(w.Sediment.LayerDepth[i]-Layer[i]);
+                if (!float.IsFinite(q+s+foam+layer) || q>(full?0:.0008f) || s>(full?0:.0000005f) ||
+                    foam>(full?0:.003f) || layer>(full?0:.00005f) || (a.Depth>.029f)!=(v.Depth>.029f))
+                    throw new Exception($"column {Tick} #{i} flux={q} suspended={s} foam={foam} layer={layer}");
+                max=Mathf.Max(max,Mathf.Abs(v.Depth-a.Depth));
             }
             if (!float.IsFinite(max) || max>(full?0:.00025f)) throw new Exception($"water {Tick} max {max:E4}");
             if (full && Volume!=basin.Water.Volume()) throw new Exception("volume "+Tick);
@@ -149,6 +159,7 @@ public static class CheckPlayback
         var saved=new Dictionary<int,State>();
         void Prime()
         {
+            if (tag=="coast") w.Weather.Set(new Vector2(-12,5),.41f,0);
             if (tag=="cliff") Examples.Begin(g,Example.Rockfall);
             if (tag=="pier") Examples.Begin(g,Example.Pier);
             if (tag=="sky") Examples.Begin(g,Example.Entry);
@@ -239,6 +250,7 @@ public static class CheckPlayback
     public static Task<string> Forest()=>Compare("forest",1729,new[]{0,44,116,120,212,300,383,441,512,601,675},300);
     public static Task<string> Cliff()=>Compare("cliff",1729,new[]{0,16,60,94,177,241,300,372,398,399,402,489,613},300);
     public static Task<string> Water()=>Compare("water",4283,new[]{0,59,60,61,68,78,87,146,157,190,235,299},60);
+    public static Task<string> Coast()=>Compare("coast",6021,new[]{0,1,43,59,60,61,182,214,327,480,563,600,668},480);
     public static Task<string> Sky()=>Compare("sky",1729,new[]{0,126,215,407,576,600,615,617,618,621,637,660,685,732,821},660);
     public static Task<string> Cover()=>Compare("cover",4283,new[]{0,8,9,60,71,96,120,148,149,180,240},120);
 
