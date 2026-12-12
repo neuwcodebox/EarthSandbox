@@ -54,7 +54,8 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
-        int placements,scheduled;
+        int placements,scheduled,launches;
+        public bool SkyFull => world.Entry.Path.Active.Count+world.Entry.Working+launches>=FlightPath.Capacity;
         public int NextVariant => 4+(int)((unchecked((uint)world.Basin.Shape.Options.Seed)+
             (uint)(placements+scheduled))%12);
         public int Pending => waiting.Count + world.Fracture.Pending;
@@ -67,6 +68,11 @@ namespace EarthSandbox
         public bool Submit(Intervention action)
         {
             if (!action.Valid) return false;
+            if (action.Tool==Tool.Entry)
+            {
+                if (SkyFull) return false;
+                launches++;
+            }
             if (action.Path!=null) action.Path=(Vector3[])action.Path.Clone();
             if (action.Tool==Tool.Stone || action.Tool==Tool.Log)
             {
@@ -80,7 +86,7 @@ namespace EarthSandbox
         public void CancelPending()
         {
             waiting.Clear();
-            scheduled=0;
+            scheduled=launches=0;
             world.Fracture.Cancel();
         }
         public void StopSources()
@@ -159,6 +165,10 @@ namespace EarthSandbox
                 case Tool.Cool:
                     if (target!=null && !target.Removed) a.Direction=target.Node.InverseTransformPoint(at);
                     running.Add(a);
+                    break;
+                case Tool.Entry:
+                    world.Entry.Launch(a);
+                    launches--;
                     break;
                 case Tool.Quake:
                     world.Waves.Slip(a);

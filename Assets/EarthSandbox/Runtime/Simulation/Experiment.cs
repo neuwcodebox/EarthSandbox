@@ -20,6 +20,7 @@ namespace EarthSandbox
         public readonly Thermal Thermal;
         public readonly Actions Actions;
         public readonly Waves Waves;
+        public readonly Entry Entry;
         public readonly Instruments Gauges=new Instruments();
         public readonly Dynamics Dynamics;
         public readonly Fracture Fracture;
@@ -63,6 +64,7 @@ namespace EarthSandbox
                 Thermal = new Thermal(this);
                 Actions = new Actions(this);
                 Waves = new Waves(this);
+                Entry = new Entry(this);
                 UnityEngine.Physics.SyncTransforms();
                 ConstructionMs = watch.Elapsed.TotalMilliseconds;
             }
@@ -77,6 +79,7 @@ namespace EarthSandbox
             Actions.Step(dt);
             Costs?.Mark(Stage.Input);
             Weather.Step(tick,dt);
+            Entry.Step();
             Costs?.Mark(Stage.Weather);
             Thermal.Step(tick);
             Costs?.Mark(Stage.Heat);

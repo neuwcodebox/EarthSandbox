@@ -5,7 +5,7 @@ namespace EarthSandbox
     public enum Occurrence
     {
         Excavate, Raise, Release, Break, Contact, Entry, Exit, BedHit, Inflow,
-        Flame, Extinguish, Gust, Slip, Flash, Passage, Condense, Melt, Freeze, Wash, Harden, Rattle
+        Flame, Extinguish, Gust, Slip, Flash, Passage, Condense, Melt, Freeze, Wash, Harden, Rattle, Strike
     }
 
     public readonly struct Signal
