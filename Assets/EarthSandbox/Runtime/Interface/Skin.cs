@@ -4,7 +4,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
-using UnityEngine.TextCore.LowLevel;
 using Object=UnityEngine.Object;
 
 namespace EarthSandbox
@@ -36,8 +35,10 @@ namespace EarthSandbox
 
         public Skin()
         {
-            medium=Font("Medium");
-            bold=Font("Bold");
+            // BakeType prepares both weights before building. Adding Korean
+            // glyphs one by one during a collision used to stall the canvas.
+            medium=Resources.Load<TMP_FontAsset>("Type/Interface-Medium");
+            bold=Resources.Load<TMP_FontAsset>("Type/Interface-Bold");
             const int n=56, r=24;
             paper=new Texture2D(n,n,TextureFormat.RGBA32,false) { name="Corner",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp };
             for (int y=0;y<n;y++)
@@ -70,14 +71,6 @@ namespace EarthSandbox
             scale.referenceResolution=new Vector2(1600,840);
             scale.screenMatchMode=UnityEngine.UI.CanvasScaler.ScreenMatchMode.Expand;
             raycaster=go.AddComponent<UnityEngine.UI.GraphicRaycaster>();
-        }
-
-        static TMP_FontAsset Font(string weight)
-        {
-            var source=Resources.Load<UnityEngine.Font>("Type/Pretendard-"+weight);
-            var face=TMP_FontAsset.CreateFontAsset(source,58,6,GlyphRenderMode.SDFAA,2048,2048);
-            face.name="Watershed "+weight;
-            return face;
         }
 
         public bool Over(Vector2 point)
@@ -233,22 +226,12 @@ namespace EarthSandbox
             return slider;
         }
 
-        void Release(TMP_FontAsset face)
-        {
-            if (!face) return;
-            foreach (var texture in face.atlasTextures) if (texture) Object.Destroy(texture);
-            Object.Destroy(face.material);
-            Object.Destroy(face);
-        }
-
         public void Dispose()
         {
             if (Root) Object.Destroy(Root.gameObject);
             if (input) Object.Destroy(input);
             Object.Destroy(round);
             Object.Destroy(paper);
-            Release(medium);
-            Release(bold);
         }
     }
 }
