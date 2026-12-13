@@ -6,7 +6,7 @@
 
 - **현재 버전** [플레이 피드백](history/2026-12-13-live-play.md)에 따른 P8~P12의 [Windows 배포 결과와 요구별 판정](#연속-플레이-배포-결과)을 참조한다. 과거 상태 저장·탐색을 제거하고, 일곱 유형의 지형과 넓은 개입 영역, 직접 폭발, 온도에 따른 발광과 순간 응결을 추가했다.
 - **실행** `Builds/EarthSandbox-Play/EarthSandbox.exe` 또는 `Builds/EarthSandbox-Play-Windows-x64.zip`을 사용한다. [조작법](../README.md)과 [응결·충돌·가열 영상](VALIDATION.md#연속-플레이-검증-영상)에서 입력과 반응을 확인할 수 있다. 빌드와 대용량 검증 자료는 Git에서 제외한다.
-- **검증** 에디터 77건과 [압축본의 플레이](VALIDATION.md#압축본과-실행-확인)를 통과했다. [성능](PERFORMANCE.md#연속-플레이-배포본)은 1080p 독립 창에서 측정했다. 개입 없는 원경은 74.14 fps, 취락의 최대 천체는 비행 포함 41.19 fps, 충돌 뒤 30.80 fps였다. 첫 1.8초는 22.44 fps이며 여덟 번의 최대 폭발에서는 진행 자체가 느려진다.
+- **검증** 에디터 77건과 [압축본의 플레이](VALIDATION.md#압축본과-실행-확인)를 통과했다. [성능](PERFORMANCE.md#연속-플레이-배포본)은 1080p 독립 창에서 측정했다. 최종 실행본에서 개입 없는 원경은 73.82 fps, 취락의 최대 천체는 비행 포함 38.51 fps, 충돌 뒤 28.21 fps였다. 첫 1.8초는 14.97 fps이며 여덟 번의 최대 폭발에서는 진행 자체가 느려진다.
 - **이전 버전** `Builds/EarthSandbox`, `Builds/EarthSandbox-Windows-x64.zip`, `EarthSandbox-Review.html`과 [첫 배포 영상](VALIDATION.md#연속-관찰-영상)은 P7 자료다. 기록과 분기, 이전 크기의 세계를 설명한 부분은 당시 검증의 근거로 남겨 두었다.
 
 ### 연속 플레이 개선
@@ -21,7 +21,7 @@
 
 ### 연속 플레이 배포 결과
 
-아래는 생성기 3과 Windows x64 배포본 `EarthSandbox-Play` 기준이다. 성능과 물리 장면은 같은 코드를 쓰는 표시 폭 수정 직전의 `EarthSandbox-Live`에서 측정했다. [첫 배포 판정](#요구사항별-판정)은 당시의 지형과 기록기에서 얻은 결과다. 이번에는 달라진 부분을 중심으로 [수용 기준](SPEC.md)을 다시 적용했다.
+아래는 생성기 3과 Windows x64 배포본 `EarthSandbox-Play` 기준이다. 여덟 가지 성능 시험과 물리 장면은 표시 폭 수정 직전의 `EarthSandbox-Live`에서 측정했다. 평상시와 최대 천체 충돌은 최종 실행본으로 다시 측정했다. [첫 배포 판정](#요구사항별-판정)은 당시의 지형과 기록기에서 얻은 결과다. 이번에는 달라진 부분을 중심으로 [수용 기준](SPEC.md)을 다시 적용했다.
 
 | 요구 | 현재 판정 | 관찰과 검증 범위 |
 |---|---|---|
@@ -48,7 +48,7 @@
 
 - 실행 코드는 `10b6405`, Unity CLI 작업은 `build_10ae056e8ff5`다. Unity 6000.7.0f1, HDRP High Fidelity, D3D12, Mono, 일반 x64 빌드다. Unity 보고 크기 196,228,805바이트, 25.764초, 오류·경고 모두 0건이다. [빌드 및 포장](../README.md#unity에서-실행-및-빌드)과 같은 절차를 사용했다.
 - `Builds/EarthSandbox-Play-Windows-x64.zip`은 85,260,187바이트다. SHA-256은 `504dbbd6273114bc995455860bc189d42f3ac8320fb66b47d93debc8d23bf44e`다. 압축 해제본은 `Builds/Verify-5ba1f81c`, 빌드 보고서는 `Artifacts/EarthSandbox-Play/pipeline_build_status.json`이다. 배포 전의 물리 시험과 조작 검증은 `Artifacts/EarthSandbox-Live`, 최종 ZIP 재검증은 `Artifacts/Verify-5ba1f81c`에 있다.
-- `EarthSandbox-Live`에서 13개 조작 시나리오 중 12개를 통과했다. `window`에서 폭발 도구를 추가한 뒤 수중 시점 안내가 아래 도구와 겹쳤다. 표시판을 줄인 `EarthSandbox-Play`의 ZIP을 풀고 1920×1080에서 도구와 시점, 계측창, 설정을 다시 검사해 통과했다.
+- `EarthSandbox-Live`에서 13개 조작 시나리오 중 12개를 통과했다. `window`에서 폭발 도구를 추가한 뒤 수중 시점 안내가 아래 도구와 겹쳤다. 표시판을 줄인 `EarthSandbox-Play`의 ZIP을 풀고 1920×1080에서 도구와 시점, 계측창, 설정을 다시 검사해 통과했다. 최종 실행본의 1280×720에서도 `window`, `focus`, `slow`를 통과했다.
 - 독립 실행본에서 입수한 돌은 높이 −1.458 m, 나무는 7.235 m였다. 유출구 바닥을 5.846 m에서 8.364 m까지 올린 뒤 4.809 m로 깎았다. 부두 실험 뒤 이탈·파손은 29건에서 51건으로 늘었다. `works`와 `away`가 출력한 사건과 지지 상태의 SHA-256은 모두 `77ddb141d2a32fecee1dac2a4e6672a6a9d771826bfad89593e8e4074d46ba3a`다.
 - 독립 실행 시작 시 D3D12 정보 큐 조회 실패와 HDRP 반사 시스템 중복 지정 메시지가 남는다. Unity 빌드 결과와 실행 중 예외는 구분한다.
 
