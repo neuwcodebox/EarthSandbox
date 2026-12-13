@@ -8,6 +8,24 @@ namespace EarthSandbox
 {
     internal sealed partial class PlayerCheck
     {
+        IEnumerator FaultTrial()
+        {
+            game.Clock.Pause(true);
+            var b=game.World.Basin;
+            game.Eye.SetView(b.Lake+new Vector3(0,39,-56),b.Lake,60);
+            yield return Press("Tools/Quake");
+            Require(game.Input.Current==Tool.Quake,"Fault button");
+            Fit("Tool options","Tools");
+            var sliders=Control("Tool options").GetComponentsInChildren<Slider>();
+            Require(sliders.Length==5,"Fault settings");
+            var bar=(RectTransform)sliders[4].transform;
+            yield return Click(RectTransformUtility.WorldToScreenPoint(null,bar.TransformPoint(bar.rect.center+Vector2.right*bar.rect.width*.43f)));
+            Require(game.Input.Settings.NormalFault,"Normal fault control");
+            yield return Shot("Fault");
+            yield return Point(Tool.Quake,b.Lake,b.Lake+Vector3.right*12);
+            Require(game.World.Actions.Pending==1,"Fault submitted");
+        }
+
         IEnumerator BurstTrial()
         {
             game.Clock.Pause(true);

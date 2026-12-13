@@ -26,7 +26,7 @@ namespace EarthSandbox
             Note($"focused={Application.isFocused} frames={rendered} pointer={Mouse.current==pointer} keyboard={Keyboard.current==keys}");
             yield return Checked(mode switch
             {
-                "blastUI"=>BurstTrial(), "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
+                "faultUI"=>FaultTrial(), "blastUI"=>BurstTrial(), "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(), "slow"=>SlowTrial(),
                 "cycles"=>Cycles(), "live"=>LiveTrial(), "display"=>DisplayTrial(), _=>Window()
             });

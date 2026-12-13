@@ -128,6 +128,11 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "seismic":
+                case "aloft":
+                case "buried":
+                case "shock": yield return Checked(TremorTrial(scenario)); break;
+                case "faultUI":
                 case "blastUI":
                 case "basin":
                 case "works":
@@ -269,6 +274,81 @@ namespace EarthSandbox
             File.WriteAllText(Path.Combine(path,"report.txt"),log.ToString(),Encoding.UTF8);
             process.Dispose();
             Application.Quit(errors==0 ? 0 : 2);
+        }
+
+        IEnumerator TremorTrial(string scenario)
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var eye=game.Eye;
+            var b=w.Basin;
+            bool shock=scenario=="shock",high=scenario=="aloft",deep=scenario=="buried";
+            var at=b.Grove;
+            at.y=b.Height(at.x,at.z);
+            var from=at+(b.Lake-at).normalized*32;
+            from.y=b.Height(from.x,from.z);
+            var position=at+Vector3.up*(shock ? 119 : high ? 80 : 1.7f);
+            eye.SetView(position,from+Vector3.up*2);
+            var aim=eye.Pose.Forward;
+            var test=from+Vector3.right*4;
+            float bed=b.Height(test.x,test.z);
+            var tip=test+Vector3.forward*15;
+            float end=b.Height(tip.x,tip.z);
+            var action=shock ? new Intervention(Tool.Blast,from,48,18) :
+                new Intervention(Tool.Quake,from,24,1.5f) { Direction=Vector3.right,Duration=.82f,
+                    NormalFault=deep,Burial=deep ? 24 : 0 };
+            Require(w.Actions.Submit(action),"Submit");
+            yield return Shot("Frame0");
+            float angle=0,level=0,arrival=0,compression=0,shear=0;
+            int movement=0,sound=0,p=0,s=0,lip=0,edge=0;
+            for (int i=1;i<=270;i++)
+            {
+                game.AdvanceOne();
+                float a=eye.Offset(0).magnitude,r=eye.Rumble(0);
+                float k=Mathf.Abs(w.Waves.Ground.Sample(at.x,at.z)),l=Mathf.Abs(w.Waves.Shear.Sample(at.x,at.z));
+                if (p==0 && k>.003f) p=i;
+                if (s==0 && l>.003f) s=i;
+                if (movement==0 && a>.008f) movement=i;
+                if (sound==0 && r>.001f) sound=i;
+                if (lip==0 && Mathf.Abs(b.Height(test.x,test.z)-bed)>.0001f) lip=i;
+                if (edge==0 && Mathf.Abs(b.Height(tip.x,tip.z)-end)>.0001f) edge=i;
+                compression=Mathf.Max(k,compression);
+                shear=Mathf.Max(l,shear);
+                angle=Mathf.Max(a,angle);
+                level=Mathf.Max(r,level);
+                if (shock && arrival==0 && w.Entry.Strikes.Count>0)
+                {
+                    var e=w.Entry.Strikes[0];
+                    arrival=e.Time+Travel.AirTime(e.At,eye.Position,w.Weather);
+                }
+                if (i==movement) Note($"motion time={w.Seconds:F4} predictedAir={arrival:F4} offset={eye.Offset(0):F3}");
+                if (i is 6 or 10 or 14 or 19 or 24 or 40 or 90 || i==movement)
+                {
+                    yield return Shot($"Frame{i}");
+                    Note($"step={i} offset={eye.Offset(0):F3} rumble={r:F4}");
+                    Require((eye.Pose.Forward-aim).sqrMagnitude<1e-7f,"Camera drift");
+                    if (i==movement && shock) Require(Mathf.Abs(w.Seconds-arrival)<.025f,"3D shock time");
+                    if (i==movement && !shock)
+                    {
+                        eye.ShakeScale=0;
+                        yield return null;
+                        Require((eye.Lens.transform.forward-aim).sqrMagnitude<1e-7f && eye.Rumble(0)==r,"Shake toggle");
+                        eye.ShakeScale=1;
+                    }
+                }
+                else if (i%24==0) yield return null;
+            }
+            float delta=b.Height(test.x,test.z)-bed;
+            Note($"peak tilt={angle:F4} rumble={level:F4} P={compression:F4}@{p} S={shear:F4}@{s} motion={movement} sound={sound} lip={lip} tip={edge} slip={delta:F3} residual={eye.Offset(0).magnitude:F6}");
+            Require(eye.Offset(0).magnitude<.015f && eye.Rumble(0)<.02f,"Motion settled");
+            if (shock) Require(movement>0 && angle>.04f,"Air shock");
+            else
+            {
+                Require(p>0 && s>p && edge>lip && lip>0,"Finite propagation");
+                Require(deep ? delta<0 && delta>-.6f : delta>.8f,"Fault throw");
+                if (high) Require(angle<.04f && level<.04f,"Aloft");
+                else Require(movement>0 && sound>0 && Mathf.Abs(movement-sound)<=2 && angle>.06f,"Local response");
+            }
         }
 
         IEnumerator Shot(string name)
