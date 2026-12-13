@@ -33,7 +33,7 @@ public static class CheckPlayback
     }
     struct Part
     {
-        public Vector3 Position,Velocity,Size;
+        public Vector3 Position,Velocity,Size,Crack;
         public Quaternion Rotation;
         public bool Removed;
         public Fixing Support;
@@ -94,7 +94,7 @@ public static class CheckPlayback
             {
                 var p=w.Pieces[i];
                 Pieces[i]=new Part {Position=p.Position,Rotation=p.Rotation,Support=p.Support,
-                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,Wet=p.Damp,
+                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,Crack=p.PaneCrack,Wet=p.Damp,
                     Velocity=p.Mobile?p.Body.linearVelocity:default};
             }
         }
@@ -124,7 +124,7 @@ public static class CheckPlayback
                 var b=w.Pieces[i];
                 if (a.Removed!=b.Removed || b.Removed==b.Node.gameObject.activeSelf ||
                     a.Support!=b.Support || a.Size!=b.Size || a.Kelvins!=b.Temperature || a.Char!=b.Char || a.Burn!=b.Heat.Flame ||
-                    a.Damage!=b.Damage || !a.Wet.Equals(b.Damp) || Vector3.Distance(a.Position,b.Position)>.0001f ||
+                    a.Damage!=b.Damage || a.Crack!=b.PaneCrack || !a.Wet.Equals(b.Damp) || Vector3.Distance(a.Position,b.Position)>.0001f ||
                     Mathf.Abs(Quaternion.Dot(a.Rotation,b.Rotation))<.999998f)
                     throw new Exception($"pose {Tick} #{i}/{b.Kind} {a.Removed}/{b.Removed} {a.Support}/{b.Support} {a.Position:F4}/{b.Position:F4} heat {a.Kelvins}/{b.Temperature}, damage {a.Damage}/{b.Damage}");
                 if (full && !w.ReadOnly && !b.Removed && a.Support==Fixing.Free &&
@@ -174,6 +174,12 @@ public static class CheckPlayback
             if (tag=="forest") Examples.Begin(g,Example.Wildfire);
             if (tag=="quake") Examples.Begin(g,Example.Quake);
             if (tag=="cover") Examples.Begin(g,Example.Immersion);
+            if (tag=="glass")
+            {
+                var pane=w.Settlement.FrontWindow;
+                Vector3 start=pane.Origin+pane.Basis*new Vector3(.24f,.63f,-3.45f);
+                w.Actions.Submit(new Intervention(Tool.Stone,start,.125f){Direction=pane.Basis*Vector3.forward*14});
+            }
             if (tag=="water")
             {
                 Examples.Begin(g,Example.Immersion);
@@ -253,6 +259,7 @@ public static class CheckPlayback
         return result;
     }
 
+    public static Task<string> Glass()=>Compare("glass",4283,new[]{0,11,14,15,16,18,23,34,49,60,69,79,93,126,160},60);
     public static Task<string> Pier()=>Compare("pier",1729,new[]{0,7,23,29,39,60,61,99,120,139,164,224},60);
     public static Task<string> Quake()=>Compare("quake",4283,new[]{0,2,9,21,41,60,77,120,143,190,210,298},120);
     public static Task<string> Forest()=>Compare("forest",1729,new[]{0,44,116,120,212,300,383,441,512,601,675},300);

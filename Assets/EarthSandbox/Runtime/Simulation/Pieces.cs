@@ -48,6 +48,8 @@ namespace EarthSandbox
         public float Char { get=>Heat.Char; set=>Heat.Char=value; }
         public float Fuel { get=>Heat.Fuel; set=>Heat.Fuel=value; }
         public float Damage;
+        // The primary fissure stays in the original pane's material coordinates.
+        public Vector3 PaneCrack { get; internal set; }
         internal bool Heated;
         internal float Flux,Steam,Latent;
         internal Vector3 ContactLocal;
@@ -195,6 +197,7 @@ namespace EarthSandbox
             block.SetVector("_ESDeepest",Damp.Deepest);
             block.SetVector("_ESDipped",Damp.State);
             if (finish==0) block.SetVector("_ESFormation",Formation);
+            if (finish==4) block.SetVector("_ESCrack",PaneCrack);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
             var hot=Vector3.Scale(ContactLocal,Size)+TextureOffset;

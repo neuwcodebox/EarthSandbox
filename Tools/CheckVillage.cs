@@ -155,6 +155,69 @@ public static class CheckVillage
         return $"# {part.Id} {part.Kind} mass {part.Mass:F1} target {at} eye {eye}";
     }
 
+    // Shift the same input on the pane. Modes 2 and above inspect the facade before impact.
+    public static string View(int angle,float dx,float dy,float radius)
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Restart();
+        g.Clock.Pause(true);
+        var w=g.World;
+        var glass=w.Settlement.FrontWindow;
+        var axis=glass.Basis;
+        var origin=w.Settlement.Plots[0];
+        var point=glass.Origin+axis*new Vector3(dx,dy,0);
+        Vector3 Local(float x,float y,float z) => origin+axis*new Vector3(x,y,z);
+        switch (angle)
+        {
+            case 0: g.Eye.SetView(point+axis*new Vector3(.79f,.257f,-1.66f),point,46); break;
+            case 1: g.Eye.SetView(point+axis*new Vector3(-.61f,.21f,1.31f),point,54); break;
+            case 2: g.Eye.Visit(w,Lookout.Village); break;
+            case 3: g.Eye.SetView(Local(3.8f,1.56f,-4.67f),Local(-.55f,1.38f,-2.49f),45); break;
+            case 4: g.Eye.SetView(Local(-3.18f,1.49f,-3.77f),Local(-.36f,1.42f,-2.59f),57); break;
+            case 5: g.Eye.SetView(Local(1.68f,1.57f,1.87f),Local(-1.38f,1.29f,-2.29f),61); break;
+            case 6: g.Eye.SetView(Local(-4.42f,6.29f,-5.22f),Local(.81f,3.1f,-.65f),55); break;
+            case 7: g.Eye.SetView(Local(.11f,-.78f,-5.62f),Local(3.2f,-1.03f,-2.49f),47); break;
+            case 8: g.Eye.SetView(Local(-5.31f,1.28f,-2.28f),Local(-3.23f,1.6f,.37f),51); break;
+            case 9: g.Eye.SetView(Local(-1.59f,1.67f,-2.98f),Local(-1.42f,.38f,-2.46f),61); break;
+        }
+        if (radius>0)
+            w.Actions.Submit(new Intervention(Tool.Stone,point+axis*new Vector3(0,.3f,-3.45f),radius)
+                {Direction=axis*Vector3.forward*14});
+        return $"window #{glass.Id} at {glass.Origin} eye {g.Eye.Position}";
+    }
+
+    public static string CheckPane()
+    {
+        var w=Object.FindAnyObjectByType<SandboxGame>().World;
+        var window=w.Settlement.FrontWindow;
+        int shards=0;
+        float mass=0;
+        long tick=-1;
+        Vector2 contact=default;
+        for (int i=w.Events.First;i<w.Events.Count;i++)
+        {
+            var e=w.Events[i];
+            if (e.Kind!=Occurrence.Contact || e.Target!=window.Id) continue;
+            contact=Quaternion.Inverse(window.Basis)*(e.At-window.Origin);
+            tick=e.Tick;
+            break;
+        }
+        if (tick<0) throw new Exception("no contact");
+        float max=0;
+        foreach (var p in w.Pieces.All)
+        {
+            if (p.Removed || p.GrainId!=window.Id) continue;
+            if (p.Fragment) shards++;
+            max=Mathf.Max(max,Vector2.Distance(contact,p.PaneCrack));
+            mass+=p.Mass;
+            if (!float.IsFinite(p.Position.sqrMagnitude)) throw new Exception("non-finite position");
+        }
+        float error=Mathf.Abs(1-mass/window.Mass);
+        var result=$"{tick} hit {contact:F4}, stress {window.PaneCrack.z:F3}, shards {shards}, origin error {max:F5} m, mass error {error*100:F6}%";
+        if (error>.001f || window.PaneCrack.z>0 && max>.001f || window.Removed && shards<2) throw new Exception(result);
+        return result;
+    }
+
     public static string Dig()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

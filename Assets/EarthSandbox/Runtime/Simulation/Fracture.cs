@@ -45,7 +45,7 @@ namespace EarthSandbox
             }
             float d=Vector3.Dot(n,p.Node.InverseTransformPoint(at));
             // A click on a cap still leaves a handleable piece.
-            float inset=(max-min)*(p.Kind==PieceKind.Tree ? .045f : .089f);
+            float inset=(max-min)*(p.Kind==PieceKind.Tree ? .045f : p.Kind==PieceKind.Glass ? .022f : .089f);
             return new Plane(n,-Mathf.Clamp(d,min+inset,max-inset));
         }
 
@@ -115,6 +115,8 @@ namespace EarthSandbox
             float scale=Mathf.Pow(p.Volume,.333333f);
             var surface=at-outward*plane.GetDistanceToPoint(p.Node.InverseTransformPoint(at))
                 /new Vector3(plane.normal.x/p.Size.x,plane.normal.y/p.Size.y,plane.normal.z/p.Size.z).magnitude;
+            bool pane=torn && p.Kind==PieceKind.Glass;
+            if (pane && p.PaneCrack.z==0) MarkGlass(p,surface,1);
             world.Dynamics.Remove(p);
             Piece Part(ShapeLibrary.Shape shape,Bounds box,bool upperSide)
             {
@@ -137,6 +139,7 @@ namespace EarthSandbox
                 child.GrainId=p.GrainId;
                 child.Formation=p.Formation;
                 child.Damp=p.Damp;
+                child.PaneCrack=p.PaneCrack;
                 child.BrokenBoughs=p.BrokenBoughs;
                 child.Bough=p.Bough && upperSide;
                 child.Uprooted=p.Uprooted && !upperSide;
@@ -165,11 +168,27 @@ namespace EarthSandbox
             Piece first=Part(lower,lo,false);
             Piece second=Part(upper,hi,true);
             if (p.Kind==PieceKind.Ice) world.Thermal.IceSplit();
-            if (torn && p.Kind==PieceKind.Glass && p.Splits==0)
+            if (pane && p.Splits==0)
             {
-                // Continue two diverging cracks from the same point of impact.
-                Split(first,surface,r*new Vector3(-.76f,1,0),drive,energy*.25f);
-                Split(second,surface,r*new Vector3(-1,-.19f,0),drive,energy*.31f);
+                // Fan out on both sides. The two secondary cracks turn according
+                // to the local strike, while retaining the original contact point.
+                var axis=r*Vector3.forward;
+                float skew=21*Mathf.Sin(p.PaneCrack.x*9+p.PaneCrack.y*4+p.GrainId*.81f);
+                Split(first,surface,Quaternion.AngleAxis(78+skew,axis)*outward,drive,energy*.25f);
+                Split(second,surface,Quaternion.AngleAxis(122+skew,axis)*outward,drive,energy*.31f);
+            }
+            else if (pane && p.Splits==1 && p.BrokenAt==world.Tick && energy>p.Mass*2.6f)
+            {
+                // A transverse break arrests the long radial split. Prefer a
+                // broad sector so the generated solid stays useful in play.
+                var sector=first.Mass>second.Mass ? first : second;
+                var radial=sector.Node.TransformPoint(sector.Shape.Centroid)-surface;
+                var face=r*Vector3.forward;
+                radial=Vector3.ProjectOnPlane(radial,face);
+                float reach=Mathf.Clamp(.28f+.035f*Mathf.Sqrt(energy/p.Mass),.28f,.78f);
+                var cross=radial+.31f*Vector3.Cross(face,radial);
+                if (radial.sqrMagnitude>.0144f)
+                    Split(sector,surface+radial*reach,cross,drive,energy*.13f);
             }
             if (torn && p.Kind==PieceKind.Metal && p.Splits==0 && first.Mobile && second.Mobile)
                 Fold(first,second,surface,drive,r*Grain(p));
@@ -198,6 +217,13 @@ namespace EarthSandbox
             b.Crease=joint;
         }
 
+        static void MarkGlass(Piece p,Vector3 hit,float severity)
+        {
+            Vector3 local=Quaternion.Inverse(p.Rotation)*(hit-p.Position)+p.TextureOffset;
+            p.PaneCrack=new Vector3(local.x,local.y,Mathf.Clamp01(severity));
+            p.FrameDirty=true;
+        }
+
         public bool Impact(Piece p,Vector3 hit,Vector3 velocity,Vector3 normal,float energy)
         {
             if (p==null || p.Removed || world.Tick-p.BrokenAt<7 || p.Kind==PieceKind.Shingle) return false;
@@ -212,6 +238,13 @@ namespace EarthSandbox
             float stress=shock/strength/Mathf.Max(.08f,1-.88f*p.Char);
             if (stress<.11f) return false;
             p.Damage=Mathf.Min(1.5f,p.Damage+stress);
+            if (p.Kind==PieceKind.Glass)
+            {
+                // Keep an existing chip through a light second tap. A failure
+                // of the intact panel starts the primary split at the new hit.
+                if (p.PaneCrack.z==0 || !p.Fragment && (stress>p.PaneCrack.z || p.Damage>=1))
+                    MarkGlass(p,hit,p.Damage);
+            }
             world.Dynamics.Supports.Invalidate();
             world.Pieces.Redraw(p);
             if (p.Damage<1) return false;

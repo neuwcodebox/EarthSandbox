@@ -5,6 +5,7 @@ Shader "EarthSandbox/Window panes"
         _ESAnchored("Supported", Float) = 0
         _ESFinish("Finish",Vector)=(0,0,0,0)
         _ESSize("Scale",Vector)=(1,1,1,288)
+        _ESCrack("Impact",Vector)=(0,0,0,0)
         _ESDetail("Treatment",Vector)=(0,0,0,0)
         _ESLocal("Offset",Vector)=(0,0,0,0)
     }
@@ -27,8 +28,11 @@ Shader "EarthSandbox/Window panes"
             #include "EarthCommon.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _ESAnchored;
-                float4 _ESSize, _ESDetail, _ESFinish, _ESLocal;
+                float4 _ESSize, _ESDetail, _ESFinish, _ESLocal, _ESCrack;
             CBUFFER_END
+
+            Texture2D<float> _ESHeight;
+            Texture2D _ESLitterMask;
 
             struct Input
             {
@@ -58,6 +62,80 @@ Shader "EarthSandbox/Window panes"
                 return d;
             }
 
+            // Off-screen scenery from the same shore, underlying stand and
+            // light. This is a rough reflection, with no second scene render.
+            float3 Scenery(float3 w,float3 r,float distance)
+            {
+                float2 az=r.xz/max(.01,length(r.xz));
+                float horizon=.082*Noise(az*6)+.079*Noise(az*43)-.019;
+                float sky=smoothstep(horizon-.033,horizon+.034,r.y);
+                float3 above=SkyGradient(r);
+                float3 green=float3(.064,.107,.065);
+                float3 col=lerp(green,above,sky);
+                if (distance>54) return col;
+                float through=1;
+                float3 image=0;
+                float storm=saturate(_ESCloud.z*.7+_ESSky.y*.3);
+                [loop] for (int k=0;k<17 && through>.014;k++)
+                {
+                    float t=1.8+k*(1.27+.082*k);
+                    float3 at=w+t*r;
+                    if (max(abs(at.x),abs(at.z))>191.8) break;
+                    float land=_ESHeight.SampleLevel(sampler_ESWater,at.xz/384.5+.5,0);
+                    float4 water=WaterAt(at.xz);
+                    float surface=max(land,water.x-4*saturate(-water.y));
+                    float litter=_ESLitterMask.SampleLevel(sampler_ESWater,at.xz/384+.5,.46).r;
+                    float2 q=at.xz+at.y*float2(.73,1.062);
+                    float3 detail=CloudNoise(q*.49,.65);
+                    float height=at.y-land;
+                    float profile=13.1*litter-height+1.84*(detail.z-.51)+.36*(detail.x-.52);
+                    float crowns=smoothstep(-.19,.33,profile)*smoothstep(.16,.36,litter)
+                        *smoothstep(1.1,4.8,height)*(.58+.38*detail.x);
+                    float light=saturate(.54*detail.z+.63*detail.x+.23*detail.y);
+                    float3 shade=green*float3(.85,.95,.71)*(.31+1.48*light*light);
+                    float ground=1-smoothstep(-.31,.17,at.y-surface);
+                    float3 bed=lerp(float3(.135,.124,.077),float3(.064,.185,.227),smoothstep(.03,.28,water.y));
+                    shade=lerp(shade,bed*(.68+.65*detail.x),ground);
+                    float amount=saturate(crowns+ground);
+                    image+=shade*amount*through;
+                    through*=1-amount;
+                }
+                image=image*(1-.54*storm)+through*col;
+                return lerp(image,col,smoothstep(34,54,distance));
+            }
+
+            // Measure both lines and antialiasing in metres on the pane. Every
+            // fragment carries the same material-space centre through rotation.
+            float Crazing(float2 xy,float grain)
+            {
+                float2 d=xy-_ESCrack.xy;
+                float r=max(.0001,length(d));
+                float angle=atan2(d.y,d.x)*.15915494+.5;
+                float px=clamp(length(fwidth(xy)),.0005,.048);
+                float jiggle=Noise(xy*43+grain)-.5;
+                float identity=Hash21(_ESCrack.xy*116.1+grain);
+                float sector=angle*15+identity;
+                float2 seed=float2(fmod(floor(sector),15),identity*587);
+                float f=Hash21(seed);
+                float theta=frac(sector)-.19-.62*f;
+                float along=theta*r*.41888+jiggle*.0043+.011*(Noise(xy*11)-.5);
+                float ray=abs(along);
+                float fork=r-(.046+f*.22);
+                float spur=abs(along+fork*(.17+.21*f)*(f>.43 ? 1 : -1));
+                float arc=r*(11.2+3*identity)+.13*jiggle+.66*Noise(6.46*xy)+.97*f;
+                float gap=abs(frac(arc)-.5)/12;
+                float chipped=1-smoothstep(.003,.042+.019*grain,r+.019*jiggle);
+                float lengthScale=_ESCrack.z*(.12+.88*Hash21(seed+83));
+                float strength=1-smoothstep(.53*lengthScale,lengthScale+.008,r);
+                float star=(1-smoothstep(.00012,.0014+px*.54,ray))*strength;
+                star+=.68*(1-smoothstep(.00011,.0011+px*.51,spur))*strength*step(0,fork)
+                    *(1-smoothstep(.033,.143,fork));
+                float rings=(1-smoothstep(.00016,.0019+px*.51,gap))
+                    *(1-smoothstep(.075,.38,length(d)))*smoothstep(.25,.81,f);
+                float fade=min(1,.0041/px);
+                return saturate(chipped+(star+rings)*fade)*smoothstep(.09,.32,_ESCrack.z)*(.87+.19*f);
+            }
+
             float4 Pane(Data i):SV_Target
             {
                 float3 w=GetAbsolutePositionWS(i.rws);
@@ -70,19 +148,17 @@ Shader "EarthSandbox/Window panes"
                 float3 n=normalize(i.n+float3(.62,.85,.31)*(.01*dust+streak*.13));
                 float3 r=reflect(v,n);
                 float grazing=pow(1-saturate(dot(-v,n)),4);
-                float2 azimuth=r.xz/max(.01,length(r.xz));
-                float horizon=Noise(azimuth*9)*.12+Noise(azimuth*76)*.054-.022;
-                float3 shade=lerp(float3(.056,.073,.052),SkyGradient(r),smoothstep(horizon-.013,horizon+.013,r.y));
-                float3 reflection=shade*float3(.45,.64,.69)*(.45+.35*grazing+.16*dust);
+                float3 shade=Scenery(w,r,length(i.rws));
+                float3 reflection=shade*float3(.75,.85,.87)*(.51+.49*grazing+.09*dust);
+                reflection+=FireLight(w,n)*.046;
                 float sun=pow(saturate(dot(r,_Sunward)),860);
                 reflection+=float3(6,4.7,3.1)*sun*SunMask(i.rws,n,i.pos.xy);
-                float2 fracture=u-.09;
-                float bearing=atan2(fracture.y,fracture.x)*1.91;
-                float hair=abs(frac(bearing+Noise(u*19)*.057)-.5);
-                float crack=(1-smoothstep(.003,.016,hair))*smoothstep(.08,.52,_ESDetail.z)
-                    *(1-smoothstep(.03,.64,length(fracture)));
-                reflection=lerp(reflection,float3(.59,.81,.89),crack*.74+i.rim*.52);
-                float opacity=saturate(.32+.54*grazing+.14*dust+streak*.41+crack*.23+i.rim*.32);
+                float crack=Crazing(u,_ESFinish.y);
+                float edge=saturate(i.rim);
+                float sparkle=.24+.48*Noise(u*211)+.41*pow(1-saturate(-dot(n,v)),3);
+                reflection=lerp(reflection,float3(.48,.73,.84)*sparkle,edge*.74);
+                reflection+=float3(.61,.81,.91)*crack*(.33+1.12*sparkle);
+                float opacity=saturate(.34+.53*grazing+.092*dust+streak*.41+crack*.52+edge*.33);
                 if (_ESView.y>.5) reflection=InWater(reflection,i.rws,0);
                 return float4(reflection,opacity);
             }

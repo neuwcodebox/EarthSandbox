@@ -22,7 +22,7 @@ namespace EarthSandbox
         internal struct Pose
         {
             public int Id,BrokenBoughs,Target;
-            public Vector3 Position,Size,Velocity,Spin,Contact,LastHit;
+            public Vector3 Position,Size,Velocity,Spin,Contact,LastHit,Crack;
             public Quaternion Rotation;
             public Fixing Support;
             public HeatState Heat;
@@ -46,7 +46,7 @@ namespace EarthSandbox
             return new Pose
             {
                 Id=Id,Position=Position,Rotation=Rotation,Size=Size,Volume=Volume,Support=Support,Heat=Heat,Damp=Damp,
-                Removed=Removed,Damage=Damage,Held=SupportedFraction,Deflection=Deflection,Strain=StrainRate,
+                Removed=Removed,Damage=Damage,Crack=PaneCrack,Held=SupportedFraction,Deflection=Deflection,Strain=StrainRate,
                 Wind=WindLoad,Uprooted=Uprooted,BrokenBoughs=BrokenBoughs,LeftBroken=LeftBroken,RightBroken=RightBroken,
                 Contact=ContactLocal,Heated=Heated,Flux=Flux,Steam=Steam,Latent=Latent,
                 Fluid=Submerged,InWater=InWater,Entered=LastEntry,Broken=BrokenAt,Shock=LastImpact,
@@ -60,13 +60,14 @@ namespace EarthSandbox
         {
             bool paint=Removed!=p.Removed || Support!=p.Support || Moisture!=p.Heat.Moisture || Char!=p.Heat.Char ||
                 Heat.Flame!=p.Heat.Flame || Temperature!=p.Heat.Temperature || Damage!=p.Damage ||
-                Volume!=p.Volume || ContactLocal!=p.Contact || Damp.State!=p.Damp.State || FrameDirty;
+                Volume!=p.Volume || PaneCrack!=p.Crack || ContactLocal!=p.Contact || Damp.State!=p.Damp.State || FrameDirty;
             if (Volume!=p.Volume) Node.localScale=p.Size;
             Size=p.Size;
             Volume=p.Volume;
             PoseIfChanged(p);
             Support=p.Support;
             Damage=p.Damage;
+            PaneCrack=p.Crack;
             Deflection=p.Deflection;
             StrainRate=p.Strain;
             SupportedFraction=p.Held;

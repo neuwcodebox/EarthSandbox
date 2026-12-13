@@ -132,9 +132,15 @@ Shader "EarthSandbox/Suspended material"
                 }
                 else if (medium==13)
                 {
-                    float edge=abs(st.x)+st.y*.35+.28*st.x*frac(phase*13);
-                    clip(.54-edge);
-                    result*=.31+.5*sun+pow(abs(sin(phase*21)),8)*4.6;
+                    float tilt=sin(phase*17);
+                    float edge=abs(st.x+tilt*.31*st.y)+st.y*.3+.25*st.x*tilt;
+                    float cut=.73-.27*tilt-st.y*.42+st.x*.54;
+                    float gapToEdge=min(.47-edge,cut);
+                    clip(gapToEdge);
+                    float shine=pow(abs(sin(phase*23)),17);
+                    float rim=1-smoothstep(0,.17,gapToEdge);
+                    result*=.18+.28*sun+.54*rim+shine*2.41;
+                    alpha*=.46+.47*rim+.32*shine;
                 }
                 else if (medium==14)
                 {

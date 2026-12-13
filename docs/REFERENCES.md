@@ -46,6 +46,7 @@
 | [From Dust · GDC](https://www.gdcvault.com/play/1013667/Creating-a-High-Performance-Simulation) | 물·용암·침식·퇴적·식생을 실시간으로 다룬 환경 시뮬레이션 | 지면이 변하면 물이 그때의 새 지형을 따라 흐르게 한다. |
 | [Teardown · 개발자 인터뷰](https://80.lv/articles/teardown-developer-breaks-down-multiplayer-and-voxel-destruction-tech) | 물체 내부가 있는 복셀과 병렬 파괴 계산 | 내부 형상과 재질이 필요한 국소 구간에 체적 표현을 쓴다. |
 | [Control · GDC](https://www.gdcvault.com/play/1030643/Destructible-Environments-in-Control-Lessons) | Houdini 기반 절차적 파괴 에셋 제작 | 재질별 파단면과 작은 내부 디테일을 미리 다양하게 생성한다. |
+| [Real-time fracturing in video games, §3.3.1](https://link.springer.com/article/10.1007/s11042-022-13049-x) | 유리판에 평면 균열을 만들고 두께를 준 뒤 남은 파편에도 파손을 적용한 사례 | 공통 절단 경로로 전달한 충돌점에서 유리의 방사형·가로 균열을 나눈다. 뒤집힌 조각에서도 잘린 면과 금의 위치를 함께 확인한다. |
 | [Volition · GDC](https://gdcvault.com/play/1014658/Living-in-a-Stressful-World) · [Chaos Destruction](https://dev.epicgames.com/documentation/en-us/unreal-engine/destruction-overview) | 실시간 응력 계산, 파편 묶음과 연결 그래프 | 지지력 손실과 단계적 분리를 결합한다. |
 | [Far Cry 2·3 · 개발자 해설](https://jflevesque.com/2012/12/06/far-cry-how-the-fire-burns-and-spreads/) | 바람과 가연물에 따라 퍼지는 불 | 연소를 계산하는 단위와 화염을 그리는 단위를 분리한다. |
 | [Ghost of Tsushima · GDC 보도](https://www.gamedeveloper.com/design/using-vorticles-to-simulate-wind-in-i-ghost-of-tsushima-i-) | 큰 바람에 작은 회전 흐름과 국소 교란을 추가 | 풀잎부터 낙엽·재·연기까지 공통 바람으로 움직인다. |
