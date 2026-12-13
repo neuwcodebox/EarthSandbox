@@ -115,6 +115,13 @@ namespace EarthSandbox
                 game.Clock.Pause(true);
                 yield return null;
             }
+            if (mode.StartsWith("forestSlip",StringComparison.Ordinal))
+            {
+                var setup=game.Options;
+                setup.Seed=4283;
+                game.Generate(setup);
+                game.Clock.Pause(true);
+            }
             var lens = game.Eye.Lens;
             var world = game.World;
             Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
@@ -128,6 +135,7 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "forestSlip": yield return Checked(ForestSlip()); break;
                 case "seismic":
                 case "aloft":
                 case "buried":
@@ -276,6 +284,46 @@ namespace EarthSandbox
             Application.Quit(errors==0 ? 0 : 2);
         }
 
+        int TreeCheck()
+        {
+            int lost=0,remaining=0;
+            float load=0;
+            foreach (var tree in game.World.Forest.Trees)
+            {
+                if (tree.Fragment) continue;
+                if (tree.Uprooted || tree.Removed || tree.Mobile) { lost++; continue; }
+                remaining++;
+                load=Mathf.Max(load,tree.WindLoad);
+                Require((tree.Origin-tree.Position).sqrMagnitude<1e-6f,"Root pose drift");
+            }
+            Note($"trees standing={remaining} detached={lost} maxWindLoad={load:F5}");
+            return lost;
+        }
+
+        IEnumerator ForestSlip()
+        {
+            var w=game.World;
+            var target=w.Forest.Focal;
+            var start=target.Position;
+            var root=start-target.Basis*Vector3.up*(.5f*target.Size.y);
+            var source=root-Vector3.right*4;
+            var at=root+new Vector3(5,0,-13);
+            at.y=w.Basin.Height(at.x,at.z)+2;
+            game.Eye.SetView(at,start,60);
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+            yield return Shot("Stand");
+            Require(w.Actions.Submit(new Intervention(Tool.Quake,source,24,1.5f)
+                { Direction=Vector3.right,Duration=.82f }),"Forest quake");
+            for (int step=1;step<=240;step++)
+            {
+                game.AdvanceOne();
+                if (step is 12 or 34 or 60 or 240) yield return Shot($"Step{step}");
+                else if (step%30==0) yield return null;
+            }
+            Note($"forest base={root:F2} uplift={target.Position.y-start.y:F3} support={target.SupportedFraction:F3}");
+            Require(TreeCheck()==0 && target.Position.y>start.y+1,"Supported trees should follow the bed");
+        }
+
         IEnumerator TremorTrial(string scenario)
         {
             game.Clock.Pause(true);
@@ -300,12 +348,22 @@ namespace EarthSandbox
                     NormalFault=deep,Burial=deep ? 24 : 0 };
             Require(w.Actions.Submit(action),"Submit");
             yield return Shot("Frame0");
+            var bus=new AudioBus(game.Sounds.Library);
+            var audio=new Hearing(bus) { Background=0 };
+            var block=new float[2*48000/60];
+            int audible=0;
+            float loudest=0;
+            audio.Listen(w,eye.Position,eye.Lens.transform.right,1);
             float angle=0,level=0,arrival=0,compression=0,shear=0;
             int movement=0,sound=0,p=0,s=0,lip=0,edge=0;
             for (int i=1;i<=270;i++)
             {
                 game.AdvanceOne();
                 float a=eye.Offset(0).magnitude,r=eye.Rumble(0);
+                audio.Listen(w,eye.Position,eye.Lens.transform.right,1,r);
+                bus.Render(block,2,48000);
+                foreach (float sample in block) loudest=Mathf.Max(loudest,Mathf.Abs(sample));
+                if (audible==0 && loudest>.001f) audible=i;
                 float k=Mathf.Abs(w.Waves.Ground.Sample(at.x,at.z)),l=Mathf.Abs(w.Waves.Shear.Sample(at.x,at.z));
                 if (p==0 && k>.003f) p=i;
                 if (s==0 && l>.003f) s=i;
@@ -342,6 +400,12 @@ namespace EarthSandbox
             }
             float delta=b.Height(test.x,test.z)-bed;
             Note($"peak tilt={angle:F4} rumble={level:F4} P={compression:F4}@{p} S={shear:F4}@{s} motion={movement} sound={sound} lip={lip} tip={edge} slip={delta:F3} residual={eye.Offset(0).magnitude:F6}");
+            Note($"audio onset={audible} peak={loudest:F4}");
+            if (!shock && !high)
+            {
+                Require(audible>0 && Mathf.Abs(audible-sound)<=1,"Audible output delayed");
+                Require(TreeCheck()==0,"Rooted trees released by ordinary tremor");
+            }
             Require(eye.Offset(0).magnitude<.015f && eye.Rumble(0)<.02f,"Motion settled");
             if (shock) Require(movement>0 && angle>.04f,"Air shock");
             else

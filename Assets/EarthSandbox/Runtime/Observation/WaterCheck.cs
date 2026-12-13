@@ -94,6 +94,7 @@ namespace EarthSandbox
             }
             yield return Measure(180,600,StartEvent);
             Note($"extreme {scenario} depth={w.Basin.Water.MaxDepth:F3} pour={w.Actions.WaterAdded:F1} rain={w.Weather.RainVolume:F1} burning={w.Thermal.Burning} pieces={w.Thermal.LitPieces}");
+            if (fault) TreeCheck();
             if (flood) Require(w.Actions.WaterAdded>125900 && w.Weather.RainVolume>1000,"Flood volume");
             yield return Shot("After");
         }
