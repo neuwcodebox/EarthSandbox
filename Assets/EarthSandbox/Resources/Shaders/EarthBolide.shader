@@ -142,6 +142,17 @@ Shader "EarthSandbox/Entry wake"
                 float3 white=float3(1.2,1.11,1.02);
                 float3 fringe=lerp(float3(1,.32,.07),float3(.32,.65,1.24),saturate((flux-.52)*2.3+high*.29));
                 float3 c=white*(13*bulb+1.43*inner)+fringe*(haze+inner*.45+star*.49);
+                if (layer==4)
+                {
+                    // An amber falling orb and a short trail, distinct from an
+                    // incoming bolide even when both are active together.
+                    float2 trail=float2(uv.x*6.1,uv.y*1.82);
+                    float fall=saturate(-uv.y);
+                    float streak=exp2(-dot(trail,trail)*1.71)*fading*age;
+                    float shell=1-smoothstep(.086,.132,r+.023*(v.y-.5));
+                    float3 body=lerp(float3(4.9,1.35,.14),float3(8,6,3.5),bulb);
+                    c=body*shell+float3(2.81,.78,.061)*(haze+streak*1.96*fall+star*.28);
+                }
                 if (layer==1 && age>.001)
                 {
                     // The axis follows projected velocity. The turbulent glow
@@ -171,7 +182,8 @@ Shader "EarthSandbox/Entry wake"
                     float edge=smoothstep(-.58,-.05,uv.y+roll.g*.17);
                     float tongues=smoothstep(.26,.75,pockets+.37*(fine.b-.5));
                     float core=saturate(1.18-age*2.2-rim*1.7);
-                    float3 hot=lerp(float3(1.47,.115,.006),float3(3.1,1.32,.21),tongues);
+                    float3 hot=lerp(float3(1.32,.067,.004),float3(3.7,1.19,.136),tongues);
+                    hot*=lerp(float3(1,1,1),float3(1.27,.61,.39),smoothstep(.07,.62,age));
                     hot=lerp(hot,float3(4.3,3.66,2.4),core);
                     c=hot*plume*(.43+1.3*tongues)*edge;
                     c+=float3(1.81,.53,.13)*exp2(-r2*8)*fading*(1-age)*.48;

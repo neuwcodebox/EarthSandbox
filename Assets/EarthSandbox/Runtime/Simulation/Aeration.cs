@@ -143,7 +143,11 @@ namespace EarthSandbox
                 surf=max(surf,.91f*front);
                 float spread=(From[i-N]+From[i+N]+From[i-1]+From[i+1])*.25f;
                 float fraction=lerp(lerp(a,b,abs(dx.y)),spread,.047f);
-                To[i]=min(1.62f,max(0,fraction*.981f-.00083f)+entrain*.136f+surf*.31f);
+                // Entrained air in deep, settling water clears faster than surf
+                // that is constantly renewed at a shallow breaking crest.
+                float deep=smoothstep(1.8f,6.3f,c.Depth);
+                float keep=.981f-.023f*deep*(1-.8f*front);
+                To[i]=min(1.38f,max(0,fraction*keep-.0012f)+entrain*.125f+surf*.28f);
             }
         }
 

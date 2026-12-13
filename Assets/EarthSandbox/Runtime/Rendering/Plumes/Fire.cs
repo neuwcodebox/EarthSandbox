@@ -65,10 +65,20 @@ namespace EarthSandbox
                     Temperature=p.Temperature,Fuel=p.Fuel
                 });
             }
+            // Ground incandescence is shaded directly from the temperature
+            // texture. Only the seven reflected lights and flame geometry
+            // need emitters, even over a very large pool of cooling rock.
+            var view=camera.transform.position;
             var visible=t.Emissive;
             for (int i=0;i<visible.Count;i++)
             {
                 int k=visible[i];
+                if (visible.Count>1000 && t.FlameAt(k)<=.025f)
+                {
+                    float dx=k%Basin.Side-Basin.Radius-view.x;
+                    float dz=k/Basin.Side-Basin.Radius-view.z;
+                    if (dx*dx+dz*dz>55*55 && unchecked((uint)k*2654435761u)>0x20000000u) continue;
+                }
                 var c=t.Field(k);
                 emitters.Add(new FlameSource {
                     Id=k,Ground=true,Position=t.Position(k),Flame=c.Heat.Flame,Char=c.Heat.Char,

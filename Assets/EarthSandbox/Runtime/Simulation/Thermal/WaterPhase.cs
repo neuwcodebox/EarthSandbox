@@ -12,6 +12,7 @@ namespace EarthSandbox
             public float Volume,Temperature,Age;
             public bool Drops;
         }
+        const int MaxParcels=480;
         readonly List<Parcel> mist=new List<Parcel>();
         public IReadOnlyList<Parcel> Mist => mist;
         public double Evaporated { get; private set; }
@@ -63,7 +64,7 @@ namespace EarthSandbox
         void ReleaseVapour(Vector3 at,ref Cell c)
         {
             if (c.Vapour<=0 || c.Vapour<.0031f && c.Steam>0) return;
-            if (mist.Count>=480)
+            if (mist.Count>=MaxParcels)
             {
                 // Keep the excess mass at its source until a transport slot opens.
                 return;

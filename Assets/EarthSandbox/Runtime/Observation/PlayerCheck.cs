@@ -424,12 +424,13 @@ namespace EarthSandbox
             var tool=game.Input.For(Tool.Entry);
             float size=scenario=="big" ? 8 : tool.Max;
             float speed=scenario=="maximum" ? tool.PowerMax : 13;
-            game.Eye.SetView(p+new Vector3(-90,77,-91),p+Vector3.up*11,58);
+            bool capture=mode.StartsWith("veil",StringComparison.Ordinal) ||
+                Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0;
+            game.Eye.SetView(p+(capture ? new Vector3(-66,113,-96) : new Vector3(-90,77,-91)),p+Vector3.up*11,58);
             var action=new Intervention(Tool.Entry,p,size,speed)
                 { Direction=Flight.Direction(Vector3.right,tool.Tilt) };
             Note($"site={p:F3} radius={size} velocity={speed} tilt={tool.Tilt}");
-            if (mode.StartsWith("veil",StringComparison.Ordinal) ||
-                Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0) yield return EntryFrames(action);
+            if (capture) yield return EntryFrames(action);
             else yield return Measure(180,speed>13 ? 1080 : 1380,()=>Require(w.Actions.Submit(action),"entry accepted"));
             var hit=w.Entry.Solid;
             Note($"primary={hit.Kind} at={hit.At:F3} impact={hit.Time:F5}s hits={w.Entry.Struck} wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3");

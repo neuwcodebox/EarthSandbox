@@ -583,7 +583,8 @@ namespace EarthSandbox
 
             // Point through the uneditable distant landscape. Keep the pointer
             // in the viewport, then bring it back over the same lake in pause.
-            eye.SetView(new Vector3(263,156,0),new Vector3(263,0,0));
+            var beyond=Vector3.right*(Basin.Radius+71);
+            eye.SetView(beyond+Vector3.up*156,beyond);
             yield return Press("Tools/Log");
             yield return Click(new Vector2(Screen.width*.5f,Screen.height*.5f));
             Require(w.Actions.Pending==0 && !game.Input.Hover.Valid,"Out of bounds");

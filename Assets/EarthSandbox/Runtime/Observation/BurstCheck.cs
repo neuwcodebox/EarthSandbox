@@ -91,7 +91,7 @@ namespace EarthSandbox
             site.y=b.Sample(site).Level;
             float height=sky ? 57 : 0;
             float level=pool ? 66 : 88;
-            var eye=site+new Vector3(-131,80+height,-89);
+            var eye=site+new Vector3(-64,121+height,-111);
             game.Eye.SetView(eye,site+Vector3.up*(18+height*.73f),57);
             long start=w.Tick;
             Require(w.Actions.Submit(new Intervention(Tool.Blast,site,level,height)),"Queue blast");

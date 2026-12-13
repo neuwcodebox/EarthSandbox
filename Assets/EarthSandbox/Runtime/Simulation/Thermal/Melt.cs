@@ -167,7 +167,7 @@ namespace EarthSandbox
                 world.Events.Add(Occurrence.Harden,at,default,.62f,volume*430);
         }
 
-        void Pool(int i,Vector3 p,ref Cell c)
+        void Pool(int i,Vector3 p,ref Cell c,float dt)
         {
             if (c.Heat.Temperature>1495)
             {
@@ -191,7 +191,7 @@ namespace EarthSandbox
                 Solidify(i,p,ref c);
                 return;
             }
-            c.Exposed*=1-.93f*Dt;
+            c.Exposed*=Max(0,1-.93f*dt);
             QueueFlow(i,ref c);
         }
 

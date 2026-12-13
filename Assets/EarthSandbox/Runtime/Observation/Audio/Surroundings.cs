@@ -56,7 +56,7 @@ namespace EarthSandbox
                     for (int j=0;j<sources.Count;j++)
                     {
                         int k=sources[j];
-                        float flame=heat.Field(k).Heat.Flame;
+                        float flame=heat.FlameAt(k);
                         if (flame<.01f) continue;
                         var xy=Thermal.Location(k);
                         float range=(ear.x-xy.x)*(ear.x-xy.x)+(ear.z-xy.y)*(ear.z-xy.y);

@@ -179,11 +179,11 @@ namespace EarthSandbox
             Neighbours(origin+shift,radius,amount,parent,source);
         }
 
-        void Radiate(int i,Vector3 p,in Cell c,Vector2 wind,float speed)
+        void Radiate(int i,Vector3 p,in Cell c,Vector2 wind,float speed,float elapsed)
         {
             long start=world.Costs?.Sample()??0;
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
-            float energy=rate*Dt;
+            float energy=rate*elapsed;
             Vector2 drift=wind/(1.7f+speed);
             int x=i%N,z=i/N;
             for (int v=-1;v<=1;v++)
@@ -203,7 +203,7 @@ namespace EarthSandbox
                 r.Energy+=HeatTransfer.Incident(energy*share*gain*120,c.Heat.Temperature,r.Heat.Temperature,r.Energy);
             }
             world.Costs?.Add(Stage.Spread,start);
-            int period=Burning>=700 ? 10 : 6;
+            int period=Active>2500 && c.Liquid>.01f ? 11 : Burning>=700 ? 10 : 6;
             if (SpreadKey(i,world.Tick,period)==0)
             {
                 Vector3 flow=new Vector3(wind.x,0,wind.y);

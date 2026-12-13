@@ -68,6 +68,7 @@ namespace EarthSandbox
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];
         internal IReadOnlyList<int> Emissive => emissive;
+        internal float FlameAt(int i) => ground[i].Heat.Flame;
         public const int Bands=Groups;
 
         float Floor(int i) => basin.Ground[2*(i%N+(i/N)*Basin.GroundSide)];
@@ -246,6 +247,17 @@ namespace EarthSandbox
                     c.Skipped++;
                     continue;
                 }
+                // A broad sheet of already molten rock changes temperature
+                // slowly. Keep its downhill transport on the original clock.
+                // Water and fresh heat inputs still force immediate exchange.
+                if (Active>2500 && !rained && c.Skipped<2 && c.Liquid>.01f &&
+                    c.Energy==0 && c.Heat.Temperature>1170 && c.Heat.Flame==0 &&
+                    c.Steam==0 && c.Vapour==0 && basin.Water.Cells[id].Depth<=.019f &&
+                    (tick/Groups+id)%3!=0)
+                {
+                    c.Skipped++;
+                    continue;
+                }
                 if (UpdateCell(id)) continue;
                 active[j]=active[^1];
                 active.RemoveAt(active.Count-1);
@@ -327,7 +339,7 @@ namespace EarthSandbox
                     air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
                 if (gone>0) basin.BankWetness[i]=(byte)Min(basin.BankWetness[i],RoundToInt(c.Heat.Moisture*255));
                 c.Steam=Clamp01(c.Steam+gone*4);
-                Pool(i,p,ref c);
+                Pool(i,p,ref c,dt);
             }
             if (c.Vapour>0) ReleaseVapour(p,ref c);
             if (was!=c.Heat.Burning)
@@ -338,14 +350,14 @@ namespace EarthSandbox
             }
             if (basin.Water.Cells[i].Depth<=.019f)
                 Emit(p,i,.73f,c.Heat.Flame,c.Heat.Char,c.Heat.Temperature,c.Steam,false);
-            if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed);
+            if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed,dt);
             TrackLight(i,ref c);
             Paint(i,ref c);
             // Bare, spent material has no flame to propagate. A rising water
             // column or an external source always interrupts slow cooling.
             c.Slow=c.Heat.Flame==0 && (c.Heat.Temperature<486 || c.Heat.Fuel==0) &&
                 c.Liquid==0 && c.Steam==0 &&
-                c.Vapour==0 && c.Frost==0;
+                (c.Vapour==0 || mist.Count>=MaxParcels) && c.Frost==0;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;
         }

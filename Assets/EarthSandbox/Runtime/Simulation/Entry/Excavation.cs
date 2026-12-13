@@ -76,7 +76,10 @@ namespace EarthSandbox
             settling=.197f+.208f*Sqrt(width);
             hot=heat;
             random=new Random((uint)unchecked(1234567*id+w.Basin.Shape.Options.Seed)|1u);
-            count=Clamp((int)((primary ? 1.72f : .86f)*width),0,30);
+            // In overlapping cuts, keep the large ballistic clasts. The
+            // unused share stays in the mobile fill and returns to the bed.
+            int cap=w.Dynamics.Load>=600 ? 9 : w.Dynamics.Load>=320 ? 17 : 30;
+            count=Clamp((int)((primary ? 1.72f : .86f)*width),0,cap);
             try
             {
                 Survey(w);

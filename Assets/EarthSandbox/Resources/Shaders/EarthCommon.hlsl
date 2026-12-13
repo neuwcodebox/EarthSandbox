@@ -270,7 +270,7 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     {
         float d = max(0, length(relativeWS) - 22);
         float3 haze = lerp(float3(.433,.565,.729),float3(.33,.42,.51),_ESSky.y) + .18 * pow(saturate(dot(-v,_Sunward)),4);
-        float path = d * lerp(.00129,.00084,saturate(w.y / 350)) * (.78+.49*_ESSky.x+6*_ESSky.y);
+        float path = d * lerp(.00103,.00074,saturate(w.y / 350)) * (.78+.49*_ESSky.x+6*_ESSky.y);
         c = lerp(c, haze, 1 - exp(-path * float3(.94,1,1.18)));
     }
     return c;

@@ -382,20 +382,21 @@ Shader "EarthSandbox/Inland and coastal water"
                     float fine = CloudNoise(advected*1.14+t*.062,.38).x;
                     float holes = .27*turbulence.x+.17*turbulence.z+.29*fine+.27*swirls.x;
                     float cell=CloudNoise((advected+.052*turbulence.xz)*3.24+.115*t,.34).x;
-                    float white = smoothstep(.55,.95,.81*holes+.45*agitation+.153*(cell-.5));
+                    float eddy=CloudNoise(advected*.058+waterNoise*.39+t*.007,1.07).r;
+                    float white = smoothstep(.51,.94,.81*holes+.43*agitation+.16*(cell-.5)+.35*(eddy-.56));
                     foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
                     float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
                     float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);
                     float bubbles=smoothstep(.47,.99,holes+.42*wake.z+.46*(cell-.5)+.31*(rippleMask-.5));
                     float froth=bore*smoothstep(.23,.83,holes+.48*(swirls.z-.43)+.36*(rippleMask-.53));
                     foam=max(foam,max(froth,max(breaking,wake.z*bubbles)));
-                    result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.49+.29*swirls.y));
+                    result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.2+.28*swirls.y+.25*eddy));
                 }
                 // Broken foam still transmits light through the water below it.
                 float lightness=.56+.44*turbulence.x+.22*(rippleMask-.5)+.18*swirls.z;
                 float flecks=saturate(.63+.53*turbulence.x+.47*(swirls.y-.58));
                 result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow)*lightness,foam*flecks*.86);
-                result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.0015+.0065*_ESSky.y)));
+                result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.00108+.0065*_ESSky.y)));
                 result=AerialClouds(result,i.rws,i.pos.xy);
                 [branch] if (_WorldSpaceCameraPos.y>780)
                     result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);

@@ -272,15 +272,15 @@ namespace EarthSandbox
                 right=tr.right;
                 up=tr.up;
                 gaze=tr.forward;
+                Train(w,now);
                 for (int j=0;j<falling.Count;j++)
                 {
                     var orb=falling[j];
                     if (!orb.Display(w.Basin,now,out var centre)) continue;
-                    float span=.66f+.024f*orb.Size+Min(3,Vector3.Distance(eye,centre)*.008f);
-                    Flare(centre,span,.85f,orb.Id*.71f,1,Vector3.down);
-                    Flare(centre+Vector3.up*span,span*1.25f,.23f,orb.Id*.71f,1,Vector3.down);
+                    float span=1.13f+.032f*orb.Size+Min(6,Vector3.Distance(eye,centre)*.018f);
+                    Flare(centre,span,.96f,orb.Id*.71f,4,Vector3.down);
+                    Flare(centre+Vector3.up*span*.87f,span*1.25f,.29f,orb.Id*.71f,1,Vector3.down);
                 }
-                Train(w,now);
                 for (int i=0;i<path.Active.Count;i++)
                 {
                     var f=path.Active[i];

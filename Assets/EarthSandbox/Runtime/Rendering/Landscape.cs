@@ -282,7 +282,9 @@ namespace EarthSandbox
             for (int side = 0; side < 4; ++side)
             {
                 new Horizon { Model = basin.Shape, Side = side, Vertices = data }.Schedule(data.Length, 256).Complete();
-                var mesh = new Mesh { name = "Watershed rim" };
+                // Each side now exceeds 65535 vertices. Truncated indices
+                // stretched thin bands between the distant ranges.
+                var mesh = new Mesh { name = "Watershed rim", indexFormat=IndexFormat.UInt32 };
                 mesh.SetVertexBufferParams(data.Length, Layout);
                 mesh.SetVertexBufferData(data, 0, 0, data.Length);
                 mesh.triangles = faces;
