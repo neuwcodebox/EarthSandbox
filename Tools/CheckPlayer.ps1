@@ -8,6 +8,7 @@ param(
     [int]$Height = 1080,
     [switch]$SampleGpu,
     [switch]$SampleLoad,
+    [switch]$ImpactFrames,
     [switch]$Window,
     [switch]$Isolated,
     [switch]$DefaultSize,
@@ -47,6 +48,7 @@ if (!$DefaultSize) { $arguments += @('-screen-fullscreen','0','-screen-width',"$
 $arguments += @('-earth-verify', $Test, '-earth-out', ('"' + $folder + '"'), '-logFile', ('"' + $log + '"'))
 if ($Window -or $Isolated) { $arguments += '-earth-window' }
 if ($SampleLoad) { $arguments += '-earth-load' }
+if ($ImpactFrames) { $arguments += '-earth-frames' }
 if ($D3D11) { $arguments += '-force-d3d11' }
 $privateDesktop = $null
 try {

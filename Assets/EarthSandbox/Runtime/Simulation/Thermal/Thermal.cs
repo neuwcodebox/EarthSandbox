@@ -204,7 +204,9 @@ namespace EarthSandbox
             if (index==0)
             {
                 MaterialStep();
+                world.Costs?.Mark(Stage.Heating);
                 Airborne();
+                world.Costs?.Mark(Stage.Aerosols);
             }
             var active=stripes[index];
             for (int j=active.Count-1;j>=0;j--)

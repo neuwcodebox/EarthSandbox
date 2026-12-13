@@ -24,6 +24,7 @@ namespace EarthSandbox
         public readonly TreeLoads Trees;
         public IReadOnlyList<Piece> Bodies => moving;
         public int Awake { get; private set; }
+        public double DepartedMass { get; private set; }
         int previous;
         // Count live physical work, independent of the renderer and time scale.
         // During the pass over bodies Awake is a partial count.
@@ -82,15 +83,16 @@ namespace EarthSandbox
                 body.angularDamping=.126f;
                 body.maxAngularVelocity=45;
                 body.maxDepenetrationVelocity=4.1f;
-                body.solverIterations=10;
-                body.solverVelocityIterations=3;
+                bool many=Load>136;
+                body.solverIterations=many ? 5 : 10;
+                body.solverVelocityIterations=many ? 2 : 3;
+                if (many) body.sleepThreshold=.018f;
                 body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
                 var reporter=piece.Node.gameObject.AddComponent<CollisionReporter>();
                 reporter.Owner=this;
                 reporter.Part=piece;
                 moving.Add(piece);
             }
-            piece.Body.isKinematic=false;
             piece.Body.linearVelocity=velocity;
             piece.Body.angularVelocity=spin;
             piece.Body.WakeUp();
@@ -134,26 +136,37 @@ namespace EarthSandbox
             for (int j=0;j<moving.Count;++j)
             {
                 var p=moving[j];
-                if (p.Removed || !p.Mobile) continue;
+                if (p.Removed) continue;
                 if (p.Body.IsSleeping())
                 {
+                    // A sleeper already displaces water. Wake on a new wet
+                    // crossing, a level change, a current, or a real bed edit.
+                    if (!p.InWater && (world.Tick+p.Id)%5!=0) continue;
                     var water=world.Basin.Sample(p.Position);
-                    if (water.Current.sqrMagnitude>.74f || water.Level>p.Position.y && p.Density<1000 && water.Depth>.15f)
-                        p.Body.WakeUp();
-                    else continue;
+                    if (!p.InWater && (water.Depth<.035f || water.Level<p.Position.y-.55f*p.Size.magnitude)) continue;
+                    if (p.InWater && water.Depth>.03f && water.Current.sqrMagnitude<.25f &&
+                        Mathf.Abs(water.Level-p.WetReference)<.038f) continue;
+                    p.Body.WakeUp();
+                    p.RestTicks=0;
                 }
                 Awake++;
-                Water.Apply(p,dt);
-                if (p.Kind==PieceKind.Tree) Trees.Drag(p);
+                Water.Enqueue(p,false);
+            }
+            Water.Apply(dt);
+            world.Costs?.Mark(Stage.Buoyancy);
+            for (int j=0;j<moving.Count;++j)
+            {
+                var p=moving[j];
+                if (!p.Removed && p.Kind==PieceKind.Tree && !p.Body.IsSleeping()) Trees.Drag(p);
             }
         }
 
         internal void Contact(Piece p,Collider other,Vector3 point,Vector3 normal,Vector3 velocity)
         {
-            Piece target=world.Pieces.Find(other);
-            if (target!=null && target.Mobile && p.Id>target.Id) return;
             float speed=Mathf.Abs(Vector3.Dot(velocity,normal));
             if (speed<.31f) return;
+            Piece target=world.Pieces.Find(other);
+            if (target!=null && target.Mobile && p.Id>target.Id) return;
             if (Vector3.Dot(velocity,normal)>0) velocity=-velocity;
             impacts.Add(new Strike { Source=p, Target=target, Point=point, Normal=normal, Velocity=velocity, Speed=speed });
         }
@@ -205,16 +218,51 @@ namespace EarthSandbox
             }
         }
 
+        // A long piece may rotate even when its centre appears still. Include
+        // the tip speed, and leave free fall, water entry and tight contacts to PhysX.
+        void Settle(Piece p)
+        {
+            var body=p.Body;
+            if (body.IsSleeping()) return;
+            float speed=body.linearVelocity.sqrMagnitude+body.angularVelocity.sqrMagnitude*p.Size.sqrMagnitude*.25f;
+            bool gentle=speed<.021f;
+            if (!gentle)
+            {
+                p.RestTicks=0;
+                if (p.CoarseContact && speed>7)
+                {
+                    p.CoarseContact=false;
+                    body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
+                }
+                return;
+            }
+            if (p.RestTicks<90) p.RestTicks++;
+            if (p.RestTicks==15 && !p.CoarseContact && !p.Crease)
+            {
+                p.CoarseContact=true;
+                body.collisionDetectionMode=CollisionDetectionMode.Discrete;
+            }
+            if (p.RestTicks<45 || speed>.0064f || p.InWater && p.Density<1000) return;
+            p.WetReference=p.InWater ? world.Basin.Sample(p.Position).Level : 0;
+            body.Sleep();
+        }
+
         public void After()
         {
             int n=moving.Count;
             for (int i=0;i<n;i++)
             {
                 var p=moving[i];
-                if (p.Removed || !p.Mobile) continue;
+                if (p.Removed) continue;
                 // A fast thin body or a newly raised bed can cross the back of a triangle
                 // in one step. Recover only a centre already behind the surface.
                 Vector3 centre=p.Body.worldCenterOfMass;
+                if (!Basin.Contains(centre.x,centre.z) && centre.y< -115)
+                {
+                    DepartedMass+=p.Mass;
+                    Remove(p);
+                    continue;
+                }
                 if (Basin.Contains(centre.x,centre.z) && centre.y<world.Basin.Height(centre.x,centre.z)-.026f)
                 {
                     float lift=Supports.Clearance(p,p.Position,p.Rotation);
@@ -225,10 +273,13 @@ namespace EarthSandbox
                         if (v.y<0) p.Body.linearVelocity=new Vector3(v.x,0,v.z);
                     }
                 }
-                float old=p.Moisture;
-                float stamp=p.Damp.State.x;
-                Water.Measure(p);
-                if (stamp!=p.Damp.State.x || !Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);
+                Water.Enqueue(p,true);
+            }
+            Water.MeasureAll(world.Pieces);
+            for (int i=0;i<n;i++)
+            {
+                var p=moving[i];
+                if (!p.Removed && (Load>=160 || p.CoarseContact)) Settle(p);
             }
             Water.Publish();
             world.Costs?.Mark(Stage.Displacement);

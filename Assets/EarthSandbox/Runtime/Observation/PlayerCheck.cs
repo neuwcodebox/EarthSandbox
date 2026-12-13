@@ -359,10 +359,56 @@ namespace EarthSandbox
             var action=new Intervention(Tool.Entry,p,size,speed)
                 { Direction=Flight.Direction(Vector3.right,tool.Tilt) };
             Note($"site={p:F3} radius={size} velocity={speed} tilt={tool.Tilt}");
-            yield return Measure(180,speed>13 ? 1080 : 1380,()=>Require(w.Actions.Submit(action),"entry accepted"));
+            if (Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0) yield return EntryFrames(action);
+            else yield return Measure(180,speed>13 ? 1080 : 1380,()=>Require(w.Actions.Submit(action),"entry accepted"));
             var hit=w.Entry.Solid;
             Note($"primary={hit.Kind} at={hit.At:F3} impact={hit.Time:F5}s hits={w.Entry.Struck} wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3");
             Require(w.Entry.Struck>0 && hit.Kind==Arrival.Ground,"entry made contact");
+        }
+
+        IEnumerator EntryFrames(Intervention action)
+        {
+            var w=game.World;
+            game.Clock.Pause(true);
+            while (w.Tick<180)
+            {
+                for (int i=0;i<6 && w.Tick<180;i++) game.AdvanceOne();
+                yield return null;
+            }
+            Require(w.Actions.Submit(action),"entry accepted");
+            yield return Shot("Before");
+            while (w.Entry.Struck==0 && w.Tick<60*120)
+            {
+                for (int i=0;i<6 && w.Entry.Struck==0;i++) game.AdvanceOne();
+                yield return null;
+            }
+            long contact=w.Tick;
+            var view=game.Eye.Position;
+            foreach (int age in new[] { 0,1,3,7,15,30,55,90,150,240,360,540,780,1080 })
+            {
+                while (w.Tick<contact+age)
+                {
+                    for (int i=0;i<4 && w.Tick<contact+age;i++) game.AdvanceOne();
+                    yield return null;
+                }
+                float air=0,ground=0;
+                foreach (float value in w.Waves.Air.Value) air=Math.Max(air,Math.Abs(value));
+                foreach (float value in w.Waves.Ground.Value) ground=Math.Max(ground,Math.Abs(value));
+                int standing=0;
+                foreach (var tree in w.Forest.Trees)
+                    if (tree.Attached) standing++;
+                Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.Smoke.Count} sprites={game.View.Quads}");
+                yield return Shot($"Wide{age:0000}");
+                if (age is 15 or 55 or 150 or 360 or 780 or 1080)
+                {
+                    var p=action.Point;
+                    var eye=p+new Vector3(15,16,-36);
+                    eye.y=Math.Max(eye.y,w.Basin.Sample(eye).Level+3);
+                    game.Eye.SetView(eye,p+Vector3.up*4,64);
+                    yield return Shot($"Near{age:0000}");
+                    game.Eye.SetView(view,p+Vector3.up*11,58);
+                }
+            }
         }
 
         IEnumerator Measure(int warmup, int ticks, Action begin=null)

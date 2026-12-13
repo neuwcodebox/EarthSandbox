@@ -79,42 +79,46 @@ namespace EarthSandbox
         public void Drag(Piece tree)
         {
             float h=tree.InitialSize.y;
-            Vector3 centre=tree.Position-tree.Rotation*tree.TextureOffset;
+            var rotation=tree.Rotation;
+            Vector3 up=rotation*Vector3.up;
+            Vector3 centre=tree.Position-rotation*tree.TextureOffset;
             var body=tree.Body;
-            Vector3 crown=centre+tree.Node.up*(h*(tree.Crown.y+tree.Crown.x-1)*.36f);
+            Vector3 crown=centre+up*(h*(tree.Crown.y+tree.Crown.x-1)*.36f);
             Vector3 flow=world.Weather.WindAt(crown)-body.GetPointVelocity(crown);
             float factor=Mathf.Clamp01(tree.Fuel*2);
             float area=tree.Size.y*tree.Size.y*.105f*factor;
             body.AddForceAtPosition(Vector3.ClampMagnitude(flow*(flow.magnitude*.32f*area),tree.Mass*5),crown);
-            if (factor<.16f || tree.Node.up.y>.84f) return;
+            if (factor<.16f || up.y>.84f || tree.BrokenBoughs==255) return;
+            var basin=world.Basin;
+            bool crowded=world.Dynamics.Load>=192;
             for (int k=0;k<8;k++)
             {
                 if ((tree.BrokenBoughs&(1<<k))!=0) continue;
                 float level=k>=4 ? .69f : .385f;
                 if (level<tree.Crown.x || level>tree.Crown.y) continue;
                 Vector3 axis=(k&3) switch { 0=>Vector3.right,1=>Vector3.forward,2=>Vector3.left,_=>Vector3.back };
-                Vector3 basePoint=centre+tree.Node.up*(h*(level-.5f));
-                Vector3 dir=tree.Rotation*axis;
+                Vector3 basePoint=centre+up*(h*(level-.5f));
+                Vector3 dir=rotation*axis;
                 float length=h*(k>=4 ? .072f : .108f);
                 Vector3 tip=basePoint+dir*length;
                 if (!Basin.Contains(tip.x,tip.z)) continue;
-                float y=world.Basin.Height(tip.x,tip.z);
-                var v=body.GetPointVelocity(tip);
+                float y=basin.Height(tip.x,tip.z);
                 float sink=y-tip.y+.12f;
                 if (sink<=0)
                 {
-                    var water=world.Basin.Sample(tip);
+                    if (crowded && !tree.InWater && basin.Water.Cells[Basin.Cell(tip.x,tip.z)].Depth<=Basin.Film) continue;
+                    var water=basin.Sample(tip);
                     if (water.Depth>.1f && tip.y<water.Level)
-                        body.AddForceAtPosition(Vector3.ClampMagnitude((water.Current-v)*.25f,2)*tree.Mass,tip);
+                        body.AddForceAtPosition(Vector3.ClampMagnitude((water.Current-body.GetPointVelocity(tip))*.25f,2)*tree.Mass,tip);
                     continue;
                 }
-                var n=world.Basin.Normal(tip.x,tip.z);
+                var v=body.GetPointVelocity(tip);
+                var n=basin.Normal(tip.x,tip.z);
                 float speed=-Vector3.Dot(v,n);
                 float force=Mathf.Clamp(sink*31+speed*4.21f,0,28);
                 body.AddForceAtPosition(n*(force*tree.Mass),tip);
                 if (speed<2 && sink<length*.36f) continue;
                 if (speed+sink*2<2.3f*factor) continue;
-                bool crowded=world.Dynamics.Load>=192;
                 if (!crowded && scattered>=5) continue;
                 tree.BrokenBoughs|=1<<k;
                 float diameter=Mathf.Clamp(tree.InitialSize.x*.16f,.03f,.12f);

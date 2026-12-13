@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Unity.Jobs;
 using UnityEngine;
 
 namespace EarthSandbox
@@ -65,35 +64,26 @@ namespace EarthSandbox
             return false;
         }
 
-        public void Apply(Piece piece,float dt)
+        internal void Apply(float dt)
         {
-            Rigidbody body = piece.Body;
-            if (body.IsSleeping()) return;
-            var matrix = piece.Node.localToWorldMatrix;
-            if (!MayTouch(piece,matrix)) return;
-            var job=Prepare(piece,matrix,false);
-            job.Inverse=Quaternion.Inverse(piece.Rotation);
-            job.Centre=body.worldCenterOfMass;
-            job.Linear=body.linearVelocity;
-            job.Angular=body.angularVelocity;
-            job.Size=piece.Size;
-            job.Material=piece.Density;
-            job.Dt=dt;
-            job.Run();
-            var sum=result[0];
-            if (sum.Force.sqrMagnitude>0)
+            if (pending.Count==0) return;
+            Evaluate(false,dt);
+            for (int i=0;i<pending.Count;i++)
             {
-                body.AddForce(sum.Force);
-                body.AddTorque(sum.Torque);
-                if (sum.Reaction.sqrMagnitude>.25f)
-                    Push(job.Centre,sum.Reaction*(dt/Density),Mathf.Max(1.5f,Mathf.Pow(piece.Volume,.33333f)));
+                var forces=results[i];
+                if (forces.Force.sqrMagnitude<=0) continue;
+                var body=pending[i].Body;
+                body.AddForce(forces.Force);
+                body.AddTorque(forces.Torque);
             }
+            pending.Clear();
         }
 
         // Unfastening a wet post must not create a new water crossing.
         public void CheckInitialContact(Piece piece)
         {
             var m=piece.Node.localToWorldMatrix;
+            if (!MayTouch(piece,m)) return;
             foreach (var v in piece.Shape.Hull)
             {
                 var p=m.MultiplyPoint3x4(v);
@@ -119,13 +109,28 @@ namespace EarthSandbox
 
         public void Measure(Piece piece)
         {
-            Matrix4x4 m = piece.Node.localToWorldMatrix;
-            if (!piece.InWater && piece.Submerged==0 && !MayTouch(piece,m)) return;
-            var job=Prepare(piece,m,true);
-            job.Run();
-            var sum=result[0];
-            count=sum.Touched;
-            float unit=job.Unit;
+            Enqueue(piece,true);
+            MeasureAll(null);
+        }
+
+        internal void MeasureAll(PieceStore store)
+        {
+            if (pending.Count==0) return;
+            Evaluate(true,0);
+            for (int i=0;i<pending.Count;i++)
+            {
+                var piece=pending[i];
+                float moisture=piece.Moisture, stamp=piece.Damp.State.x;
+                var sum=results[i];
+                SurfaceContact(piece,in sum);
+                if (stamp!=piece.Damp.State.x || !Mathf.Approximately(moisture,piece.Moisture)) store?.Redraw(piece);
+            }
+            pending.Clear();
+        }
+
+        void SurfaceContact(Piece piece,in Result sum)
+        {
+            float unit=piece.Volume/piece.Shape.Samples.Length;
             float underwater=sum.Volume;
             Vector3 cut=sum.Cut;
             float surfaceWeight=sum.Weight;
@@ -208,25 +213,6 @@ namespace EarthSandbox
                 c.X += a*(u+.5f)*Mathf.Max(0,1-((u+.5f)*(u+.5f)+v*v)/(range*range));
                 c.Z += a*(v+.5f)*Mathf.Max(0,1-(u*u+(v+.5f)*(v+.5f))/(range*range));
                 basin.Water.Cells[i] = c;
-            }
-        }
-
-        void Push(Vector3 p,Vector3 impulse,float range)
-        {
-            int ceil = Mathf.CeilToInt(range);
-            float normalization = 2/(Mathf.PI*range*range);
-            for (int z=-ceil;z<=ceil;z++)
-            for (int x=-ceil;x<=ceil;x++)
-            {
-                float r2 = (z*z+x*x)/(range*range);
-                if (r2>=1 || !Basin.Contains(p.x+x,p.z+z)) continue;
-                int i=Basin.Cell(p.x+x,p.z+z);
-                var c = basin.Water.Cells[i];
-                if (c.Depth<.02f) continue;
-                float weight = (1-r2)*normalization;
-                c.X += Mathf.Clamp(impulse.x*weight,-.45f*c.Depth,.45f*c.Depth);
-                c.Z += Mathf.Clamp(impulse.z*weight,-.45f*c.Depth,.45f*c.Depth);
-                basin.Water.Cells[i]=c;
             }
         }
 

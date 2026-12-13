@@ -103,6 +103,7 @@ namespace EarthSandbox
             Ground.Step();
             pressure.Complete();
             new Response { Wind=Air.Value,Wave=Ground.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
+            world.Costs?.Mark(Stage.Pressure);
             React(dt);
         }
 
@@ -135,7 +136,8 @@ namespace EarthSandbox
                     float contact=Clamp01(1.28f-height/Max(.25f,p.Size.y*.55f));
                     Vector3 drift=drag*(dt*area/Max(.2f,p.Mass));
                     if (contact>0) drift+=(Vector3.up*wave+lateral*.7f)*(contact*.22f);
-                    if (drift.sqrMagnitude>.000025f)
+                    if (drift.sqrMagnitude>.000025f &&
+                        (drift.sqrMagnitude>.007f || !p.Body.IsSleeping() && p.RestTicks<15))
                         p.Body.AddForce(Vector3.ClampMagnitude(drift,1.35f),ForceMode.VelocityChange);
                     continue;
                 }

@@ -105,7 +105,11 @@ namespace EarthSandbox
         public Quaternion Rotation => Node.rotation;
         public bool Wood => Kind >= PieceKind.Log && Kind <= PieceKind.Stump;
         public bool Attached => !Removed && Support!=Fixing.Free;
-        public bool Mobile => !Removed && Body && !Body.isKinematic;
+        // The live world never converts a rigid body back to an anchored shape.
+        public bool Mobile => !Removed && Body is not null;
+        internal byte RestTicks;
+        internal bool CoarseContact;
+        internal float WetReference;
 
         internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
             Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent,ShapeLibrary.Shape geometry)
