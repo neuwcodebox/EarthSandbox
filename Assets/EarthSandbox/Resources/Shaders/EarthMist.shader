@@ -97,7 +97,7 @@ Shader "EarthSandbox/Condensing air"
                 float4 result=0;
                 Mist(max(0,mid-farSide),min(limit,mid-nearSide),ray,centre,radius,width,result);
                 Mist(max(0,mid+nearSide),min(limit,mid+farSide),ray,centre,radius,width,result);
-                return result;
+                return result*(_ESLayers.x>.5 ? .093 : 1);
             }
             ENDHLSL
         }

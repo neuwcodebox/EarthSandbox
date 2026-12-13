@@ -216,7 +216,7 @@ namespace EarthSandbox
                     at.y=b.Sample(at).Level;
                     float size=Bursts.Width(a.Radius);
                     tint=centre.y<at.y-.04f ? new Color(.14f,.91f,1) : new Color(1,.47f,.12f);
-                    Circle(b,at,size,0,true,true,.70f);
+                    Circle(b,at,Mathf.Abs(centre.y-at.y)>.04f ? Mathf.Min(1.7f,size*.17f) : size,0,true,true,.68f);
                     if (Mathf.Abs(centre.y-at.y)>.04f)
                     {
                         for (int n=0;n<10;n++)

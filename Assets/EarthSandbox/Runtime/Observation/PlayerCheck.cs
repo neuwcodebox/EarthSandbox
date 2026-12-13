@@ -538,8 +538,8 @@ namespace EarthSandbox
             {
                 var bloom=w.Entry.Blooms[0];
                 var anchor=game.Eye.Pose;
-                var pos=action.Point+new Vector3(0,23,86);
-                game.Eye.SetView(pos,bloom.At,22);
+                var pos=bloom.At+new Vector3(0,-4500,12500);
+                game.Eye.SetView(pos,bloom.At,43);
                 yield return Shot("Breakup");
                 game.Eye.Restore(anchor);
             }
@@ -571,6 +571,14 @@ namespace EarthSandbox
                 HeatReport(age);
                 Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.SmokeCount} sprites={game.View.Quads}");
                 yield return Shot($"Wide{age:0000}");
+                if (age is 150 or 540 && w.Entry.Blooms.Count>0)
+                {
+                    var bloom=w.Entry.Blooms[0];
+                    var anchor=game.Eye.Pose;
+                    game.Eye.SetView(bloom.At+new Vector3(0,-4500,12500),bloom.At,43);
+                    yield return Shot($"Wake{age:0000}");
+                    game.Eye.Restore(anchor);
+                }
                 if(age==15 || age==30 || age==150)
                 {
                     game.View.Layer=age==15 ? 2 : age==30 ? 3 : 1;

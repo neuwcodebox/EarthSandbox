@@ -326,7 +326,7 @@ Shader "EarthSandbox/Suspended material"
                     alpha*=saturate(z*4);
                 }
                 else result=lerp(result,float3(.43,.56,.71),1-exp(-length(i.rws)*(.0013+.006*_ESSky.y)));
-                return float4(result,saturate(alpha));
+                return float4(result,saturate(alpha)*(_ESLayers.x>.5 ? .12 : 1));
             }
             ENDHLSL
         }

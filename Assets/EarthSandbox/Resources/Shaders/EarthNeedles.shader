@@ -166,7 +166,7 @@ Shader "EarthSandbox/Conifers"
                 c+=ThermalGlow(heat)*fuel*(glow*1.91+burnt*(.015+.063*coal));
             }
             c=AerialClouds(c,i.rws,i.pos.xy);
-            return float4(c,1);
+            return float4(LayerColour(c,world,i.state.z-273.15),1);
         }
         ENDHLSL
 

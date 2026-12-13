@@ -41,7 +41,7 @@ Shader "EarthSandbox/Entry wake"
                 float3 p=GetAbsolutePositionWS(i.relative);
                 float2 uv=i.uv.xy;
                 float age=i.uv.z;
-                float flux=i.uv.w;
+                float flux=i.uv.w*(_ESLayers.x>.5 ? .14 : 1);
                 float seed=i.layer.y;
                 int layer=(int)(i.layer.x+.5);
                 float r2=dot(uv,uv);

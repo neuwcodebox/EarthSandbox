@@ -164,7 +164,7 @@ namespace EarthSandbox
             {
                 float column=Min(2.3f,Sqrt(r));
                 float air=Sqrt(Max(0,age))*(2.8f+10.1f*power)+Min(1,age*7)*3.6f*power;
-                return r*(1.2f+2.17f*power)+column*air+range*.00134f;
+                return r*(1.2f+2.17f*power)+column*air+range*.0023f;
             }
 
             void Trail(Condensation q,float now)
@@ -237,8 +237,9 @@ namespace EarthSandbox
                     span=Max(120,at.magnitude);
                 }
             }
-            foreach (var bloom in entry.Blooms)
+            for (int k=0;k<entry.Blooms.Count;k++)
             {
+                var bloom=entry.Blooms[k];
                 float dt=w.ScreenTime-bloom.Time;
                 if (dt<0 || dt>.48f) continue;
                 float power=3.35f*Exp(-dt*8.1f)*Clamp01((Log10(bloom.Energy)-8)*.19f);
@@ -300,6 +301,7 @@ namespace EarthSandbox
                     var p=w.Motion.Head(f);
                     float core=(float)f.Radius;
                     float intensity=FlightPath.Luminosity(f.Watts,f.Speed);
+                    if (!f.Primary) intensity*=.67f;
                     float distance=Vector3.Distance(p,eye);
                     if (intensity>.005f)
                     {
@@ -310,8 +312,9 @@ namespace EarthSandbox
                 }
                 // A breakup releases a widening turbulent knot into the same
                 // moving atmosphere as the wake. No dependence on ring turnover.
-                foreach (var e in w.Entry.Blooms)
+                for (int knot=0;knot<w.Entry.Blooms.Count;knot++)
                 {
+                    var e=w.Entry.Blooms[knot];
                     float age=now-e.Time;
                     if(age<0 || age>34) continue;
                     float gain=Clamp01((Log10(e.Energy)-7)*.171f);
@@ -320,7 +323,7 @@ namespace EarthSandbox
                         Flare(e.At,14*e.Radius+d*.126f,gain*Exp(-age*5.67f),e.Sequence,1);
                     float grow=1-Exp(-age*3.4f);
                     float size=Clamp(Sqrt(e.Radius),.5f,3.6f);
-                    float width=size*(19+grow*113+Sqrt(age)*38)+d*(.001f+.0049f*grow);
+                    float width=size*(24+grow*141+Sqrt(age)*44)+d*(.001f+.0078f*grow);
                     var axis=e.Motion.normalized;
                     var side=Vector3.Cross(axis,Vector3.up).normalized;
                     var centre=e.At+age*e.Wind;
