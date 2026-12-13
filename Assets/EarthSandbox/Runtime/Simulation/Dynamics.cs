@@ -71,6 +71,7 @@ namespace EarthSandbox
             bool fallen=piece.Support!=Fixing.Free;
             if (piece.Support==Fixing.Rooted) Trees.Detach(piece);
             piece.Support=Fixing.Free;
+            world.Pieces.Anchors.Detach(piece);
             piece.SupportedFraction=0;
             if (!piece.Body)
             {
@@ -111,6 +112,7 @@ namespace EarthSandbox
             if (p.Removed) return;
             if (p.Crease) Object.Destroy(p.Crease);
             p.Removed=true;
+            world.Pieces.Anchors.Detach(p);
             p.Node.gameObject.SetActive(false);
             Supports.Invalidate();
         }

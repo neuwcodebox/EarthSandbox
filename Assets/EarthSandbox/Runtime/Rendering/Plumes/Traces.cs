@@ -86,12 +86,16 @@ namespace EarthSandbox
                     batch.Ejecta(e,world.Weather.Drift(e),world.ScreenTime-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
                 }
             }
+            world.Costs?.Mark(Stage.Ejecta);
             Burning(world);
+            world.Costs?.Mark(Stage.Fire);
             if (!Limited) batch.Contacts(world);
+            world.Costs?.Mark(Stage.PlumeHits);
             batch.Drainage(world);
             if (!Limited) batch.Whitewater(world);
             if (submerged) batch.Motes(world.ScreenTime);
             else batch.Drips(world);
+            world.Costs?.Mark(Stage.Foam);
             int drawn=prime ? Mathf.Max(1,Quads) : Quads;
             bool visible=drawn>0;
             if (go.activeSelf!=visible) go.SetActive(visible);

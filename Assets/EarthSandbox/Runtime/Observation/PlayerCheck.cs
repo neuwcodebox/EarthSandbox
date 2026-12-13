@@ -183,6 +183,8 @@ namespace EarthSandbox
                     break;
                 case "entry":
                     yield return Measure(240,1140,()=>Examples.Begin(game,Example.Entry)); break;
+                case "cascade":
+                    yield return Cascade(); break;
                 case "big":
                 case "maximum":
                 case "bigLake":
@@ -364,6 +366,39 @@ namespace EarthSandbox
             var hit=w.Entry.Solid;
             Note($"primary={hit.Kind} at={hit.At:F3} impact={hit.Time:F5}s hits={w.Entry.Struck} wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3");
             Require(w.Entry.Struck>0 && hit.Kind==Arrival.Ground,"entry made contact");
+        }
+
+        // Two additional ordinary inputs reuse the basin while the first
+        // impact is still shaking the water and heating nearby pieces.
+        IEnumerator Cascade()
+        {
+            var w=game.World;
+            var b=w.Basin;
+            var entry=game.Input.For(Tool.Entry);
+            var homes=w.Settlement.Plots;
+            var p=homes.Length>0 ? homes[0] : b.Grove;
+            p.y=b.Sample(p).Level;
+            var stand=w.Forest.Focal?.Position ?? b.Grove;
+            stand.y=b.Sample(stand).Level;
+
+            void Submit(Vector3 site,float speed,Vector3 heading)
+            {
+                var action=new Intervention(Tool.Entry,site,entry.Max,speed)
+                    { Direction=Flight.Direction(heading,entry.Tilt) };
+                Require(w.Actions.Submit(action),"successive entries accepted");
+            }
+
+            var aim=(p+stand+b.Lake)/3+Vector3.up*9;
+            float distance=Mathf.Max(1,(p-stand).magnitude/154);
+            game.Eye.SetView(aim+new Vector3(-112,112,-137)*distance,aim,58);
+            yield return Measure(180,2700,()=>
+            {
+                Submit(p,entry.PowerMax,Vector3.right);
+                Submit(b.Lake,17,-Vector3.right);
+                Submit(stand,13,Vector3.forward);
+            });
+            Note($"primary={w.Entry.Struck} contacts wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3 fines={w.Entry.Fines:F4}m3");
+            Require(w.Entry.Struck>=3 && w.Entry.Working==0,"three entries resolved");
         }
 
         IEnumerator EntryFrames(Intervention action)

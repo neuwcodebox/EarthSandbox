@@ -91,20 +91,18 @@ namespace EarthSandbox
 
         internal void BedChanged(GroundChanges changes)
         {
-            int n=world.Pieces.Count;
-            for (int i=0;i<n;i++)
+            var loose=movement.Bodies;
+            for (int i=0;i<loose.Count;i++)
             {
-                Piece p=world.Pieces[i];
-                if (p.Removed) continue;
-                if (p.Support==Fixing.Free)
-                {
-                    if (p.Body && p.Body.IsSleeping() && changes.Near(p.Position,.55f*p.Size.magnitude+.8f))
-                        p.Body.WakeUp();
-                    continue;
-                }
-                float span=Mathf.Max(p.Size.x,p.Size.z)*.77f+1.2f;
-                if (p.Kind==PieceKind.Tree) span+=1.6f;
-                if (!changes.Near(p.Origin,span)) continue;
+                var p=loose[i];
+                if (!p.Removed && p.Body.IsSleeping() && changes.Near(p.Position,.55f*p.Size.magnitude+.8f))
+                    p.Body.WakeUp();
+            }
+            var nearby=world.Pieces.Anchors.Bed(world.Waves,changes);
+            for (int i=0;i<nearby.Length;i++)
+            {
+                var p=world.Pieces[nearby[i]];
+                if (!p.Attached) continue;
                 if (p.Support==Fixing.Supported) { loaded=true; continue; }
                 if (!HasBase(p)) movement.Release(p);
             }

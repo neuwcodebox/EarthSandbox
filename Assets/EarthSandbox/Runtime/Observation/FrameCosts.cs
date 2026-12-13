@@ -12,7 +12,9 @@ namespace EarthSandbox
         Input, Weather, Entry, Heating, Aerosols, Heat, Erosion, Pressure, Waves, Roots, Tiles, Bed, Support, Buoyancy, Crowns, PhysX, Displacement, Contacts, Flow, Camera,
         Display, Hud,
         // A breakdown of Display. These columns are already in its total.
-        Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover
+        Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover,
+        // Components of the particle batch. Included in both Particles and Display.
+        Ejecta, Fire, PlumeHits, Foam
     }
 
     internal sealed class FrameCosts
@@ -33,6 +35,7 @@ namespace EarthSandbox
             long now=Stopwatch.GetTimestamp();
             ticks[(int)stage]+=now-then;
             if (stage>=Stage.Listener) ticks[(int)Stage.Display]+=now-then;
+            if (stage>=Stage.Ejecta) ticks[(int)Stage.Particles]+=now-then;
             then=now;
         }
 

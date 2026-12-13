@@ -234,6 +234,7 @@ namespace EarthSandbox
         readonly Transform root;
         readonly Dictionary<Collider, Piece> lookup = new Dictionary<Collider, Piece>();
         readonly List<Piece> parts = new List<Piece>();
+        internal readonly Anchors Anchors;
         readonly List<Mesh> owned=new List<Mesh>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         public IReadOnlyList<Piece> All => parts;
@@ -248,6 +249,7 @@ namespace EarthSandbox
         {
             this.world=world;
             shapes = library;
+            Anchors=new Anchors(this);
             root = world.Root.transform;
         }
 
@@ -271,6 +273,7 @@ namespace EarthSandbox
         {
             foreach (var mesh in owned) if (mesh) ShapeLibrary.Recycle(mesh);
             owned.Clear();
+            Anchors.Dispose();
         }
     }
 }

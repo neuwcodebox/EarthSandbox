@@ -13,6 +13,7 @@ namespace EarthSandbox
     public sealed class Waves : IDisposable
     {
         readonly Experiment world;
+        internal const float MinPressure=16, MinShock=.045f;
         public readonly WaveField Air=new WaveField(WaveField.Medium.Air);
         public readonly WaveField Ground=new WaveField(WaveField.Medium.Ground);
         public NativeArray<float4> Motion;
@@ -113,17 +114,18 @@ namespace EarthSandbox
         void React(float dt)
         {
             var all=world.Pieces;
-            int count=all.Count, dust=0;
-            for (int i=0;i<count;i++)
+            var affected=all.Anchors.Wave(this);
+            int dust=0;
+            for (int i=0;i<affected.Length;i++)
             {
-                var p=all[i];
+                var p=all[affected[i]];
                 if (p.Removed) continue;
                 bool attached=p.Support!=Fixing.Free;
                 var x=attached ? p.Origin : p.Position;
                 if (!Basin.Contains(x.x,x.z)) continue;
                 int a=Air.Index(x),g=Ground.Index(x);
                 float pa=Air.Value[a],wave=Ground.Value[g];
-                if (Abs(pa)<16 && Abs(wave)<.045f) continue;
+                if (Abs(pa)<MinPressure && Abs(wave)<MinShock) continue;
                 var grad=Ground.Gradient(g);
                 var push=Air.Gradient(a);
                 var lateral=new Vector3(grad.x,0,grad.y);
