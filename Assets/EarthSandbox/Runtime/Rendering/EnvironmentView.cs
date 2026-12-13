@@ -16,6 +16,7 @@ namespace EarthSandbox
         readonly Sky sky;
         readonly Traces traces;
         readonly Fireball fireball;
+        readonly CloudShell condensation;
         public Vector3 Illumination => fireball.Direction;
         public float Glow => fireball.Radiance;
         readonly Understory herbs;
@@ -68,6 +69,7 @@ namespace EarthSandbox
             sky = new Sky(Shapes,camera);
             traces = new Traces(camera);
             fireball = new Fireball(camera,sun);
+            condensation=new CloudShell(camera);
             herbs = new Understory(camera);
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
@@ -116,6 +118,7 @@ namespace EarthSandbox
             }
             world.Costs?.Mark(Stage.Atmosphere);
             fireball.Draw(world,prime);
+            if (!Submerged) condensation.Draw(world,prime);
             world.Costs?.Mark(Stage.Bolide);
             traces.Render(world,Submerged,prime);
             world.Costs?.Mark(Stage.Particles);
@@ -140,6 +143,7 @@ namespace EarthSandbox
             if (movement) Object.Destroy(movement);
             herbs.Dispose();
             fireball.Dispose();
+            condensation.Dispose();
             traces.Dispose();
             sky.Dispose();
             Trees.Dispose();

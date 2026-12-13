@@ -107,6 +107,14 @@ namespace EarthSandbox
             yield return null;
             Note($"unity={Application.unityVersion} development={Debug.isDebugBuild} mode={mode} pid={process.Id} graphics={SystemInfo.graphicsDeviceType} gpu={SystemInfo.graphicsDeviceName} driver={SystemInfo.graphicsDeviceVersion}");
             Note($"cpu={SystemInfo.processorType} ramMB={SystemInfo.systemMemorySize} vramMB={SystemInfo.graphicsMemorySize} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} vsync={QualitySettings.vSyncCount} cap={Application.targetFrameRate}");
+            if (mode.StartsWith("veil",StringComparison.Ordinal))
+            {
+                var setup=game.Options;
+                setup.Climate=mode.StartsWith("veilWet",StringComparison.Ordinal) ? .89f : .09f;
+                game.Generate(setup);
+                game.Clock.Pause(true);
+                yield return null;
+            }
             var lens = game.Eye.Lens;
             var world = game.World;
             Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
@@ -189,6 +197,9 @@ namespace EarthSandbox
                     yield return Measure(240,1140,()=>Examples.Begin(game,Example.Entry)); break;
                 case "cascade":
                     yield return Cascade(); break;
+                case "veilDry":
+                case "veilWet":
+                    yield return LargeEntry("maximum"); break;
                 case "big":
                 case "maximum":
                 case "bigLake":
@@ -365,7 +376,8 @@ namespace EarthSandbox
             var action=new Intervention(Tool.Entry,p,size,speed)
                 { Direction=Flight.Direction(Vector3.right,tool.Tilt) };
             Note($"site={p:F3} radius={size} velocity={speed} tilt={tool.Tilt}");
-            if (Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0) yield return EntryFrames(action);
+            if (mode.StartsWith("veil",StringComparison.Ordinal) ||
+                Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0) yield return EntryFrames(action);
             else yield return Measure(180,speed>13 ? 1080 : 1380,()=>Require(w.Actions.Submit(action),"entry accepted"));
             var hit=w.Entry.Solid;
             Note($"primary={hit.Kind} at={hit.At:F3} impact={hit.Time:F5}s hits={w.Entry.Struck} wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3");
@@ -409,11 +421,7 @@ namespace EarthSandbox
         {
             var w=game.World;
             game.Clock.Pause(true);
-            while (w.Tick<180)
-            {
-                for (int i=0;i<6 && w.Tick<180;i++) game.AdvanceOne();
-                yield return null;
-            }
+            yield return Until(180);
             Require(w.Actions.Submit(action),"entry accepted");
             yield return Shot("Before");
             while (w.Entry.Struck==0 && w.Tick<60*120)
@@ -423,13 +431,25 @@ namespace EarthSandbox
             }
             long contact=w.Tick;
             var view=game.Eye.Position;
-            foreach (int age in new[] { 0,1,3,7,15,30,55,90,150,240,360,540,780,1080 })
+            bool humidityTest=mode.StartsWith("veil",StringComparison.Ordinal);
+            var frames=humidityTest ? new[] { 0,2,4,6,8,10,13,16,20,24,28,33,38,44,50,61,90 } :
+                new[] { 0,1,3,7,15,30,55,90,150,240,360,540,780,1080 };
+            float peak=0,contrast=0;
+            foreach (int age in frames)
             {
-                while (w.Tick<contact+age)
+                yield return Until(contact+age,4);
+                contrast=0;
+                float extent=0;
+                int count=0;
+                foreach (var front in w.Waves.Mist.Clouds)
                 {
-                    for (int i=0;i<4 && w.Tick<contact+age;i++) game.AdvanceOne();
-                    yield return null;
+                    if (!front.Observe(w.ScreenTime,out float r,out float gain,out _)) continue;
+                    count++;
+                    contrast=Math.Max(contrast,gain);
+                    extent=Math.Max(extent,r);
                 }
+                peak=Math.Max(contrast,peak);
+                Note($"condensation age={age} humidity={game.Options.Climate:F2} count={count} radius={extent:F1} opacity={contrast:F3}");
                 float air=0,ground=0;
                 foreach (float value in w.Waves.Air.Value) air=Math.Max(air,Math.Abs(value));
                 foreach (float value in w.Waves.Ground.Value) ground=Math.Max(ground,Math.Abs(value));
@@ -439,7 +459,8 @@ namespace EarthSandbox
                 HeatReport(age);
                 Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.Smoke.Count} sprites={game.View.Quads}");
                 yield return Shot($"Wide{age:0000}");
-                if (age is 15 or 55 or 150 or 360 or 780 or 1080)
+                if (age is 15 or 55 or 150 or 360 or 780 or 1080 ||
+                    humidityTest && age is 6 or 10 or 13 or 16 or 20 or 28 or 44)
                 {
                     var p=action.Point;
                     var eye=p+new Vector3(12,33,-55);
@@ -448,6 +469,11 @@ namespace EarthSandbox
                     yield return Shot($"Near{age:0000}");
                     game.Eye.SetView(view,p+Vector3.up*11,58);
                 }
+            }
+            if (humidityTest)
+            {
+                bool humid=game.Options.Climate>.5f;
+                Require((humid ? peak>.35f : peak==0) && contrast==0,"Transient cloud responds to humidity");
             }
         }
 

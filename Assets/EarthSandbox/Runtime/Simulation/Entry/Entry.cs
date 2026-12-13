@@ -172,7 +172,7 @@ namespace EarthSandbox
             var cut=new Excavation(world,hit,radius);
             cavities.Add(cut);
             float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
-            world.Waves.Pulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade);
+            world.Waves.Impulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade,phase);
             if (!f.Submerged)
             {
                 float warmth=Clamp01((float)(f.Speed-450)/2100);

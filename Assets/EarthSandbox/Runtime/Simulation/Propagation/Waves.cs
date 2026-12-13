@@ -18,6 +18,7 @@ namespace EarthSandbox
         public readonly WaveField Ground=new WaveField(WaveField.Medium.Ground);
         public NativeArray<float4> Motion;
         readonly List<Rupture> faults=new List<Rupture>();
+        internal readonly Rarefaction Mist=new Rarefaction();
         int nextSignal;
         long until;
         bool clear=true;
@@ -51,6 +52,12 @@ namespace EarthSandbox
             Pulse(a.Point,Max(8,a.Radius*.74f),Min(1740,564*scale),Min(4.5f,1.89f*scale));
         }
 
+        public void Impulse(Vector3 at,float radius,float pressure,float shake,float phase)
+        {
+            Pulse(at,radius,pressure,shake);
+            Mist.Begin(world,at,radius,pressure,phase);
+        }
+
         public void Pulse(Vector3 at,float radius,float pa,float speed)
         {
             if (pa==0 && speed==0) return;
@@ -81,6 +88,7 @@ namespace EarthSandbox
 
         public void Step(float dt)
         {
+            Mist.Step(world.Seconds);
             for (int i=faults.Count-1;i>=0;i--)
             {
                 var f=faults[i];
