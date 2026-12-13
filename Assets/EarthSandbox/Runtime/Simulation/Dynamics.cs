@@ -68,6 +68,7 @@ namespace EarthSandbox
         public void Release(Piece piece,Vector3 velocity=default,Vector3 spin=default)
         {
             if (piece==null || piece.Removed || piece.Mobile) return;
+            long start=world.Costs?.Sample()??0;
             bool fallen=piece.Support!=Fixing.Free;
             if (piece.Support==Fixing.Rooted) Trees.Detach(piece);
             piece.Support=Fixing.Free;
@@ -106,6 +107,7 @@ namespace EarthSandbox
                     piece.Mass*9.81f,piece.Id,Vector3.up,0);
                 Supports.Invalidate();
             }
+            world.Costs?.Add(Stage.Release,start);
         }
 
         public void Remove(Piece p)

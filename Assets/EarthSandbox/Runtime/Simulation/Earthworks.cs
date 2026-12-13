@@ -51,6 +51,7 @@ namespace EarthSandbox
             };
         }
 
+        const float DepositMargin=.085f,WeatherDepth=.81f;
         // Vertical interfaces shared by excavation, thermal response and the live section view.
         public readonly struct Section
         {
@@ -60,8 +61,8 @@ namespace EarthSandbox
             public Section(Layer soil,float top,float thickness)
             {
                 Soil=soil;
-                Top=top+.085f;
-                Weathered=soil==Layer.Fractured ? Top : top-thickness*.81f;
+                Top=top+DepositMargin;
+                Weathered=soil==Layer.Fractured ? Top : top-thickness*WeatherDepth;
                 Rock=top-thickness-2.15f;
             }
 
@@ -74,6 +75,28 @@ namespace EarthSandbox
         internal static float Thickness(float x,float z,float lean) =>
             (.42f+.97f*(.5f+.42f*noise.cnoise(new float2(x*.053f+45,z*.053f+29))))*lean;
 
+        static Layer SurfaceLayer(float top,float stage,float lean) =>
+            lean<=.38f ? Layer.Fractured :
+            top<stage+1.13f ? (lean>.83f ? Layer.Sand : Layer.Gravel) :
+            Mathf.Abs(top-stage)<1.6f || lean<.66f ? Layer.Gravel : Layer.Loam;
+
+        // Thermal cells sit on exact land vertices. Compute the same slope
+        // as Profile without doing four triangle lookups. There is no reason to
+        // evaluate buried strata on an untouched surface or on top of new fill.
+        internal bool HasLoam(int i,Vector3 p,float height)
+        {
+            int x=2*(i%Basin.Side),z=2*(i/Basin.Side);
+            int k=x+z*N;
+            float top=basin.Original[k],stage=basin.Shape.Stage(p.z);
+            if (height>top+DepositMargin || height<=stage+.94f) return false;
+            var g=basin.Ground;
+            float dx=g[x>0 ? k-1 : k]-g[x<N-1 ? k+1 : k];
+            float dz=g[z>0 ? k-N : k]-g[z<N-1 ? k+N : k];
+            float lean=Mathf.Clamp01(1.27f/Mathf.Sqrt(dx*dx+1+dz*dz)-.26f);
+            if (SurfaceLayer(top,stage,lean)!=Layer.Loam) return false;
+            return height>=top || height>top-WeatherDepth*Thickness(p.x,p.z,lean);
+        }
+
         public Section Profile(float x,float z)
         {
             int k = Mathf.Clamp(Mathf.RoundToInt((z+Basin.Radius)*2),0,N-1)*N +
@@ -82,10 +105,7 @@ namespace EarthSandbox
             float lean = Mathf.Clamp01(basin.Normal(x,z).y*1.27f-.26f);
             float stage=basin.Shape.Stage(z);
             float thickness=Thickness(x,z,lean);
-            var material=lean<=.38f ? Layer.Fractured :
-                top<stage+1.13f ? (lean>.83f ? Layer.Sand : Layer.Gravel) :
-                Mathf.Abs(top-stage)<1.6f || lean<.66f ? Layer.Gravel : Layer.Loam;
-            return new Section(material,top,thickness);
+            return new Section(SurfaceLayer(top,stage,lean),top,thickness);
         }
 
         public static float Influence(float distance, float radius)

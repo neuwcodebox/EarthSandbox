@@ -108,6 +108,7 @@ namespace EarthSandbox
                 if (load>=160 && p.Splits>0) return false;
                 if (load>=320 && !p.Attached && p.Kind!=PieceKind.Ice) return false;
             }
+            long start=world.Costs?.Sample()??0;
             Plane plane=Section(p,at,normal);
             if (!ShapeLibrary.Split(p.Shape,plane.normal,-plane.distance,torn,
                 out var lower,out var lo,out var upper,out var hi)) return false;
@@ -176,6 +177,7 @@ namespace EarthSandbox
             }
             Piece first=Part(lower,lo,false);
             Piece second=Part(upper,hi,true);
+            world.Costs?.Add(Stage.Split,start);
             if (p.Kind==PieceKind.Ice) world.Thermal.IceSplit();
             if (pane && p.Splits==0)
             {

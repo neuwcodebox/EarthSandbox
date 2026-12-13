@@ -169,7 +169,9 @@ namespace EarthSandbox
                 return;
             }
 
+            long begin=world.Costs?.Sample()??0;
             var cut=new Excavation(world,hit,radius);
+            world.Costs?.Add(Stage.Survey,begin);
             cavities.Add(cut);
             float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
             world.Waves.Impulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade,phase);

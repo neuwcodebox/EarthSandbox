@@ -9,6 +9,44 @@ using Object=UnityEngine.Object;
 // and the editable bed on the same tick. No dependence on frame rate or culling.
 public static class CheckRevisions
 {
+    public static string Fuel()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        int tested=0,loam=0,cut=0;
+        foreach (int seed in new[]{1729,4283})
+        {
+            var options=WorldOptions.Default;
+            options.Seed=seed;
+            g.Generate(options);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var b=w.Basin;
+            var at=b.Grove;
+            w.Actions.Submit(new Intervention(Tool.Dig,at,14,1.3f));
+            w.Actions.Submit(new Intervention(Tool.Raise,at+Vector3.forward*23,9,1.7f));
+            g.AdvanceOne();
+            for (int z=0;z<Basin.Side;z++)
+            for (int x=0;x<Basin.Side;x++)
+            {
+                int i=x+z*Basin.Side;
+                var p=w.Thermal.Position(i);
+                bool around=Mathf.Abs(p.x-at.x)<25 && Mathf.Abs(p.z-at.z)<34;
+                if (!around && (i%31!=0) && z!=0 && z!=Basin.Side-1 && x!=0 && x!=Basin.Side-1) continue;
+                float h=b.Height(p.x,p.z);
+                var layer=w.Terrain.Stratum(p.x,p.z,h);
+                bool expected=layer==Layer.Loam && h>b.Shape.Stage(p.z)+.94f &&
+                    b.Water.Cells[i].Depth<=.018f && !w.Settlement.Cleared(p.x,p.z);
+                bool found=w.Thermal.At(p).Fuel>0;
+                if (expected!=found) throw new Exception($"Fuel mismatch at {p:F4} layer {layer} expected {expected}");
+                tested++;
+                if (found) loam++;
+                if (Mathf.Abs(h-b.Original[2*(x+z*Basin.GroundSide)])>.2f) cut++;
+            }
+        }
+        if (cut==0 || loam==0 || loam==tested) throw new Exception("Need both bare and vegetated ground");
+        return $"{tested} surfaces, {loam} vegetated, {cut} edited";
+    }
+
     public static string Seams()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

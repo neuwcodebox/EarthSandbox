@@ -96,8 +96,7 @@ namespace EarthSandbox
             float ambient=weather.Ambient(point);
             if (basin.Water.Cells[i].Depth>.018f) return new HeatState(Max(277,ambient-3),1,0);
             float h=Floor(i);
-            var layer=world.Terrain.Stratum(point.x,point.z,h);
-            float fertility=layer==Layer.Loam && h>basin.Shape.Stage(point.z)+.94f ? 1 : 0;
+            float fertility=world.Terrain.HasLoam(i,point,h) ? 1 : 0;
             if (fertility>0)
             {
                 float patch=Mathf.PerlinNoise(point.x*.145f+63,point.z*.145f+163);

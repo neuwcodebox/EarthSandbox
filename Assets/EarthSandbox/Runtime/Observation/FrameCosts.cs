@@ -17,7 +17,9 @@ namespace EarthSandbox
         // Components of the particle batch. Included in both Particles and Display.
         Ejecta, Fire, PlumeHits, Foam,
         // Non-contiguous samples contained in Heating and Heat.
-        NearHeat, GroundFlux, Spread
+        NearHeat, GroundFlux, Spread,
+        // Nested costs. Creating the bodies of a split is also in Release.
+        Survey, Release, Split
     }
 
     internal sealed class FrameCosts
