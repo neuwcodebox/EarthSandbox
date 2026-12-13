@@ -21,7 +21,12 @@ namespace EarthSandbox
     /// <summary>World coordinates in metres. Drainage and shorelines are shared by the preview and the full grid.</summary>
     public struct Geography
     {
-        public const int Version = 3;
+        public const int Version = 4;
+        // A graded through-river is just one possible drainage regime.
+        public bool ThroughRiver;
+        float2 axis, stretch;
+        float datum, bending, coastBias;
+        int drainage;
         public Landform Form;
         public WorldOptions Options;
         public float2 Lake, Radius;
@@ -37,6 +42,7 @@ namespace EarthSandbox
 
         public Geography(WorldOptions options)
         {
+            this=default;
             Options = options;
             var random = Stream(unchecked((uint)options.Seed));
             Phase = random.NextFloat2(-436, 436);
@@ -74,9 +80,96 @@ namespace EarthSandbox
             if (Form==Landform.Islands || Form==Landform.Inlets) coastWidth *= 1.85f;
             uplift = random.NextFloat(.84f,1.28f);
             Mouth = coastZ + 26;
+            ThroughRiver = Form==Landform.Delta || Form==Landform.Highlands;
+            if (ThroughRiver) return;
+
+            // Sample independent drainage, fault strike and sea coverage. A preview
+            // and the world grid evaluate exactly the same continuous function.
+            Level=0;
+            axis=float2(cos(turn),sin(turn));
+            stretch=random.NextFloat2(.0017f,.0049f);
+            bending=random.NextFloat(.17f,.61f);
+            drainage=random.NextInt(0,4);
+            if (Form==Landform.Islands) drainage=1;
+            if (Form==Landform.Inlets) stretch.y*=.39f;
+            coastBias=random.NextFloat(.23f,.54f)+(options.Coast-.48f)*.46f;
+            if (Form==Landform.Islands) coastBias+=.19f;
+            if (Form==Landform.Mesa) coastBias-=.12f;
+            Survey();
         }
 
-        public float Stage(float z) => Level * smoothstep(Mouth, Outlet - 5, z);
+        // Domain-warped bathymetry. The level set can have multiple components,
+        // no contact with an edge, or open water on any combination of edges.
+        float Field(float2 p)
+        {
+            float2 uv=float2(dot(p,axis),dot(p,float2(-axis.y,axis.x)))*stretch+Phase;
+            float2 q=uv+bending*float2(noise.snoise(uv*1.21f),noise.snoise(uv*1.07f+21));
+            float baseRock=noise.snoise(q);
+            float shelf=noise.snoise(q*2.07f+11);
+            float rough=.136f*noise.snoise(uv*5.81f)+.058f*noise.snoise(uv*13.29f);
+            switch (drainage)
+            {
+                case 0: // interior depressions, raised divides at the perimeter
+                    return baseRock+.37f*shelf+rough+2.15f*smoothstep(253,395,cmax(abs(p)));
+                case 1: // drowned summits
+                    return .72f*baseRock+.59f*shelf+rough+.17f*noise.snoise(q*3.8f);
+                case 2: // a folded valley network
+                    return 1.56f*abs(baseRock+.21f*shelf)+.28f*shelf+rough*.7f;
+                default: // a coast with a freely oriented regional gradient
+                    return baseRock+.31f*shelf+rough+dot(axis,p)*.0038f;
+            }
+        }
+
+        void Survey()
+        {
+            // Choose the waterline by area so changing coast coverage remains
+            // effective on both steep and nearly level maps.
+            var samples=new float[32*32];
+            for(int i=0;i<samples.Length;i++)
+                samples[i]=Field(float2(i%32,i/32)*24-372);
+            Array.Sort(samples);
+            datum=samples[(int)(1023*clamp(coastBias,.085f,.695f))];
+
+            // Look for a sheltered deep spot with a bank on its west. This
+            // locates the pier and the rockfall without dictating the catchment.
+            float best=float.NegativeInfinity;
+            for(int z=-288;z<=288;z+=16)
+            for(int x=-256;x<=288;x+=16)
+            {
+                float2 p=float2(x,z);
+                float wet=datum-Field(p);
+                if (wet<.035f) continue;
+                float bank=Field(p-float2(65,0))-datum;
+                float score=min(wet,.72f)+min(bank,.48f)+.65f*min(.48f,datum-Field(p-float2(0,24)))
+                    +.22f*min(.5f,Field(p+float2(71,0))-datum)+.0006f*dot(axis,p);
+                if (score<=best) continue;
+                best=score;
+                Lake=p;
+            }
+            if (best==float.NegativeInfinity) Lake=axis*153;
+            Radius=float2(54,46);
+            Outlet=Lake.y-37;
+            Mouth=Outlet-133;
+        }
+
+        float BasinDistance(float2 p)
+        {
+            float2 rel=p-Lake;
+            float d=(Field(p)-datum)*76;
+            // Small minimum clearances for the functional landing and cliff.
+            // Smooth unions only fill a gap where the surveyed bank is too thin.
+            if (cmax(abs(rel))<128)
+            {
+                float grit=noise.snoise(p*.045f+Phase)*3.6f;
+                float hollow=length((rel+float2(2,8))*float2(1.18f,.91f))-39+grit;
+                float ledge=length((rel+float2(66,4))*float2(1.34f,.78f))-32+grit;
+                float adjusted=-SmoothUnion(-SmoothUnion(d,hollow,9),ledge,10);
+                d=lerp(adjusted,d,smoothstep(90,127,cmax(abs(rel))));
+            }
+            return d;
+        }
+
+        public float Stage(float z) => ThroughRiver ? Level*smoothstep(Mouth, Outlet - 5, z) : 0;
 
         public float Channel(float z)
         {
@@ -109,6 +202,7 @@ namespace EarthSandbox
 
         public float Distance(float2 p)
         {
+            if (!ThroughRiver) return BasinDistance(p);
             float2 q = p * .027f + Phase;
             float shoreNoise = 2.8f * noise.snoise(q) + 1.1f * noise.snoise(q * 2.6f);
             float sea = p.y - Shore(p.x) + shoreNoise;
@@ -195,15 +289,15 @@ namespace EarthSandbox
             float fine = .19f * noise.snoise(q * 13.7f) + .068f * noise.snoise(q * 41);
             if (d < 0)
             {
-                float marine = 1 - smoothstep(coastZ - 29, Mouth + 6, p.y);
-                float lake = smoothstep(Outlet - 5, Outlet + 24, p.y);
+                float marine = ThroughRiver ? 1 - smoothstep(coastZ - 29, Mouth + 6, p.y) : smoothstep(5,78,-d);
+                float lake = ThroughRiver ? smoothstep(Outlet - 5, Outlet + 24, p.y) : 1;
                 float bottom = lerp(1.28f + n * .29f, 10.6f + 2 * n, lake) + 13.8f * marine;
                 float grade = .24f + .53f * cliff + .06f * n;
                 return stage - min(-d * grade, bottom) + fine * smoothstep(0, 5, -d);
             }
 
             float relief = Options.Mountains;
-            float coast = smoothstep(coastZ - 20, coastZ + 45, p.y);
+            float coast = ThroughRiver ? smoothstep(coastZ - 20, coastZ + 45, p.y) : smoothstep(0,45,d);
             float shelf = d * .185f + min(d, 14) * .046f * n;
             float spur = 1 - abs(noise.snoise(q * .31f));
             float2 warp = new float2(n, noise.snoise(q + 17)) * .075f;

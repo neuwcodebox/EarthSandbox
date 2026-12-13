@@ -19,7 +19,7 @@ namespace EarthSandbox
         readonly SandboxGame game;
         readonly TMP_InputField seed;
         readonly TextMeshProUGUI hint, legend;
-        static readonly string[] Regions={"산악 계곡","빙하 협곡","칼데라","삼각주","층상 고원","군도","쌍둥이 호수"};
+        static readonly string[] Regions={"산악 계곡","빙하 협곡","칼데라","삼각주","층상 고원","군도","구릉 지대"};
         readonly Texture2D map;
         readonly Parameter[] rows = new Parameter[6];
         readonly UnityEngine.UI.Button create,plant;
@@ -79,7 +79,7 @@ namespace EarthSandbox
             pending=options;
             seed.SetTextWithoutNotify(pending.Seed.ToString());
             rows[0].Bind("산지 기복","%",0,1,pending.Mountains,v=>{ pending.Mountains=v; redraw=true; });
-            rows[1].Bind("해안 비율","%",0,1,pending.Coast,v=>{ pending.Coast=v; redraw=true; });
+            rows[1].Bind("수면 비율","%",0,1,pending.Coast,v=>{ pending.Coast=v; redraw=true; });
             rows[2].Bind("식생 밀도","%",0,1,pending.TreeCover,v=>{ pending.TreeCover=v; redraw=true; });
             rows[3].Bind("습도","%",0,1,pending.Climate,v=>{ pending.Climate=v; redraw=true; });
             rows[4].Bind("계절 진행","%",0,1,pending.Season,v=>{ pending.Season=v; redraw=true; });

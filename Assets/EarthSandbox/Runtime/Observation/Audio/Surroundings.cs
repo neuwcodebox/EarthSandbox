@@ -72,7 +72,7 @@ namespace EarthSandbox
             float gust=Clamp01((wind-2)/25);
             float hush=Clamp01(1-rain*2.31f-.94f*gust-1.62f*fire)*Clamp01(w.Forest.Cover*2);
             float groundLevel=1/(1+.028f*ground);
-            float sea=Clamp01((b.Mouth.z-ear.z+6)*.033f)*groundLevel;
+            float sea=b.Shape.ThroughRiver ? Clamp01((b.Mouth.z-ear.z+6)*.033f)*groundLevel : 0;
             var mix=new MixFrame
             {
                 Birds=.093f*hush*groundLevel,

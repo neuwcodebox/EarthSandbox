@@ -143,6 +143,11 @@ namespace EarthSandbox
             {
                 int count=0;
                 int target=(int)ceil(saturate(Model.Options.Settlement)*Limit);
+                if (!Model.ThroughRiver)
+                {
+                    Terraces(target);
+                    return;
+                }
                 float middle=Model.Outlet-22;
                 for (int row=0;row<3 && count<target;row++)
                 for (int index=0;index<6 && count<target;index++)
@@ -177,6 +182,42 @@ namespace EarthSandbox
                         }
                     }
                     if (plot.y>0) Lots[count++]=plot;
+                }
+            }
+
+            void Terraces(int target)
+            {
+                var rng=Geography.Stream(unchecked((uint)Model.Options.Seed*3181+91));
+                // Search the entire coast. Once a suitable terrace is found,
+                // prefer adjacent lots without crossing the water to reach them.
+                for (int slot=0;slot<target;slot++)
+                {
+                    float best=float.MaxValue;
+                    float3 plot=default;
+                    for (int j=0;j<370;j++)
+                    {
+                        float2 p=slot>0 && j<280 ? Lots[0].xz+rng.NextFloat2(-62,62) : rng.NextFloat2(-352,352);
+                        if(cmax(abs(p))>354 || cmax(abs(p-Model.Lake))<93) continue;
+                        bool free=true;
+                        for(int i=0;i<slot;i++) if(distancesq(Lots[i].xz,p)<17*17) free=false;
+                        if(!free) continue;
+                        float d=Model.Distance(p);
+                        if(d<9) continue;
+                        float h=Model.Elevation(p),lo=h,hi=h;
+                        for(int i=0;i<8;i++)
+                        {
+                            float2 delta=5.7f*float2(cos(i*PI*.25f),sin(i*PI*.25f));
+                            float y=Model.Elevation(p+delta);
+                            lo=min(lo,y); hi=max(hi,y);
+                        }
+                        if(lo<.5f) continue;
+                        float cost=hi-lo+.029f*abs(d-17)+(slot>0 ? .018f*distance(Lots[0].xz,p) : 0);
+                        if (cost>=best) continue;
+                        best=cost;
+                        plot=float3(p.x,h,p.y);
+                    }
+                    if(plot.y<=0) return;
+                    Lots[slot]=plot;
                 }
             }
         }

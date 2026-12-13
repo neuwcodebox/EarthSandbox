@@ -242,7 +242,7 @@ namespace EarthSandbox
                     break;
                 case Lookout.Outlet:
                     target = b.Outlet;
-                    var upstream = new Vector3(b.Shape.Channel(target.z+2)-b.Shape.Channel(target.z-2),0,4).normalized;
+                    var upstream = b.Upstream;
                     eye = target + upstream*11 + Vector3.up*18;
                     fov = 56;
                     break;
@@ -261,6 +261,12 @@ namespace EarthSandbox
                     Restore(CabinView(world,world.Settlement.Plots[0],world.Settlement.Axes[0]));
                     Constrain(world);
                     return;
+                case Lookout.Overview when !b.Shape.ThroughRiver:
+                    float angle=b.Shape.Phase.x;
+                    target = lake*.64f;
+                    eye=target+new Vector3(Mathf.Cos(angle)*161,166,Mathf.Sin(angle)*161);
+                    fov=64;
+                    break;
                 case Lookout.Overview when b.Shape.Form==Landform.Delta:
                     target=Vector3.Lerp(b.Mouth,b.Outlet,.29f);
                     eye=b.Mouth+new Vector3(79,128,-121);
@@ -451,7 +457,7 @@ namespace EarthSandbox
                 k.eKey.ReadValue() - k.qKey.ReadValue(), k.wKey.ReadValue() - k.sKey.ReadValue());
             var delta = m.rightButton.isPressed ? m.delta.ReadValue() * (Sensitivity*.125f * Lens.fieldOfView / 55) : Vector2.zero;
             float baseSpeed = Mode == CameraMode.Walk ? 4.8f : Mathf.Max(11,Position.y*.14f);
-            Fly(motion,delta,MoveScale*(k.shiftKey.isPressed ? baseSpeed*5 : k.ctrlKey.isPressed ? 1.5f : baseSpeed),dt);
+            Fly(motion,delta,MoveScale*(k.ctrlKey.isPressed ? 1.5f : baseSpeed*(k.shiftKey.isPressed ? 12 : 5)),dt);
         }
     }
 }

@@ -86,21 +86,24 @@ namespace EarthSandbox.Tests
         public void NextWorldExploresDifferentLandformsAndShorelines()
         {
             var options=WorldOptions.Default;
-            var forms=new HashSet<Landform>();
-            var banks=new HashSet<int>();
-            float length=0, width=0;
-            for (int i=0;i<7;i++,options.Seed++)
+            var edges=new HashSet<int>();
+            for(int seed=0;seed<36;seed++)
             {
+                options.Seed=seed;
                 var g=new Geography(options);
-                forms.Add(g.Form);
-                banks.Add((int)(g.Shore(270)/20));
-                length=UnityEngine.Mathf.Max(length,g.Radius.y/g.Radius.x);
-                width=UnityEngine.Mathf.Max(width,g.Radius.x/g.Radius.y);
+                int mask=0;
+                for(int x=-Basin.Radius;x<=Basin.Radius;x+=8)
+                {
+                    if(g.Distance(new Unity.Mathematics.float2(x,-Basin.Radius))<0) mask|=1;
+                    if(g.Distance(new Unity.Mathematics.float2(x, Basin.Radius))<0) mask|=2;
+                    if(g.Distance(new Unity.Mathematics.float2(-Basin.Radius,x))<0) mask|=4;
+                    if(g.Distance(new Unity.Mathematics.float2( Basin.Radius,x))<0) mask|=8;
+                }
+                edges.Add(mask);
             }
-            Assert.AreEqual(7,forms.Count);
-            Assert.GreaterOrEqual(banks.Count,3);
-            Assert.Greater(length,1.6f);
-            Assert.Greater(width,1.1f);
+            Assert.Contains(0,new List<int>(edges),"An inland lake must be possible");
+            Assert.IsTrue(edges.Contains(15),"Water can extend beyond all four edges");
+            Assert.GreaterOrEqual(edges.Count,5,"Shoreline arrangement should vary across seeds");
         }
 
         [TestCase(1729, .48f)]
@@ -114,12 +117,17 @@ namespace EarthSandbox.Tests
         [TestCase(0, 0)]
         [TestCase(-1, 1)]
         [TestCase(6021, .75f)]
-        public void WaterHasAConnectedRouteToOpenSea(int seed, float coast)
+        public void UsableWaterAndLandingWithOrWithoutAnOutlet(int seed, float coast)
         {
             var options = WorldOptions.Default;
             options.Seed = seed;
             options.Coast = coast;
             using var b = new Basin(options);
+            Assert.Greater(b.Sample(b.Lake).Depth,2);
+            Assert.Greater(b.Pier.y, b.Lake.y);
+            Assert.AreEqual(b.Height(b.Pier.x, b.Pier.z), b.Pier.y);
+            Assert.IsTrue(b.Sample(b.Outlet).HasSurface);
+            if (!b.Shape.ThroughRiver) return;
             int start = Basin.Cell(b.Lake.x, b.Lake.z);
             var seen = new HashSet<int> { start };
             var next = new Queue<int>();
@@ -141,8 +149,6 @@ namespace EarthSandbox.Tests
             }
             Assert.IsTrue(sea);
             Assert.IsTrue(seen.Contains(Basin.Cell(b.Outlet.x, b.Outlet.z)));
-            Assert.Greater(b.Pier.y, b.Lake.y);
-            Assert.AreEqual(b.Height(b.Pier.x, b.Pier.z), b.Pier.y);
         }
     }
 }

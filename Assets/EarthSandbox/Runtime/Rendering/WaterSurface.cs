@@ -58,9 +58,9 @@ namespace EarthSandbox
 
         internal static Mesh Offshore()
         {
-            // The three sides share a continuous strip. The first row matches
-            // every edge vertex. Only distant rings are sparse.
-            const int steps=144,side=Basin.Radius+64,front=Basin.Span,row=2*side+front+1;
+            // Match all four sides. The last vertex closes the ring so
+            // channels cut by the north, west or east edge continue offshore.
+            const int steps=144,front=Basin.Span,row=4*front+1;
             var points=new Vector3[row*(steps+1)];
             for (int z=0;z<=steps;z++)
             {
@@ -68,9 +68,14 @@ namespace EarthSandbox
                 float r=Basin.Radius+1.1f*z+300*t*t*t+4550*pow(t,12);
                 for (int x=0;x<row;x++)
                 {
-                    if (x<side) points[z*row+x]=new Vector3(-r,-1,lerp(64,-r,x/(float)side));
-                    else if (x<=side+front) points[z*row+x]=new Vector3((x-side-front/2)*(2*r/front),-1,-r);
-                    else points[z*row+x]=new Vector3(r,-1,lerp(-r,64,(x-side-front)/(float)side));
+                    float u=2*r*(x%front)/(float)front-r;
+                    points[z*row+x]=(x/front) switch
+                    {
+                        0 => new Vector3(-r,-1,-u),
+                        1 => new Vector3(u,-1,-r),
+                        2 => new Vector3(r,-1,u),
+                        _ => new Vector3(x==row-1 ? -r : -u,-1,r)
+                    };
                 }
             }
             return Grid("Offshore swell",points,row-1,steps);

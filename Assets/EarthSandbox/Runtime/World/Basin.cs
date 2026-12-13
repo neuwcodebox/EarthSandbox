@@ -36,7 +36,7 @@ namespace EarthSandbox
         public Basin(WorldOptions options)
         {
             Shape = new Geography(options);
-            Water = new WaterGrid(Side, Side, 1) { SeaBoundary = true, Friction = .12f };
+            Water = new WaterGrid(Side, Side, 1) { SeaBoundary = Shape.ThroughRiver, Friction = .12f };
             Ground = new NativeArray<float>(GroundSide * GroundSide, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             Original = new NativeArray<float>(Ground.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             BankWetness = new NativeArray<byte>(Side * Side, Allocator.Persistent);
@@ -58,8 +58,8 @@ namespace EarthSandbox
                 Bluff = FindBank(Lake.z + Shape.Radius.y * .035f, -1, Shape.Level);
                 Pier = FindBank(Lake.z - Shape.Radius.y * .6f, -1, Shape.Level + .6f);
                 Grove = FindBank(Lake.z + Shape.Radius.y * .19f, 1, Shape.Level + 3.8f);
-                Outlet = ChannelPoint(Shape.Outlet - 13);
-                Mouth = ChannelPoint(Shape.Mouth);
+                Outlet = Shape.ThroughRiver ? ChannelPoint(Shape.Outlet-13) : NarrowWater();
+                Mouth = Shape.ThroughRiver ? ChannelPoint(Shape.Mouth) : Lake;
             }
             catch { Dispose(); throw; }
         }
@@ -82,6 +82,27 @@ namespace EarthSandbox
             while (abs(x) < Radius - 2 && Height(x, z) < elevation) x += sign * .125f;
             return new Vector3(x, Height(x, z), z);
         }
+
+        // Prefer a shallow neck open upstream, even in a landlocked world.
+        Vector3 NarrowWater()
+        {
+            Vector3 point=Lake;
+            float best=float.MaxValue;
+            for (int z=-340;z<=340;z+=6)
+            for (int x=-340;x<=340;x+=6)
+            {
+                float depth=-Water.Bed[Cell(x,z)];
+                if (depth<.33f || depth>5 || Water.Bed[Cell(x,z+7)]>-.15f) continue;
+                float score=abs(depth-1.5f)+max(0,-Water.Bed[Cell(x-13,z)])+max(0,-Water.Bed[Cell(x+13,z)])
+                    +.002f*(abs(x-Lake.x)+abs(z-Lake.z))+max(0,Water.Bed[Cell(x,z-7)]);
+                if(score>=best) continue;
+                best=score;
+                point=new Vector3(x,0,z);
+            }
+            return point;
+        }
+        public Vector3 Upstream => Shape.ThroughRiver ?
+            new Vector3(Shape.Channel(Outlet.z+2)-Shape.Channel(Outlet.z-2),0,4).normalized : Vector3.forward;
 
         Vector3 ChannelPoint(float z) => new Vector3(Shape.Channel(z), Shape.Stage(z), z);
 
@@ -219,6 +240,7 @@ namespace EarthSandbox
 
         public void Flow(float dt,Swell incoming=default)
         {
+            if (!Shape.ThroughRiver) { Water.Step(dt); return; }
             // A distributed spring feeds the lake. The outlet is free to close or move.
             int spring = Cell(Lake.x, Lake.z + Shape.Radius.y * .42f);
             float volume = 13 * dt;

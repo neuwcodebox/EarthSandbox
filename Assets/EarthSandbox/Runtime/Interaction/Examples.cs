@@ -85,7 +85,7 @@ namespace EarthSandbox
                 case Example.Flood:
                     game.Eye.Visit(w,Lookout.Outlet);
                     var p=b.Outlet;
-                    var tangent=new Vector3(b.Shape.Channel(p.z+2)-b.Shape.Channel(p.z-2),0,4).normalized;
+                    var tangent=b.Upstream;
                     var lateral=Vector3.Cross(tangent,Vector3.up);
                     input.Submit(new Intervention(Tool.Raise,p-lateral*14,2.3f,3.8f) { Path=new [] {p+lateral*14} });
                     input.Submit(new Intervention(Tool.Pour,p+tangent*7,3,48) { Duration=13 });
