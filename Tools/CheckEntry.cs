@@ -250,7 +250,7 @@ public static class CheckEntry
             if (seed==4283) g.Eye.Visit(w,Lookout.Coast);
             var path=e.Path;
             double water=b.Water.Volume();
-            double peakError=0;
+            double peakError=0,overfill=0;
             int peak=0,first=0,last=0,pulses=0;
             double firstVolume=0;
             float speed=0,deform=0;
@@ -260,6 +260,7 @@ public static class CheckEntry
                 g.AdvanceOne();
                 peak=Math.Max(peak,w.Dynamics.Awake);
                 peakError=Math.Max(peakError,Math.Abs(path.Error));
+                overfill=Math.Max(overfill,-e.Fines);
                 if (first==0 && e.Excavated>0) { first=tick;firstVolume=e.Excavated; }
                 if (e.Working>0) last=tick;
                 if (w.Waves.Active) pulses++;
@@ -284,8 +285,9 @@ public static class CheckEntry
                 deform=Mathf.Max(deform,Mathf.Abs(b.Ground[k]-b.Original[k]));
             sb.AppendLine($"{seed} {kind}{results}");
             sb.AppendLine($"wake {path.WakeCount} active {path.Active.Count} waves {pulses} air {path.AirWork:E2} water {path.WaterWork:E2} kg {path.Initial:F2} lost {path.Entrained:F3} outside {path.Departed:F3} landed {path.Landed:F3} error {peakError:E2}");
-            sb.AppendLine($"cut {first}..{last} {firstVolume:F3}->{e.Excavated:F3}m3 airborne {e.Ballistic:F4} fill {e.Rebuilt:F4} fines {e.Fines:F5} max deformation {deform:F2}m wet {e.Crossed} ground {e.Struck} bodies {peak} vmax {speed:F2} escaped {escaped} steam {w.Thermal.Evaporated:F3} water error {residual:F5}");
+            sb.AppendLine($"cut {first}..{last} {firstVolume:F3}->{e.Excavated:F3}m3 airborne {e.Ballistic:F4} fill {e.Rebuilt:F4} fines {e.Fines:F5} overfill {overfill:F6} max deformation {deform:F2}m wet {e.Crossed} ground {e.Struck} bodies {peak} vmax {speed:F2} escaped {escaped} steam {w.Thermal.Evaporated:F3} water error {residual:F5}");
             System.IO.File.WriteAllText("Artifacts/EntryCheck.txt",sb.ToString());
+            if (overfill>.001 || e.Working>0 || Math.Abs(e.Fines)>.001) throw new Exception(sb.ToString());
             if (peakError>.0001 || !float.IsFinite(deform) || Math.Abs(residual)>.35) throw new Exception(sb.ToString());
             if (kind=="air" && (e.Crossed+e.Struck!=0 || e.Excavated!=0 || e.Dispersed==0)) throw new Exception(sb.ToString());
             if (kind=="water" && (e.Wet.Time<=0 || e.Solid.Time<=e.Wet.Time)) throw new Exception(sb.ToString());

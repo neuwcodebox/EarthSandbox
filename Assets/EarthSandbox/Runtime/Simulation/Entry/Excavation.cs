@@ -35,12 +35,14 @@ namespace EarthSandbox
         NativeList<Exposure> exposed;
         NativeReference<Change> delta;
         readonly Vector3 at,forward;
-        readonly float radius,duration,hot;
+        readonly float radius,duration,settling,hot;
         readonly bool submerged;
         readonly int count;
         int emitted;
         Random random;
-        double time,reserve;
+        double time,weight,scale=-1,rounding;
+        float settled;
+        const float Excavated=.805f;
         public double Displaced { get; private set; }
         public double Ejected { get; private set; }
         public double Returned { get; private set; }
@@ -67,6 +69,7 @@ namespace EarthSandbox
             forward=new Vector3(motion.x,0,motion.z);
             radius=width;
             duration=.117f+.015f*width;
+            settling=.197f+.208f*Sqrt(width);
             hot=Clamp01((float)(hit.Body.Speed-490)/4200);
             random=new Random((uint)unchecked(1234567*hit.Body.Number+w.Basin.Shape.Options.Seed)|1u);
             count=Clamp((int)((hit.Body.Primary ? 1.72f : .86f)*width),0,30);
@@ -146,7 +149,8 @@ namespace EarthSandbox
             };
             if (size>4096) job.Schedule(size,384).Complete();
             else job.Run(size);
-            new Extract { Field=field,Left=l,Near=n,Columns=cols,Floor=floor,Lip=lip }.Run();
+            new Extract { Field=field,Left=l,Near=n,Columns=cols,Floor=floor,Lip=lip,Total=delta }.Run();
+            weight=delta.Value.Volume;
         }
 
         struct Footprint
@@ -221,8 +225,10 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Footprint> Field;
             public int Left,Near,Columns;
             public NativeList<Sample> Floor,Lip;
+            [WriteOnly] public NativeReference<Change> Total;
             public void Execute()
             {
+                double weight=0;
                 for (int i=0;i<Field.Length;i++)
                 {
                     var v=Field[i];
@@ -233,8 +239,18 @@ namespace EarthSandbox
                         Floor.Add(new Sample { X=x,Z=z,Amount=v.Depth,Start=.32f*u*u,Duration=.34f+.14f*u,
                             Heat=v.Heat });
                     if (v.Weight>.0001f)
-                        Lip.Add(new Sample { X=x,Z=z,Amount=v.Weight,Start=.26f+.38f*(u-1),Duration=.37f });
+                    {
+                        // Soil nearest the lip returns first. Larger radial
+                        // excursions spend longer in flight. The outer apron
+                        // settles in thinner layers over a shorter interval.
+                        float distance=Clamp01((u-.84f)/1.27f);
+                        float start=.76f*distance;
+                        float settle=.075f+.18f*Clamp01(v.Weight*.67f);
+                        Lip.Add(new Sample { X=x,Z=z,Amount=v.Weight,Start=start,Duration=settle });
+                        weight+=v.Weight;
+                    }
                 }
+                Total.Value=new Change { Volume=.25*weight };
             }
         }
 
@@ -246,7 +262,7 @@ namespace EarthSandbox
 
         struct Change
         {
-            public double Volume;
+            public double Volume,Carry;
             public int Count;
         }
 
@@ -256,47 +272,38 @@ namespace EarthSandbox
             public Earthworks.SurfaceEdit Surface;
             [ReadOnly] public NativeArray<Sample> Samples;
             public float T,From;
-            public double Deposit;
+            public double Deposit,Carry;
             public NativeList<Exposure> Exposed;
             [WriteOnly] public NativeReference<Change> Result;
 
             public void Execute()
             {
-                var change=default(Change);
-                if (Deposit<0)
+                Change change=default;
+                double carry=Carry;
+                for (int i=0;i<Samples.Length;i++)
                 {
-                    for (int i=0;i<Samples.Length;i++)
+                    var v=Samples[i];
+                    if (T<=v.Start || From>=v.Start+v.Duration) continue;
+                    double fraction=Ease((T-v.Start)/v.Duration)-(double)Ease((From-v.Start)/v.Duration);
+                    if (Deposit<0)
                     {
-                        var v=Samples[i];
-                        if (T<=v.Start || From>=v.Start+v.Duration) continue;
-                        float amount=v.Amount*(Ease((T-v.Start)/v.Duration)-Ease((From-v.Start)/v.Duration));
-                        change.Volume-=.25*Surface.Modify(v.X,v.Z,-amount);
+                        change.Volume-=.25*Surface.Modify(v.X,v.Z,(float)(-v.Amount*fraction));
                         if (v.Heat>.004f && T>=v.Start+v.Duration)
                             Exposed.Add(new Exposure { Cell=(v.X>>1)+(v.Z>>1)*Basin.Side,Intensity=v.Heat });
-                        change.Count++;
                     }
-                }
-                else
-                {
-                    float weight=0;
-                    for (int i=0;i<Samples.Length;i++)
+                    else
                     {
-                        var v=Samples[i];
-                        weight+=v.Amount*Ease((T-v.Start)/v.Duration);
+                        // Retain the rounding error in the running total, not
+                        // a clipped excess at a rock ceiling or map edge.
+                        double wanted=Deposit*v.Amount*fraction+carry;
+                        if (wanted<.000001) { carry=wanted; continue; }
+                        float actual=Surface.Modify(v.X,v.Z,(float)wanted);
+                        carry=System.Math.Abs(wanted-actual)<.00002 ? wanted-actual : 0;
+                        change.Volume+=.25*actual;
                     }
-                    if (weight>.1f)
-                    {
-                        float scale=(float)(4*Deposit/weight);
-                        for (int i=0;i<Samples.Length;i++)
-                        {
-                            var v=Samples[i];
-                            float load=v.Amount*Ease((T-v.Start)/v.Duration)*scale;
-                            if (load<.000001f) continue;
-                            change.Volume+=.25*Surface.Modify(v.X,v.Z,load);
-                            change.Count++;
-                        }
-                    }
+                    change.Count++;
                 }
+                change.Carry=carry;
                 Result.Value=change;
             }
         }
@@ -314,58 +321,66 @@ namespace EarthSandbox
         public bool Step(Experiment w,float dt)
         {
             float from=(float)(time/duration);
+            float start=duration*Excavated;
             time+=dt;
             float t=Min(1,(float)(time/duration));
             int changed=0;
             double prior=Loose;
             var terrain=w.Terrain;
-            Lift(w,t);
-            exposed.Clear();
-            var transfer=new Transfer {
-                Surface=terrain.Surface,Samples=floor.AsArray(),From=from,T=t,Deposit=-1,Result=delta,Exposed=exposed
-            };
-            transfer.Run();
-            if (!submerged && hot>.01f)
+            var transfer=new Transfer { Surface=terrain.Surface, Result=delta,Exposed=exposed };
+            if (from<Excavated)
             {
-                for (int i=0;i<exposed.Length;i++)
+                Lift(w,t);
+                exposed.Clear();
+                transfer.From=from;
+                transfer.T=t;
+                transfer.Deposit=-1;
+                transfer.Samples=floor.AsArray();
+                transfer.Run();
+                if (!submerged && hot>.01f)
                 {
-                    var patch=exposed[i];
-                    w.Thermal.Expose(patch.Cell,hot*1720*patch.Intensity);
+                    for (int i=0;i<exposed.Length;i++)
+                    {
+                        var patch=exposed[i];
+                        w.Thermal.Expose(patch.Cell,hot*1720*patch.Intensity);
+                    }
+                }
+                Displaced+=delta.Value.Volume;
+                changed+=delta.Value.Count;
+                while (emitted<count && t>=.07f+.55f*emitted/count && Loose>.032)
+                {
+                    Launch(w,t);
+                    emitted++;
                 }
             }
-            Displaced+=delta.Value.Volume;
-            changed+=delta.Value.Count;
-            while (emitted<count && t>=.07f+.55f*emitted/count && Loose>.032)
+            float returned=Clamp01((float)((time-start)/settling));
+            // The fine soil comes down together. Large, slowly settling aprons
+            // accumulate up to three steps of fall before moving the bed.
+            if (returned>0 && weight>0 && (radius<9 || w.Tick%3==0 || returned>=1))
             {
-                Launch(w,t);
-                emitted++;
-            }
-            double available=Loose;
-            if (available>.0001 && t>.26f)
-            {
-                // Newly excavated material travels over the lip for a finite time.
-                double use=t>=1 ? available : System.Math.Max(0,available-reserve*.32)*Ease((t-.26f)/.7f);
-                reserve=available;
-                if (use>.0001)
-                {
-                    transfer.Deposit=use;
-                    transfer.Samples=lip.AsArray();
-                    transfer.Run();
-                    Returned+=delta.Value.Volume;
-                    changed+=delta.Value.Count;
-                }
+                if (scale<0) scale=System.Math.Max(0,Loose)/weight;
+                transfer.Deposit=scale;
+                transfer.Samples=lip.AsArray();
+                transfer.From=settled;
+                transfer.Carry=rounding;
+                transfer.T=returned;
+                transfer.Run();
+                Returned+=delta.Value.Volume;
+                settled=returned;
+                rounding=delta.Value.Carry;
+                changed+=delta.Value.Count;
             }
             if (changed>0)
             {
                 Vector2 q=new Vector2(at.x,at.z),span=Vector2.one*(2.38f*radius);
                 terrain.Include(new EditRegion(q-span,q+span,changed,(float)(prior-Loose)));
             }
-            if (t>=1 && hot>.01f && !submerged)
+            if (from<1 && t>=1 && hot>.01f && !submerged)
             {
                 var centre=new Vector3(at.x,w.Basin.Height(at.x,at.z),at.z);
                 w.Thermal.Neighbours(centre,.81f*radius,hot*1760,null);
             }
-            return t>=1;
+            return returned>=1;
         }
 
         void Launch(Experiment w,float t)
