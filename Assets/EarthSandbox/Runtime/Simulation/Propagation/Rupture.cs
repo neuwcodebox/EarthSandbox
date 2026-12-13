@@ -1,3 +1,7 @@
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -31,6 +35,38 @@ namespace EarthSandbox
             return u*u*(a/Sqrt(.016f+a*a)*1.19f+.085f);
         }
 
+        // A large fault touches hundreds of thousands of points per tick.
+        // One writer preserves shared patch masks and the exact volume sum.
+        [BurstCompile(CompileSynchronously=true)]
+        struct ShiftBed : IJob
+        {
+            public Rupture Fault;
+            public Earthworks.SurfaceEdit Surface;
+            public NativeArray<float> Original;
+            public NativeReference<double2> Volume;
+            public int Left,Right,Near,Far;
+            public float Delta;
+
+            public void Execute()
+            {
+                double volume=0;
+                int count=0;
+                for (int j=Near;j<=Far;j++)
+                for (int i=Left;i<=Right;i++)
+                {
+                    float shift=Delta*Fault.Profile(i*.5f-Basin.Radius,j*.5f-Basin.Radius);
+                    if (shift==0) continue;
+                    float changed=Surface.Modify(i,j,shift);
+                    if (changed==0) continue;
+                    // Keep the buried datum under the same cover.
+                    Original[i+j*Basin.GroundSide]+=changed;
+                    volume+=changed*.25;
+                    count++;
+                }
+                Volume.Value=new double2(volume,count);
+            }
+        }
+
         public bool Step(Experiment w,float dt)
         {
             float before=SmoothStep(0,1,Elapsed/Duration);
@@ -41,21 +77,13 @@ namespace EarthSandbox
             var high=Centre+Vector2.one*Radius;
             int x0=Max(1,FloorToInt((low.x+Basin.Radius)*2)),x1=Min(Basin.GroundSide-2,CeilToInt((high.x+Basin.Radius)*2));
             int z0=Max(1,FloorToInt((low.y+Basin.Radius)*2)),z1=Min(Basin.GroundSide-2,CeilToInt((high.y+Basin.Radius)*2));
-            int count=0;
-            double volume=0;
-            for (int j=z0;j<=z1;j++)
-            for (int i=x0;i<=x1;i++)
-            {
-                float shift=delta*Profile(i*.5f-Basin.Radius,j*.5f-Basin.Radius);
-                if (shift==0) continue;
-                float changed=w.Terrain.Modify(i,j,shift);
-                if (changed==0) continue;
-                // Move the buried layer datum with the crust. A raised footwall
-                // has neither acquired fresh soil nor lost its ground cover.
-                w.Basin.Original[i+j*Basin.GroundSide]+=changed;
-                volume+=changed*.25;
-                count++;
-            }
+            using var result=new NativeReference<double2>(Allocator.TempJob);
+            new ShiftBed {
+                Fault=this,Surface=w.Terrain.Surface,Original=w.Basin.Original,
+                Volume=result,Left=x0,Right=x1,Near=z0,Far=z1,Delta=delta
+            }.Run();
+            double volume=result.Value.x;
+            int count=(int)result.Value.y;
             if (count>0)
             {
                 var patch=new EditRegion(low,high,count,(float)volume);

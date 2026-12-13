@@ -27,6 +27,77 @@ namespace EarthSandbox
             Require(w.Actions.WaterAdded>100,"Runoff delivered");
         }
 
+        IEnumerator DarkFlight(bool lake)
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            var p=lake ? b.Lake : b.Grove;
+            p.y=b.Sample(p).Level;
+            game.Eye.SetView(p+new Vector3(-9,7,-12),p,54);
+            var tool=game.Input.For(Tool.Entry);
+            Require(w.Actions.Submit(new Intervention(Tool.Entry,p,.5f,tool.Power)
+                { Direction=Flight.Direction(Vector3.right,tool.Tilt) }),"Decelerating entry");
+            while(w.Entry.Solid.Kind!=Arrival.Ground && w.Tick<3600)
+            {
+                for(int j=0;j<16 && w.Entry.Solid.Kind!=Arrival.Ground;j++)
+                {
+                    game.AdvanceOne();
+                    Require(w.Entry.Strikes.Count==0 && w.Waves.Mist.Clouds.Count==0,"Explosive dark flight");
+                }
+                if(lake && w.Entry.Crossed>0 && w.Entry.Solid.Kind!=Arrival.Ground)
+                    yield return Shot($"Splash{w.Tick}");
+                yield return null;
+            }
+            var c=lake ? w.Entry.Wet : w.Entry.Solid;
+            Require(c.Kind==(lake ? Arrival.Water : Arrival.Ground) && c.Body.Primary,"Primary contact");
+            Require(w.Entry.Solid.Body.Submerged==lake && w.Entry.Excavated==0,"Ordinary contact");
+            Note($"stone {c.Kind} at={c.At:F2} speed={c.Body.Speed:F2} mass={c.Body.Mass:F2} energy={c.Body.Energy:F0} flashes={w.Entry.Strikes.Count}");
+            long contact=w.Tick;
+            foreach(int n in new[]{0,10,60})
+            {
+                yield return Until(contact+n);
+                yield return Shot($"Contact{n}");
+            }
+        }
+
+        IEnumerator Extreme(string scenario)
+        {
+            var w=game.World;
+            var p=w.Settlement.Plots[0];
+            bool flood=scenario=="flood",fault=scenario=="fault";
+            if (fault) p=w.Basin.Lake;
+            if (!flood && !fault) p=w.Forest.Focal?.Position ?? w.Basin.Grove;
+            p.y=w.Basin.Sample(p).Level;
+            game.Eye.SetView(p+new Vector3(-104,174,-163),p,65);
+            void StartTool(Tool kind,float time)
+            {
+                var s=game.Input.For(kind);
+                float radius=kind==Tool.Pour ? s.Min : s.Max;
+                var request=new Intervention(kind,p,radius,s.PowerMax)
+                    { Direction=Vector3.right,Duration=time };
+                Require(w.Actions.Submit(request),"Extreme "+kind);
+            }
+            void StartEvent()
+            {
+                if (flood)
+                {
+                    StartTool(Tool.Rain,9);
+                    StartTool(Tool.Pour,7);
+                }
+                else if(fault) StartTool(Tool.Quake,1.5f);
+                else
+                {
+                    StartTool(Tool.Wind,8);
+                    StartTool(Tool.Heat,2);
+                }
+            }
+            yield return Measure(180,600,StartEvent);
+            Note($"extreme {scenario} depth={w.Basin.Water.MaxDepth:F3} pour={w.Actions.WaterAdded:F1} rain={w.Weather.RainVolume:F1} burning={w.Thermal.Burning} pieces={w.Thermal.LitPieces}");
+            if (flood) Require(w.Actions.WaterAdded>125900 && w.Weather.RainVolume>1000,"Flood volume");
+            yield return Shot("After");
+        }
+
         IEnumerator HotLake()
         {
             game.Clock.Pause(true);

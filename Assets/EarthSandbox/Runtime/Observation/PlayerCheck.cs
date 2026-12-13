@@ -154,6 +154,11 @@ namespace EarthSandbox
                 case "burstTrain":
                     yield return Checked(BurstLoad(scenario=="burstTrain")); break;
                 case "waterViews": yield return Checked(WaterViews()); break;
+                case "stoneLake":
+                case "stoneLand": yield return Checked(DarkFlight(scenario=="stoneLake")); break;
+                case "flood":
+                case "fault":
+                case "inferno": yield return Checked(Extreme(scenario)); break;
                 case "runoff": yield return Checked(Runoff()); break;
                 case "hotLake": yield return Checked(HotLake()); break;
                 case "gale": yield return Checked(Gale()); break;
@@ -216,6 +221,7 @@ namespace EarthSandbox
                 case "veilWet":
                     yield return LargeEntry("maximum"); break;
                 case "big":
+                case "formerMax":
                 case "maximum":
                 case "bigLake":
                 case "bigForest":
@@ -458,8 +464,8 @@ namespace EarthSandbox
             };
             p.y=b.Sample(p).Level;
             var tool=game.Input.For(Tool.Entry);
-            float size=scenario=="big" ? 8 : tool.Max;
-            float speed=scenario=="maximum" ? tool.PowerMax : 13;
+            float size=scenario=="big" ? 8 : scenario=="formerMax" ? 16 : tool.Max;
+            float speed=scenario=="maximum" ? tool.PowerMax : scenario=="formerMax" ? 26 : 13;
             bool capture=mode.StartsWith("veil",StringComparison.Ordinal) ||
                 Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")>=0;
             game.Eye.SetView(p+(capture ? new Vector3(-66,113,-96) : new Vector3(-90,77,-91)),p+Vector3.up*11,58);
