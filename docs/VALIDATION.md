@@ -151,6 +151,12 @@ Skyline의 인수는 시드, 동쪽 바람(0은 기본), 시점 번호다. (1729
 
 Windows PowerShell에서 [CheckReopen.ps1](../Tools/CheckReopen.ps1)에 `-Editor`로 프로젝트 버전에 맞는 Unity.exe 경로를 넘긴다. 최신 커밋의 Assets·Packages·ProjectSettings만 새 폴더에 풀어 원래 에디터와 분리한다. [확인 코드](../Tools/CheckReopen.cs)와 글꼴 검사 도구만 복사본에 추가한다. 캐시가 없는 상태에서 배치 모드로 첫 빌드 씬과 HDRP 설정, 스크립트·셰이더·머티리얼, 표면 텍스처·오디오·글꼴과 기본 유역 생성을 확인한다. `Artifacts/Import-*/`에 로그와 프로젝트를 보관한다. 원래 작업 폴더의 미커밋 수정은 이 시험에 들어가지 않는다.
 
+### 압축본과 실행 확인
+
+1. Windows x64 빌드는 빈 `Builds/EarthSandbox`에 만든다. [PackPlayer](../Tools/PackPlayer.ps1)를 PowerShell 7에서 실행하면 실행 파일과 데이터, 런타임, 고지 파일을 확인하고 README의 조작 안내를 넣는다. 디버그 기호와 Unity의 배포 제외 백업은 ZIP에서 뺀다.
+2. 새 `Builds/Verify-*`에 풀린 각 파일의 SHA-256을 원본과 대조한다. ZIP 옆의 `.sha256`은 압축 파일 전체의 체크섬이다. 화면에는 검증한 폴더를 대상으로 하는 [CheckPlayer](../Tools/CheckPlayer.ps1) 명령도 출력된다.
+3. 이 폴더에서 `archive`로 입수 장면을 재생·출력하고 분기와 복귀를 확인한다. `works`는 지형과 부두에 다시 개입한다. 원래 빌드의 같은 입력과 사건 기록을 대조한다. 두 실행은 각각 `-Isolated`를 사용하며, 실제 마우스와 키보드를 움직이지 않는다.
+
 ### 첫 실행본과 개선 판정
 
 - **P5 · N1~N5** — 새 Windows Player에서 조작 안내만 보고 모든 흐름을 확인한다. 무개입·복합 부하와 카메라 대조는 [성능 시험](PERFORMANCE.md)으로 잰다. 에디터에서만 성공한 결과와 구분한다.
