@@ -51,30 +51,68 @@ Shader "EarthSandbox/Entry wake"
                 shadow*=lerp(1,.23,_ESView.y);
                 if (layer==0)
                 {
-                    // Angular size is compensated at long range. Noise stays tied to the
-                    // moving gas in world space while the hot component cools independently.
-                    float2 axis=float2(p.y+.13*p.z,p.x+p.z*.77);
-                    float2 warp=CloudNoise(axis*.00061+seed,1).rg-.5;
-                    float2 cell=axis*.0068+warp*.08;
-                    float3 air=CloudNoise(cell*.47+float2(seed,uv.x*.064),.35);
-                    float3 fine=CloudNoise(cell*1.17+float2(uv.x*.16,seed),1.1);
-                    float heat=exp2(-max(0,age)*24);
+                    // Release time is shared by neighbouring strips. Keep the
+                    // knots attached to that gas as wind advects the column.
+                    float u=uv.x;
+                    float parcel=uv.y;
+                    float cool=1-exp2(-max(age,0)*19);
+                    float heat=1-cool;
+                    float broken=smoothstep(.13,2.6,age);
                     float low=smoothstep(13,163,p.y);
-                    float breakup=smoothstep(.12,1.97,age);
                     float gate=lerp(smoothstep(3,42,p.y)*exp2(-age*2.68),1,low);
-                    float ragged=1-.79*breakup*smoothstep(.31,.78,fine.r+.23*air.g);
-                    shadow*=gate*ragged*smoothstep(0,.33,1-abs(uv.x));
-                    float x=abs(uv.x+(air.x-.5)*(.22+.6*(1-heat))+(fine.x-.5)*.33);
-                    float centre=exp2(-x*x*9.6);
-                    float rim=saturate(1-abs(uv.x));
-                    float drift=smoothstep(.19,.96,.47*air.x+.49*fine.b+.12*centre);
-                    float cloud=saturate(centre*.31+drift*rim*1.28);
-                    float alpha=cloud*flux*shadow*saturate(1.16-age*.028)*(.51+.36*air.b);
-                    float core=heat*pow(centre,3.1)*flux*(.061+1.21*fine.b);
-                    float3 hot=lerp(float3(1.9,.33,.056),float3(2.28,2.93,3.6),heat*centre);
-                    float3 smoke=lerp(float3(.21,.19,.16),float3(1.4,1.54,1.68),saturate(.07+.61*air.x+.44*fine.z));
-                    smoke*=lerp(1,.71,high);
-                    float3 plasma=hot*core*flux*2.2+float3(1.4,.278,.091)*heat*flux*rim*rim*(.34+.67*air.x);
+                    float lod=max(.1,log2(.32+distanceM*.00064));
+                    float2 shape=float2(parcel*1.94+seed,parcel*.81-seed);
+                    float3 wave=CloudNoise(shape+float2(.03,u*.029),.49);
+                    float2 axis=float2(u*(.054+.17*cool),parcel*13.71+seed);
+                    float3 air=CloudNoise(axis+wave.xz*.083+float2(seed,age*.021),lod);
+                    float2 drag=float2(air.y-.5,air.x-.5)*(.022+.13*broken);
+                    float3 fine=CloudNoise(axis*float2(2.03,4.34)+drag+float2(age*.025,seed),lod+.66);
+                    float3 curls=CloudNoise(axis*float2(4.03,9.87)+.12*fine.xy+seed,lod+1.2);
+                    float wiggle=.68*(wave.y-.5)+.37*(air.x-.5)+.19*(fine.y-.5);
+                    float centre=u+wiggle*(.13+.52*cool+.39*broken);
+                    float strip=exp2(-age*9)*saturate(1.3-distanceM/2800);
+                    float curl=1-exp2(-max(0,age)*167);
+                    float2 hotAxis=float2(.38*u+seed,parcel*45)+float2(.039,.021)*air.rg;
+                    float3 bubble=CloudNoise(hotAxis,1+lod);
+                    float3 turbulence=CloudNoise(hotAxis*float2(1.91,3.65)+.14*bubble.zx,1.2+lod);
+                    float rollup=(.63*(bubble.g-.5)+.27*(turbulence.r-.5)+.33*(fine.y-.5));
+                    centre+=strip*curl*(.24*(air.r-.5)+.4*rollup);
+                    float x=abs(centre);
+                    float skirt=1-smoothstep(.59,1,abs(u));
+                    float density=saturate(.28*wave.x+.37*air.b+.26*fine.x+.15*curls.y);
+                    float width=.23+.38*density+.22*cool*density;
+                    float chord=x/width;
+                    float roll=exp2(-chord*chord*2.97);
+                    float side=abs(x-.23-.16*(air.y-.5));
+                    float wall=exp2(-93*side*side);
+                    float dust=smoothstep(.25,.79,density+.081*wall);
+                    float billow=lerp(roll,wall,.37*broken);
+                    float smokeOpacity=saturate(.079*roll+billow*(.27+.95*dust)+dust*.52*roll);
+                    float ragged=1-.89*broken*smoothstep(.34,.72,.57*fine.z+.32*air.x+.2*wave.x);
+                    float fade=(1-smoothstep(12,40,age))*exp2(-.023*age);
+                    float lamina=lerp(1,ragged,broken);
+                    shadow*=gate*skirt;
+                    float alpha=smokeOpacity*flux*shadow*fade*lamina*(.63+.27*density);
+                    float shade=saturate(.14+.44*air.y+.37*fine.b+.29*dust-.093*centre);
+                    float3 smoke=lerp(float3(.19,.155,.126),float3(1.53,1.67,1.79),shade)*lerp(1,.69,high);
+                    float attenuation=lerp(1,.42+.82*smoothstep(.29,.79,bubble.r*.73+.39*turbulence.x),.87*strip*curl);
+                    float inner=exp2(-x*x*(69+74*cool))*attenuation;
+                    float tuft=exp2(-pow(abs(x+.096*(fine.z-.5)),2)*9.2);
+                    float stream=smoothstep(.23,.8,.27*air.r+.35*fine.y+.51*curls.z);
+                    float cell=saturate(.56*bubble.x+.28*turbulence.x+.24*fine.y);
+                    float shell=saturate(tuft*(.16+.31*density+.43*stream)+.17*roll);
+                    float skin=exp2(-x*x*4.2)*smoothstep(.46,.83,cell-.25*x);
+                    shell=lerp(shell,.37*shell+1.73*skin,strip*(.34+.65*curl));
+                    float3 hot=lerp(float3(2,.41,.06),float3(2.1,2.65,3.4),saturate(.15+heat*inner));
+                    float3 plasma=hot*heat*flux*flux*(inner*(.33+1.39*stream)+.088*roll);
+                    plasma+=float3(1.78,.47,.127)*shell*flux*exp2(-age*11)*(.17+.93*stream);
+                    float thickening=smoothstep(.002,.078,age);
+                    float knot=smoothstep(.32,.84,.6*air.g+.27*fine.g+.29*curls.y);
+                    float spark=smoothstep(.58,.89,.51*turbulence.y+.36*bubble.b+.23*fine.x);
+                    float curtain=exp2(-x*x*6.7)*saturate(1.53-2.25*cell+.3*roll);
+                    plasma+=float3(1.8,.55,.12)*(curtain*.31+spark*skirt*1.04)*strip*curl*flux;
+                    float shred=lerp(1,.3+1.04*knot,thickening*(1-broken));
+                    alpha*=shred;
                     return float4(smoke*alpha+plasma*shadow,alpha);
                 }
 
@@ -101,6 +139,23 @@ Shader "EarthSandbox/Entry wake"
                 float3 white=float3(1.2,1.11,1.02);
                 float3 fringe=lerp(float3(1,.32,.07),float3(.32,.65,1.24),saturate((flux-.52)*2.3+high*.29));
                 float3 c=white*(13*bulb+1.43*inner)+fringe*(haze+inner*.45+star*.49);
+                if (layer==1 && age>.001)
+                {
+                    // The axis follows projected velocity. The turbulent glow
+                    // fans out *behind* the nose and leaves the front compact.
+                    float tail=saturate(-uv.y);
+                    float2 path=float2(uv.x*.38,uv.y*.18+_ESView.x*1.3+seed);
+                    float3 noise=CloudNoise(path+v.yz*.043,.42);
+                    float3 streak=CloudNoise(path*float2(3.1,2.24)+noise.xy*.17,1.19);
+                    float x=abs(uv.x+tail*.14*(noise.y-.5));
+                    float w=.081+.11*tail+.066*(noise.x-.4)*tail;
+                    float sheath=exp2(-x*x/(w*w))*exp2(-tail*4.2)*(1-smoothstep(-.01,.052,uv.y));
+                    float contour=abs(x-w*(1.22-.31*noise.x));
+                    float stream=exp2(-contour*contour*949)*exp2(-tail*4.2)*smoothstep(.007,.112,tail);
+                    float breakup=smoothstep(.29,.87,.68*noise.y+.51*streak.z);
+                    c+=age*fading*(sheath*float3(1.3,.76,.51)*(.76+1.42*breakup)+
+                        stream*float3(1.45,.44,.16)*breakup);
+                }
                 if (layer==3)
                 {
                     float3 curl=CloudNoise(uv*float2(.64,1.17)+v.xy*.095+seed*.13,.67);

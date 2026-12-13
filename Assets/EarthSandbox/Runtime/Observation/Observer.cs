@@ -445,7 +445,7 @@ namespace EarthSandbox
             Lens.transform.position=p;
             Lens.nearClipPlane = Mathf.Clamp((p.y-300)*.001f,.055f,16);
             var path=world.Entry.Path;
-            bool far=path.Active.Count>0 || path.WakeCount>0 && world.Seconds-path.Wake(path.WakeCount-1).End<40;
+            bool far=path.Active.Count>0 || path.WakeCount>0 && world.Seconds-path.Wake(path.WakeCount-1).B.Time<40;
             Lens.farClipPlane = Mathf.Max(far ? 465000 : 18000, p.y * 4);
         }
 

@@ -40,6 +40,46 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void ReleasedTrailDriftsContinuouslyThroughTheJetAndWindChange()
+        {
+            using var basin=new Basin(WorldOptions.Default);
+            using var air=new Weather(basin);
+            var path=new FlightPath(basin,air);
+            path.Launch(new Intervention(Tool.Entry,basin.Lake,2,13)
+                { Direction=Flight.Direction(new Vector3(1,0,-.25f),53) },0);
+            int next=0,joins=0;
+            var tail=new Dictionary<int,TrainPoint>();
+            float upper=0,jet=0,lower=0;
+            for (int tick=1;tick<=655;tick++)
+            {
+                if (tick==505) air.Set(new Vector2(-6,3),.41f,0);
+                air.Step(tick,1/60f);
+                path.Step(tick/60d);
+                for (;next<path.WakeCount;next++)
+                {
+                    var q=path.Wake(next);
+                    if (tail.TryGetValue(q.Body,out var a) && a.Time==q.A.Time)
+                    {
+                        // At 20 s of drift an initially small wind jump can leave a large tear.
+                        var p=a.Position+20*a.Wind;
+                        var b=q.A.Position+20*q.A.Wind;
+                        Assert.That(Vector3.Distance(p,b),Is.LessThan(.002f));
+                        joins++;
+                    }
+                    tail[q.Body]=q.B;
+                    if (q.Body!=1) continue;
+                    if (q.B.Position.y<=38000 && q.A.Position.y>38000) upper=q.B.Wind.x;
+                    if (q.B.Position.y<=11000 && q.A.Position.y>11000) jet=q.B.Wind.x;
+                    if (q.B.Position.y<=1000 && q.A.Position.y>1000) lower=q.B.Wind.x;
+                }
+            }
+            Assert.That(joins,Is.GreaterThan(100));
+            Assert.That(upper,Is.Positive);
+            Assert.That(jet,Is.GreaterThan(upper));
+            Assert.That(lower,Is.Negative);
+        }
+
+        [Test]
         public void SmallFastStoneLeavesNoGroundOrWaterContact()
         {
             using var basin=new Basin(WorldOptions.Default);

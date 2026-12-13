@@ -11,7 +11,7 @@ namespace EarthSandbox
         public const double Earth=6371000, Top=100000, Density=3250, Dust=.038;
         const double Latent=6.4e6, Drag=.96;
         internal double3 Centre,Velocity;
-        internal int Splits;
+        internal int Splits,LastWake;
         public int Number, Parent;
         public double Mass, Pressure, Watts, Ablated, Work, Age, Born;
         public bool Submerged;

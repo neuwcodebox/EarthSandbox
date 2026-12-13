@@ -22,10 +22,15 @@ namespace EarthSandbox
         }
     }
 
+    public struct TrainPoint
+    {
+        public Vector3 Position, Wind;
+        public float Time, Width, Light;
+    }
+
     public struct Condensation
     {
-        public Vector3 A,B,Wind;
-        public float Start,End,Width,Light;
+        public TrainPoint A,B;
         public int Body;
     }
 
@@ -151,13 +156,13 @@ namespace EarthSandbox
                     Entrained+=f.Mass;
                     if (f.Submerged) WaterWork+=f.Energy;
                     else AirWork+=f.Energy;
-                    Deposit(start,f);
+                    Deposit(start,ref f);
                     Transfer(f,Arrival.Dispersed,f.Position);
                     return false;
                 }
                 if (hit)
                 {
-                    Deposit(start,f);
+                    Deposit(start,ref f);
                     if (!water)
                     {
                         Landed+=f.Mass;
@@ -170,7 +175,7 @@ namespace EarthSandbox
                 }
                 else if (f.CanBreak)
                 {
-                    Deposit(start,f);
+                    Deposit(start,ref f);
                     Transfer(f,Arrival.Split,f.Position);
                     double chip=f.Shed();
                     active.Add(f.Chip(chip,++id,1));
@@ -180,12 +185,12 @@ namespace EarthSandbox
                 if (f.Centre.y< -90 || f.Height>Flight.Top+1000)
                 {
                     Departed+=f.Mass;
-                    Deposit(start,f);
+                    Deposit(start,ref f);
                     Transfer(f,Arrival.Outside,f.Position);
                     return false;
                 }
             }
-            Deposit(start,f);
+            Deposit(start,ref f);
             return true;
         }
 
@@ -195,20 +200,24 @@ namespace EarthSandbox
             Mathf.Clamp01((float)(Log10(Max(1,power))-7.3)*.23f)*
             Mathf.SmoothStep(0,1,Mathf.InverseLerp(1200,3700,(float)speed));
 
-        void Deposit(in Flight a,in Flight b)
+        void Deposit(in Flight a,ref Flight b)
         {
             if (a.Submerged) return;
             double dt=b.Age-a.Age;
             if (dt<1e-8) return;
             float glow=Luminosity((b.Work-a.Work)/dt,(a.Speed+b.Speed)*.5);
             if (glow<.001f) return;
-            var at=(a.Position+b.Position)*.5f;
-            wake[WakeCount++%Length]=new Condensation
-            {
-                A=a.Position,B=b.Position,Wind=weather.WindAt(at),
-                Start=(float)(a.Born+a.Age),End=(float)(b.Born+b.Age),
-                Width=(float)(a.Radius+b.Radius)*.5f,Light=glow,Body=b.Number
-            };
+            // A fragment may move hundreds of metres in one step. Reuse
+            // the same parcel at a join, including the wind at release.
+            float start=(float)(a.Born+a.Age);
+            var previous=a.LastWake>First ? Wake(a.LastWake-1) : default;
+            var left=previous.Body==a.Number && previous.B.Time==start ? previous.B :
+                new TrainPoint { Position=a.Position,Time=start,Wind=weather.WindAt(a.Position),
+                    Width=(float)a.Radius,Light=glow };
+            var right=new TrainPoint { Position=b.Position,Time=(float)(b.Born+b.Age),
+                Wind=weather.WindAt(b.Position),Width=(float)b.Radius,Light=glow };
+            wake[WakeCount++%Length]=new Condensation { A=left,B=right,Body=b.Number };
+            b.LastWake=WakeCount;
         }
 
         internal void Record(RecordBuffer r)

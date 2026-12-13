@@ -52,6 +52,66 @@ public static class CheckEntry
         return g.Eye.Position.ToString();
     }
 
+    // Fixed viewpoints let the camera observe the gas long after the last
+    // fragment passes. Use the same launch as the ground and water checks.
+    public static string Skyline(int seed,int wind,int view)
+    {
+        var g=Reset(seed);
+        var w=g.World;
+        if (wind!=0) w.Weather.Set(new Vector2(wind,1.49f),w.Weather.State.Overcast,0);
+        Set(g,"water");
+        var at=new Vector3(-7610,10506,1958);
+        Vector3 offset=new Vector3(-300,140,-1270);
+        float fov=50;
+        switch(view)
+        {
+            case 1: offset=new Vector3(-1140,-1406,-6720); break;
+            case 2: at=new Vector3(-27574,37993,6949);
+                offset=new Vector3(-743,202,-2945); break;
+            case 3: at=new Vector3(-3141,4346,841);
+                offset=new Vector3(-74,44,-339); fov=64; break;
+            case 4: at=new Vector3(-6400,11500,1600);
+                offset=new Vector3(6490,-11462,-1600); fov=61; break;
+            case 5: at=new Vector3(-9150,12800,2249);
+                offset=new Vector3(-7130,-4110,-24100); fov=58; break;
+        }
+        g.Eye.SetView(at+offset,at,fov);
+        return $"seed={seed} wind={wind} eye={g.Eye.Position:F1}";
+    }
+
+    // A point on the same gas column should not tear away from the preceding
+    // strip under shear. Report the maximum separation in world metres.
+    public static string Column()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var w=g.World;
+        var path=w.Entry.Path;
+        var sb=new StringBuilder();
+        Condensation? previous=null;
+        int count=0;
+        float widest=0,at=0;
+        for (int i=path.First;i<path.WakeCount;i++)
+        {
+            var q=path.Wake(i);
+            if (q.Body!=1) continue;
+            count++;
+            if (previous.HasValue)
+            {
+                var a=previous.Value;
+                if ((q.A.Position-a.B.Position).sqrMagnitude<.0001f)
+                {
+                    float gap=((q.A.Wind-a.B.Wind)*(w.Seconds-q.A.Time)).magnitude;
+                    if (gap>widest) { widest=gap; at=q.A.Position.y; }
+                }
+            }
+            previous=q;
+            foreach (int layer in new[]{100,1000,4300,11000,19000,38000,70000})
+                if (q.B.Position.y<=layer && q.A.Position.y>layer)
+                    sb.AppendLine($"{layer}m wind={q.B.Wind:F2} light={q.B.Light:F3} age={w.Seconds-q.B.Time:F3}");
+        }
+        return $"{w.Tick} #1 {count} of {path.WakeCount} segments, max offset {widest:F3} at {at:F1} m\n"+sb;
+    }
+
     public static async Task<string> Track()
     {
         var g=Reset(1729);
@@ -69,7 +129,7 @@ public static class CheckEntry
             for (;count<q.WakeCount;count++)
             {
                 var cell=q.Wake(count);
-                if (cell.Body==1 && Mathf.Abs(cell.B.y-11000)<100) drift=cell.Wind;
+                if (cell.Body==1 && Mathf.Abs(cell.B.Position.y-11000)<100) drift=cell.B.Wind;
             }
             bool head=w.Entry.Lead(out var body);
             log.AppendLine($"{step} m {body.Height:F1} {body.Speed:F1} {body.Watts:E2} at {body.Position:F2} light {g.View.Glow:F3} ray {g.View.Illumination:F4} wind {drift:F1}");
@@ -83,6 +143,56 @@ public static class CheckEntry
         var g=Reset(1729);
         Examples.Begin(g,Example.Entry);
         return g.Eye.Position.ToString();
+    }
+
+    // Fixed atmosphere and initial bed. Vary only how often control
+    // returns to the outer clock. No terrain changes after the crossings.
+    public static async Task<string> Temporal()
+    {
+        var result=new StringBuilder();
+        foreach (int seed in new[]{1729,4283})
+        {
+            var g=Reset(seed);
+            var w=g.World;
+            var b=w.Basin;
+            foreach (string test in new[]{"water","dry","edge","air","skip","large"})
+            {
+                var action=Set(g,test);
+                w.Actions.CancelPending();
+                Crossing baseline=default;
+                int hits=0;
+                foreach (int hz in new[]{60,240,480})
+                {
+                    var path=new FlightPath(b,w.Weather);
+                    path.Launch(action,0);
+                    Crossing last=default;
+                    int water=0,land=0,lost=0;
+                    double error=0;
+                    for (int tick=1;tick<=360*hz && path.Active.Count>0;tick++)
+                    {
+                        path.Step(tick/(double)hz);
+                        error=Math.Max(error,Math.Abs(path.Error));
+                        foreach (var item in path.Changes)
+                        {
+                            if (item.Body.Primary) last=item;
+                            if (item.Kind==Arrival.Water) water++;
+                            if (item.Kind==Arrival.Ground) land++;
+                            if (item.Kind==Arrival.Outside) lost++;
+                        }
+                    }
+                    if (hz==60) { baseline=last; hits=land; }
+                    if (path.Active.Count!=0 || !last.Body.Primary || last.Kind!=baseline.Kind || error>.001)
+                        throw new Exception($"{seed}/{test}/{hz} primary {last.Kind}, mass error {error:E3}");
+                    float delta=(last.At-baseline.At).magnitude;
+                    double ms=(last.Time-baseline.Time)*1000;
+                    double speed=last.Body.Speed-baseline.Body.Speed;
+                    result.AppendLine($"{seed} {test} {hz} Hz {water}/{land}/{lost} dLand {land-hits} main {last.Kind} at {last.At:F2} s {last.Time:F6} diff {delta:F3}m {ms:F4}ms {speed:F4}m/s error {error:E2}");
+                }
+                await Task.Yield();
+                System.IO.File.WriteAllText("Artifacts/EntryTemporal.txt",result.ToString());
+            }
+        }
+        return result.ToString();
     }
 
     public static async Task<string> Boundary()
