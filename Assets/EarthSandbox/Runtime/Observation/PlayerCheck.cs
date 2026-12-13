@@ -145,6 +145,7 @@ namespace EarthSandbox
                     yield return Interact();
                     break;
                 case "blast":
+                case "submerged":
                 case "blastLake":
                 case "blastAir":
                 case "blastEdge":
@@ -533,8 +534,17 @@ namespace EarthSandbox
             }
             long contact=w.Tick;
             var view=game.Eye.Position;
+            if (w.Entry.Blooms.Count>0)
+            {
+                var bloom=w.Entry.Blooms[0];
+                var anchor=game.Eye.Pose;
+                var pos=action.Point+new Vector3(0,23,86);
+                game.Eye.SetView(pos,bloom.At,22);
+                yield return Shot("Breakup");
+                game.Eye.Restore(anchor);
+            }
             bool humidityTest=mode.StartsWith("veil",StringComparison.Ordinal);
-            var frames=humidityTest ? new[] { 0,2,4,6,8,10,13,16,20,24,28,33,38,44,50,61,90 } :
+            var frames=humidityTest ? new[] { 0,2,4,6,8,10,13,16,20,24,28,33,38,44,50,61,90,126 } :
                 new[] { 0,1,3,7,15,30,55,90,150,240,360,540,780,1080 };
             float peak=0,contrast=0;
             foreach (int age in frames)
@@ -561,6 +571,13 @@ namespace EarthSandbox
                 HeatReport(age);
                 Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.SmokeCount} sprites={game.View.Quads}");
                 yield return Shot($"Wide{age:0000}");
+                if(age==15 || age==30 || age==150)
+                {
+                    game.View.Layer=age==15 ? 2 : age==30 ? 3 : 1;
+                    yield return null;
+                    yield return Shot($"Field{age:0000}");
+                    game.View.Layer=0;
+                }
                 if (age is 15 or 55 or 150 or 360 or 780 or 1080 ||
                     humidityTest && age is 6 or 10 or 13 or 16 or 20 or 28 or 44)
                 {

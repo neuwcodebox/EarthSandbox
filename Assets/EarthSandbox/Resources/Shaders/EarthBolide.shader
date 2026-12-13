@@ -122,6 +122,24 @@ Shader "EarthSandbox/Entry wake"
                 clip(1-r2);
                 float r=sqrt(r2);
                 float3 v=CloudNoise(uv*.27+seed+_ESView.x*.183,1);
+                if(layer==5)
+                {
+                    float3 pos=float3(uv*.34+seed,.031*age+seed*.21);
+                    float4 density=_ESBillows.SampleLevel(sampler_ESFractus,pos,.1);
+                    float4 curl=_ESBillows.SampleLevel(sampler_ESFractus,pos*2.9+density.bgr*.18,.72);
+                    float fray=dot(density.xyz,float3(.53,.27,.2))+.48*(curl.y-.46);
+                    float edge=r-.59*(fray-.46);
+                    float alpha=(1-smoothstep(.24,.93,edge))*(1-smoothstep(.79,1,r))*smoothstep(.16,.69,fray)*flux*shadow;
+                    float3 ash=lerp(float3(.23,.197,.17),float3(1.68,1.68,1.62),
+                        saturate(.16+density.g+.48*(curl.z-.5)+uv.y*.31));
+                    float3 incandescent=float3(3.81,1.29,.28)*exp2(-age*6.7-r2*3);
+                    return float4((ash+incandescent)*alpha,alpha);
+                }
+                if(layer==6)
+                {
+                    float bubble=1-smoothstep(.21,.84,r+.27*(v.x-.49));
+                    return float4(float3(.42,1.73,2.66)*flux*shadow*bubble*(.88+4.2*exp2(-9*r2)),0);
+                }
                 if (layer==2)
                 {
                     // Silhouette of the dark residual between emission and bed contact.

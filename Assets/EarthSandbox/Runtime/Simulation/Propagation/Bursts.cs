@@ -18,9 +18,7 @@ namespace EarthSandbox
             public int Id;
             public Vector3 Centre(Basin b)
             {
-                var at=Site;
-                at.y=b.Sample(at).Level+Height;
-                return at;
+                return Position(b,Site,Height);
             }
 
             public bool Display(Basin basin,float seconds,out Vector3 point)
@@ -54,6 +52,14 @@ namespace EarthSandbox
             a.Point+a.Direction*(index/(float)Max(1,a.Count-1));
 
         public static float Width(float size) => 1.46f+.24f*size+.0034f*size*size;
+
+        internal static Vector3 Position(Basin basin,Vector3 site,float elevation)
+        {
+            var c=basin.Sample(site);
+            float depth=c.HasSurface ? Max(0,c.Depth-.08f) : 0;
+            site.y=c.Level+Max(elevation,-depth);
+            return site;
+        }
 
         public void Start(in Intervention a,long tick)
         {
@@ -106,12 +112,29 @@ namespace EarthSandbox
             float level=orb.Size*.01f;
             float power=Sqrt(level);
             float footprint=Max(5.7f,span*.65f);
+            float depth=Max(0,water.Level-centre.y);
+            bool under=depth>.04f;
             bool air=orb.Height>.12f;
             // Brightness drives a short flash, the far sound and the vapour shell.
             // The airborne shape has its own expanding, buoyant plume.
             float flash=1e7f*(1+level*level*98000);
             w.Entry.Push(centre,Vector3.down,span,flash,1,-1,air);
             float pressure=370+2760*power;
+            if (under)
+            {
+                // An expanding submerged pocket drives a broad surface boil.
+                // The visible spray starts at the free surface, never on the bed.
+                float vent=power/(1+depth/Max(2,span*.46f));
+                w.Aeration.Deposit(surface,Max(2,span*.57f),power*1.67f);
+                w.Waves.Pulse(surface,footprint,pressure*vent*.46f,.98f*power);
+                var bottom=surface;
+                bottom.y=b.Height(surface.x,surface.z);
+                if (centre.y-bottom.y<Max(2,span*.47f))
+                    w.Sediment.Stir(bottom,Max(2,span*.53f),flash);
+                Splash(w,surface,footprint,vent);
+                w.Thermal.Apply(centre,Min(span*.33f,depth+1),310*power);
+                return;
+            }
             w.Waves.Mist.Begin(w,centre,footprint,pressure,1);
             // Keep intense heating in the incandescent core. The short
             // optical flash, pressure front and spray travel much farther.

@@ -238,7 +238,9 @@ float3 LayerColour(float3 lit,float3 p,float temperature)
             c=lerp(c,float3(1.5,.78,.19),smoothstep(5,12,speed));
             c=lerp(c,float3(2,.136,.02),smoothstep(12,23,speed));
         }
-        c=lerp(c,float3(1.65,1.76,1.83),FlowGlyph(xz,velocity,spacing));
+        float3 plane=cross(ddx(p),ddy(p));
+        float upward=abs(plane.y)*rsqrt(max(1e-15,dot(plane,plane)));
+        c=lerp(c,float3(1.65,1.76,1.83),FlowGlyph(xz,velocity,spacing)*smoothstep(.48,.83,upward));
     }
     return c*(.62+.62*saturate(y*1.82))+.18*base;
 }
@@ -412,7 +414,7 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     {
         float d = max(0, length(relativeWS) - 22);
         float3 haze = lerp(float3(.433,.565,.729),float3(.33,.42,.51),_ESSky.y) + .18 * pow(saturate(dot(-v,_Sunward)),4);
-        float path = d * lerp(.00103,.00074,saturate(w.y / 350)) * (.78+.49*_ESSky.x+6*_ESSky.y);
+        float path = d * lerp(.00103,.00074,saturate(w.y / 350))*(1-.52*smoothstep(120,590,_WorldSpaceCameraPos.y)) * (.78+.49*_ESSky.x+6*_ESSky.y);
         c = lerp(c, haze, 1 - exp(-path * float3(.94,1,1.18)));
     }
     return c;

@@ -11,7 +11,7 @@ using static UnityEngine.Mathf;
 namespace EarthSandbox
 {
     /// <summary>Segments live in the experiment. Only their projection, width compensation
-    /// and the choice of the dominant shadow caster depend on presentation.</summary>
+    /// and local flash illumination depend on presentation.</summary>
     internal sealed class Fireball : IDisposable
     {
         const int Slots=12160;
@@ -237,6 +237,16 @@ namespace EarthSandbox
                     span=Max(120,at.magnitude);
                 }
             }
+            foreach (var bloom in entry.Blooms)
+            {
+                float dt=w.ScreenTime-bloom.Time;
+                if (dt<0 || dt>.48f) continue;
+                float power=3.35f*Exp(-dt*8.1f)*Clamp01((Log10(bloom.Energy)-8)*.19f);
+                if (power<=light) continue;
+                ray=bloom.At;
+                span=Max(90,ray.magnitude*.79f);
+                light=power;
+            }
             if (entry.LightEnd>w.ScreenTime && w.ScreenTime>=entry.LightStart)
             {
                 float power=(entry.LightEnd-w.ScreenTime)*9.5f;
@@ -245,7 +255,10 @@ namespace EarthSandbox
                     light=power;
                     float radius=entry.Strikes.Count>0 ? entry.Strikes[^1].Radius : 4;
                     span=Max(8,radius*2.72f);
-                    ray=entry.LightAt+Vector3.up*Max(.6f,radius*.4f);
+                    var e=entry.Strikes[^1];
+                    bool wet=e.Depth>.04f && e.At.y<e.Surface-.04f;
+                    ray=entry.LightAt+Vector3.up*(wet ? 0 : Max(.6f,radius*.4f));
+                    if(wet) { span*=.38f; light*=.58f; }
                 }
             }
             // The directional light and its shadow map always belong to the sun.
@@ -262,7 +275,7 @@ namespace EarthSandbox
             float now=w.ScreenTime;
             var path=w.Entry.Path;
             var falling=w.Bursts.Falling;
-            if (falling.Count>0 || w.Entry.Strikes.Count>0 || path.Active.Count>0 ||
+            if (falling.Count>0 || w.Entry.Strikes.Count>0 || w.Entry.Blooms.Count>0 || path.Active.Count>0 ||
                 path.WakeCount>0 && now-path.Wake(path.WakeCount-1).B.Time<40)
             {
                 var tr=lens.transform;
@@ -295,15 +308,33 @@ namespace EarthSandbox
                     }
                     if (distance<2400) Flare(p,core,1-intensity,f.Number,2);
                 }
-                var log=w.Events;
-                for (int i=log.Count-1;i>=log.First;i--)
+                // A breakup releases a widening turbulent knot into the same
+                // moving atmosphere as the wake. No dependence on ring turnover.
+                foreach (var e in w.Entry.Blooms)
                 {
-                    var e=log[i];
                     float age=now-e.Time;
-                    if (age>.61f) break;
-                    if (age<0 || e.Kind!=Occurrence.Flash) continue;
-                    float bright=Clamp01((Log10(e.Energy)-6)*.22f)*Exp(-age*6.8f);
-                    Flare(e.At,12*e.Radius+Vector3.Distance(e.At,eye)*.078f,bright,e.Sequence,1);
+                    if(age<0 || age>34) continue;
+                    float gain=Clamp01((Log10(e.Energy)-7)*.171f);
+                    float d=Vector3.Distance(e.At,eye);
+                    if (age<.57f)
+                        Flare(e.At,14*e.Radius+d*.126f,gain*Exp(-age*5.67f),e.Sequence,1);
+                    float grow=1-Exp(-age*3.4f);
+                    float size=Clamp(Sqrt(e.Radius),.5f,3.6f);
+                    float width=size*(19+grow*113+Sqrt(age)*38)+d*(.001f+.0049f*grow);
+                    var axis=e.Motion.normalized;
+                    var side=Vector3.Cross(axis,Vector3.up).normalized;
+                    var centre=e.At+age*e.Wind;
+                    float opacity=gain*(1-SmoothStep(0,1,(age-6)/28));
+                    for(int k=-2;k<=2;k++)
+                    {
+                        float offset=k*.54f;
+                        float phase=e.Sequence*.137f+k*2.7f;
+                        var displacement=axis*offset+side*(.22f*Sin(phase+age*.23f))+Vector3.up*(.12f*Cos(phase));
+                        var p=centre+width*displacement;
+                        float radius=width*(1-.41f*Abs(offset));
+                        if (Vector3.Distance(p,eye)<radius*.36f) continue;
+                        Flare(p,radius,opacity,phase,5,phase:age);
+                    }
                 }
                 // Thousands of individual contact or ignition events can pass
                 // through the sound queue while the primary flash is still rising.
@@ -315,6 +346,15 @@ namespace EarthSandbox
                     float size=Max(1.7f,e.Radius);
                     float t=age/(.33f+size*.026f);
                     if (t<0 || t>=1) continue;
+                    if (e.Depth>.04f && e.At.y<e.Surface-.04f)
+                    {
+                        float strength=(1-t)*(1-t);
+                        Flare(e.At,size*(.27f+.46f*Sqrt(t)),strength,e.Sequence*.17f,6,phase:t);
+                        var boil=e.At;
+                        boil.y=e.Surface+.11f;
+                        Flare(boil,size*.77f,strength*.52f,e.Sequence*.17f,6,phase:t);
+                        continue;
+                    }
                     float rise=.052f+.64f*Sqrt(t);
                     float width=size*(.68f+1.52f*Sqrt(t));
                     float bright=Clamp01((Log10(e.Energy)-6)*.22f)*(1-SmoothStep(0,1,t));

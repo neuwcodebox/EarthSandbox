@@ -74,7 +74,7 @@ namespace EarthSandbox
         public void Render(Experiment world,bool underwater,bool prime)
         {
             batch.Begin(camera.transform,underwater,world);
-            if (!submerged) batch.Impacts(world.Entry.Strikes);
+            batch.Impacts(world.Entry.Strikes);
             world.Costs?.Mark(Stage.Ejecta);
             Burning(world);
             world.Costs?.Mark(Stage.Fire);

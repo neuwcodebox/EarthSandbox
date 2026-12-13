@@ -12,6 +12,7 @@ namespace EarthSandbox
         readonly RectTransform row;
         Action<float> change;
         string units;
+        Func<float,string> format;
         float shown = float.NaN;
 
         public Parameter(Skin skin,Transform parent,float x,float y,float width)
@@ -22,11 +23,13 @@ namespace EarthSandbox
             slider=skin.Slider(row,"Level",6,24,width-12,0,1,0,OnChange);
         }
 
-        public void Bind(string label,string unit,float low,float high,float value,Action<float> onChange,bool integers=false)
+        public void Bind(string label,string unit,float low,float high,float value,Action<float> onChange,bool integers=false,
+            Func<float,string> display=null)
         {
             row.gameObject.SetActive(true);
             title.text=label;
             units=unit;
+            format=display;
             change=null;
             slider.wholeNumbers=integers;
             slider.minValue=low;
@@ -53,7 +56,7 @@ namespace EarthSandbox
         void Refresh(float value)
         {
             shown=value;
-            readout.text=units=="%" ? $"{value*100:0} %" :
+            readout.text=format!=null ? format(value) : units=="%" ? $"{value*100:0} %" :
                 units=="°" ? $"{value:0}°" : $"{value:0.##} {units}";
         }
 

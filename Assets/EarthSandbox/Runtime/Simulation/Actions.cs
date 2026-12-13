@@ -44,7 +44,7 @@ namespace EarthSandbox
             {
                 if (Tool==Tool.Inspect || Radius<=0 || !float.IsFinite(Strength+Radius+Duration)) return false;
                 if (!Basin.Contains(Point.x,Point.z) || !float.IsFinite(Point.y+Direction.sqrMagnitude)) return false;
-                if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>100 || Strength<0 ||
+                if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>100 || Strength< -30 ||
                     Strength>180 || !Basin.Contains(Point.x+Direction.x,Point.z+Direction.z))) return false;
                 if (Path!=null)
                     foreach (var p in Path) if (!Basin.Contains(p.x,p.z) || !float.IsFinite(p.y)) return false;

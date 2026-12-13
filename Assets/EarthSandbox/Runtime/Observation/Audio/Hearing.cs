@@ -27,6 +27,8 @@ namespace EarthSandbox
         Vector3 previous;
         bool underwater,muted;
         float speed=-1;
+        float lastStrike=-10, lastBreakup=-10;
+        readonly float[] lastDebris=new float[(int)Sound.Clap+1];
         public int Pending => waiting.Count;
         public float Master=.74f, Background=.56f, Effects=.81f;
         public Action<Cue> OnCue;
@@ -42,6 +44,8 @@ namespace EarthSandbox
             last=-1;
             read=0;
             waiting.Clear();
+            lastStrike=lastBreakup=-10;
+            Array.Fill(lastDebris,-10f);
             bus.Publish(new MixFrame { Epoch=++epoch });
         }
 
@@ -73,7 +77,7 @@ namespace EarthSandbox
                     InWater=e.Kind==Occurrence.BedHit || e.Kind==Occurrence.Entry || e.At.y<e.Surface-.02f && e.Depth>.02f };
                 path.Arrival=Due(path,ear);
                 if (!seek || path.Arrival>=now) Store(path);
-                if (budget<=0 || gain<.23f || e.Kind==Occurrence.Passage || now-e.Time>1.8f) continue;
+                if (budget<=0 || gain<.23f || voice==Sound.Clap || now-e.Time>1.8f) continue;
                 budget--;
                 if (Bounce(ref path,ear) && (!seek || path.Arrival>=now)) Store(path);
             }
@@ -91,6 +95,21 @@ namespace EarthSandbox
                 waiting.RemoveAt(waiting.Count-1);
                 if (rate<=0 || muted || seek && path.Arrival<now-.001f) continue;
                 if (now-path.Arrival>.17f) continue;
+                // Several fragments can intersect a shoreline almost together.
+                // Resolve one onset and keep later independent arrivals.
+                if (path.Voice==Sound.Clap)
+                {
+                    if (path.Signal.Kind==Occurrence.Flash)
+                    {
+                        if (now-lastBreakup<.33f) continue;
+                        lastBreakup=now;
+                    }
+                    else
+                    {
+                        if (now-lastStrike<.18f) continue;
+                        lastStrike=now;
+                    }
+                }
                 SoundAt(path,ear,right,ref occlusionTests);
             }
 
@@ -164,7 +183,11 @@ namespace EarthSandbox
                 case Occurrence.Slip: voice=Sound.Low;gain*=1.23f;break;
                 case Occurrence.AirFlash:
                 case Occurrence.Strike: voice=Sound.Clap;gain*=1.27f;break;
-                case Occurrence.Passage: voice=Sound.Clap;gain*=.48f;break;
+                // Passage samples drive the air field every six steps. Only
+                // actual breaks in the train should schedule a separate report.
+                case Occurrence.Flash:
+                    if (e.Energy<1e8f) return false;
+                    voice=Sound.Clap;gain*=.72f;break;
                 case Occurrence.Freeze: voice=Sound.Glass;gain*=.16f;break;
                 case Occurrence.Melt: voice=Sound.Hiss;gain*=.19f;break;
                 case Occurrence.Flame:
@@ -197,7 +220,7 @@ namespace EarthSandbox
             for (int i=first;i<first+12;i++)
             {
                 var p=waiting[i];
-                if (p.Weight>=lowest || p.Signal.Kind==Occurrence.Passage && !p.Echo) continue;
+                if (p.Weight>=lowest || p.Voice==Sound.Clap && !p.Echo) continue;
                 slot=i;
                 lowest=p.Weight;
             }
@@ -248,7 +271,7 @@ namespace EarthSandbox
             var e=path.Signal;
             Vector3 delta=path.Start-ear;
             float distance=delta.magnitude+path.Travelled;
-            bool airburst=e.Kind==Occurrence.Passage;
+            bool airburst=e.Kind==Occurrence.Flash;
             float range=airburst ? 710+Pow(e.Energy,.28f) : (e.Kind==Occurrence.Strike || e.Kind==Occurrence.AirFlash) ? 435 :
                 e.Kind==Occurrence.Slip ? 128 : 9+Min(49,Sqrt(e.Energy)*.037f);
             float gain=path.Weight/(1+distance/range);
@@ -279,6 +302,14 @@ namespace EarthSandbox
                     }
                 }
             }
+            if (!path.Echo && (e.Kind==Occurrence.Contact || e.Kind==Occurrence.Break ||
+                e.Kind==Occurrence.Release || e.Kind==Occurrence.Rattle || e.Kind==Occurrence.Wash))
+            {
+                int slot=(int)path.Voice;
+                if (path.Arrival-lastDebris[slot]<.042f) return;
+                lastDebris[slot]=path.Arrival;
+                gain*=.69f;
+            }
             float variation=((e.Sequence*947+431)&1023)/1024f;
             float pitch=(.89f+.25f*variation)/Sqrt(.88f+Min(4,e.Radius)*.69f);
             var cue=new Cue
@@ -294,7 +325,11 @@ namespace EarthSandbox
             else if (cue.Sample==Sound.Wood && variation>.59f) cue.Sample=Sound.Plank;
             else if (cue.Sample==Sound.Crack && (e.Radius>.44f || variation>.56f)) cue.Sample=Sound.Split;
             if (cue.Sample==Sound.Plunge && underwater) cue.Sample=Sound.Bubbles;
-            if (cue.Sample==Sound.Low || cue.Sample==Sound.Clap) cue.Pitch=.86f+.33f*variation;
+            if (cue.Sample==Sound.Low || cue.Sample==Sound.Clap)
+            {
+                cue.Pitch=airburst ? 1.37f+.21f*variation : .91f+.19f*variation;
+                if (path.InWater) { cue.Pitch*=.72f; cue.Brightness*=.46f; }
+            }
             bus.Enqueue(cue);
             OnCue?.Invoke(cue);
             if (path.Echo || e.Kind==Occurrence.Flame) return;
@@ -308,8 +343,9 @@ namespace EarthSandbox
             else if (cue.Sample==Sound.Clap || cue.Sample==Sound.Low)
             {
                 cue.Sample=cue.Sample==Sound.Clap ? Sound.Low : Sound.Stones;
-                cue.Delay=.014f;
-                cue.Pitch*=.68f;
+                cue.Delay=.038f;
+                cue.Volume*=airburst ? .34f : .68f;
+                cue.Pitch*=airburst ? 1.13f : .91f;
             }
             else if (cue.Sample==Sound.Plate || cue.Sample==Sound.Clatter)
             {

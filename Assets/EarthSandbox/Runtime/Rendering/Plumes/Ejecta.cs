@@ -23,13 +23,90 @@ namespace EarthSandbox
             {
                 var e=jets[i];
                 float age=now-e.Time;
-                if (age<0 || e.Kind!=Occurrence.AirFlash && e.Depth>.01f && age>3.6f) continue;
+                if (age<0) continue;
+                bool under=e.Depth>.04f && e.At.y<e.Surface-.04f;
+                if (submerged && !under || under && age>5.8f) continue;
+                if (!under && e.Kind!=Occurrence.AirFlash && e.Depth>.01f && age>4.8f) continue;
                 float d=Vector3.Distance(e.At,eye);
                 if (d>400+28*e.Radius) continue;
                 var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
                 float detail=Clamp01((50+23*e.Radius)/(d+.3f));
-                if (e.Kind==Occurrence.AirFlash) Aloft(e,flow.Drift(e),age,detail,ref r);
-                else Ejecta(e,flow.Drift(e),age,detail,ref r);
+                if (under) Boil(e,age,detail,ref r);
+                else if (e.Kind==Occurrence.AirFlash) Aloft(e,flow.Drift(e),age,detail,ref r);
+                else
+                {
+                    var drift=flow.Drift(e);
+                    if(age<8.6f) Ejecta(e,drift,age,detail,ref r);
+                    if(e.Depth<.01f && e.Radius>2.4f) Column(e,drift,age,detail,ref r);
+                }
+            }
+        }
+
+        // The water pocket, rising bubbles and wet crown share the same origin.
+        // A submerged viewer sees the aerated column rather than a dry flame.
+        void Boil(in Signal e,float t,float detail,ref Random rand)
+        {
+            float depth=e.Surface-e.At.y;
+            float span=Min(28,e.Radius)/(1+.048f*depth);
+            float reach=span*(1-Exp(-t*5));
+            int n=(int)((submerged ? 540 : 232)*detail)+60;
+            for(int k=0;k<n && !Limited;k++)
+            {
+                float u=rand.NextFloat(), v=rand.NextFloat();
+                var radial=Direction(k*2.4f+u*.83f);
+                float seed=rand.NextFloat();
+                if(submerged)
+                {
+                    float lift=t*(.94f+seed*1.72f)+reach*(.43f*v-.11f);
+                    var p=e.At+radial*(reach*Sqrt(u)*.54f)+Vector3.up*lift;
+                    p.y+=Sin(k*.39f+t*2)*.24f;
+                    if (p.y>=e.Surface || p.y<e.Surface-e.Depth) continue;
+                    float fade=Ease(t*21)*(1-Ease(t/5.8f))*Ease(e.Surface-p.y);
+                    Cloud(k%5==0 ? Medium.Silt : Medium.Bubble,p,
+                        k%5==0 ? .35f+reach*.087f : .029f+v*v*.151f,
+                        Alpha(k%5==0 ? new Color32(144,191,188,255) : foam,fade*.77f),seed+t*.12f);
+                    continue;
+                }
+                float a=t-.013f*depth-u*.17f;
+                if (a<0) continue;
+                float speed=(1.7f+Sqrt(span)*8.6f)*(.56f+v*.62f);
+                float loft=speed*a/(1+a*.39f)-4.905f*a*a;
+                if (loft<0) continue;
+                var tip=e.At+radial*(reach*(.12f+u*.48f)+a*(1+u)*2.45f);
+                tip.y=e.Surface+loft;
+                float weight=(1-Ease(t/5.8f))*Ease(loft);
+                Cloud(Medium.Spray,tip,(.33f+span*.129f)*(.5f+seed)*(.71f+.49f*t),
+                    Alpha(spray,.73f*weight),seed+.23f*a);
+                Streak(Medium.Droplet,tip,radial*6+Vector3.up*(speed-9.81f*a),.051f,Alpha(foam,weight),seed,.039f);
+            }
+        }
+
+        // Rising hot core feeds a rolling cap while the cooler outer curtain
+        // settles and is carried away by wind. Bounded even for a dense shower.
+        void Column(in Signal e,Vector3 drift,float t,float detail,ref Random rand)
+        {
+            float scale=Min(45,e.Radius);
+            float life=6+1.6f*Sqrt(scale);
+            if (t>=life) return;
+            float rise=Sqrt(scale)*t*(.89f+12.7f/(1+.58f*t));
+            float swell=1-Exp(-t*2.8f);
+            float age=t/life;
+            float opacity=Ease(t*4.1f)*(1-Ease((age-.23f)*1.3f));
+            int n=16+(int)(53*detail);
+            for(int j=0;j<n && !Limited;j++)
+            {
+                float seed=rand.NextFloat(), r=rand.NextFloat();
+                var radial=Direction(j*2.4f+seed*.4f);
+                bool cap=j%3!=0;
+                float curl=t*1.43f/(1+.27f*t)+r*3.9f;
+                float height=cap ? .82f+.23f*seed+.14f*Sin(curl) : .08f+.74f*seed;
+                float radius=cap ? .18f+r*.57f+.18f*Cos(curl) : .08f+.28f*r;
+                var p=e.At+Vector3.up*(rise*height)+radial*(scale*swell*radius*(1+1.51f*age))
+                    +drift*(.19f+height*.62f);
+                float width=(.19f+seed*.24f+age*.53f)*scale*swell;
+                byte c=(byte)(62+r*51+age*38);
+                var col=new Color32((byte)(c+19),c,(byte)(c-9),255);
+                Cloud(cap ? Medium.Smoke : Medium.Dust,p,width,Alpha(col,opacity*.66f),seed+curl*.083f);
             }
         }
 
@@ -38,13 +115,13 @@ namespace EarthSandbox
         void Aloft(in Signal e,Vector3 drift,float age,float detail,ref Random random)
         {
             float size=e.Radius;
-            float life=2.2f+Sqrt(size)*.81f;
+            float life=3.8f+Sqrt(size)*1.21f;
             if (age>life) return;
             float f=age/life;
             float growth=Sqrt(1-Exp(-age*3.7f));
             int number=24+(int)(detail*Min(164,size*6));
             float arc=age*2.3f/(1+age*.47f);
-            float lift=age*(.21f+1.52f/(1+age*.99f));
+            float lift=age*(.28f+2.28f/(1+age*.82f));
             float flash=.45f+.025f*size;
             for (int k=0;k<number && !Limited;k++)
             {
@@ -99,7 +176,7 @@ namespace EarthSandbox
                 if (t<0) continue;
                 float u=t/(1+t*(.17f+r*.3f));
                 var speed=around*(.66f+r*1.27f)+downrange*.82f+Vector3.up*(height+(1-r)*1.6f);
-                speed*=strength*fan*drive*(wet ? 1.53f : 1.26f);
+                speed*=strength*fan*drive*(wet ? 1.78f : 1.47f);
                 float life=(wet ? 3.3f : 8.6f)*(.53f+phase*.47f);
                 float fraction=t/life;
                 if (fraction>=1) continue;

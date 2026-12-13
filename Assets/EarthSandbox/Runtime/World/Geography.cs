@@ -103,10 +103,10 @@ namespace EarthSandbox
         float Field(float2 p)
         {
             float2 uv=float2(dot(p,axis),dot(p,float2(-axis.y,axis.x)))*stretch+Phase;
-            float2 q=uv+bending*float2(noise.snoise(uv*1.21f),noise.snoise(uv*1.07f+21));
+            float2 q=uv+.78f*bending*float2(noise.snoise(uv*1.21f),noise.snoise(uv*1.07f+21));
             float baseRock=noise.snoise(q);
             float shelf=noise.snoise(q*2.07f+11);
-            float rough=.136f*noise.snoise(uv*5.81f)+.058f*noise.snoise(uv*13.29f);
+            float rough=.096f*noise.snoise(uv*5.81f)+.033f*noise.snoise(uv*13.29f);
             switch (drainage)
             {
                 case 0: // interior depressions, raised divides at the perimeter
@@ -155,7 +155,8 @@ namespace EarthSandbox
         float BasinDistance(float2 p)
         {
             float2 rel=p-Lake;
-            float d=(Field(p)-datum)*76;
+            float scale=clamp(.0034f/cmax(stretch),.63f,1.45f);
+            float d=(Field(p)-datum)*44*scale;
             // Small minimum clearances for the functional landing and cliff.
             // Smooth unions only fill a gap where the surveyed bank is too thin.
             if (cmax(abs(rel))<128)

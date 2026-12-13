@@ -167,6 +167,24 @@ public static class CheckSound
         return log.ToString();
     }
 
+    public static async Task<string> Transients()
+    {
+        var log=new StringBuilder();
+        foreach (var probe in new[]{("Sky",Example.Entry,970),("Burst",Example.Blast,602)})
+        {
+            log.AppendLine(await Record(probe.Item1,probe.Item2,probe.Item3));
+            int onsets=0;
+            foreach(var line in File.ReadLines("Artifacts/Field"+probe.Item1+".csv"))
+            {
+                if (line.Contains(",Passage,")) throw new Exception("Flight sample generated a clap");
+                if (line.Contains(",Clap,")) { onsets++; log.AppendLine(line); }
+            }
+            if (onsets==0 || probe.Item2==Example.Blast && onsets!=1)
+                throw new Exception("Unexpected number of primary reports "+onsets);
+        }
+        return log.ToString();
+    }
+
     public static Task<string> Sky() => Record("Sky",Example.Entry,926);
     public static Task<string> Rock() => Record("Rock",Example.Rockfall,625);
 }

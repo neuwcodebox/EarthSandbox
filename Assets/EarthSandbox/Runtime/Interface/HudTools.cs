@@ -37,7 +37,7 @@ namespace EarthSandbox
             "냉각할 재료를 고르세요   ·   X 중지",
             "드래그한 쪽은 융기하고 반대쪽은 내려갑니다",
             "드래그로 진입 방향 설정",
-            "지면·수면 기준   ·   드래그로 여러 곳에 투하"
+            "원은 섬광 크기   ·   음수는 물속 깊이"
         };
         static readonly string[] partNames={"암괴","자갈","토사","통나무","기둥","보","판재","소나무","밑동","콘크리트","금속","유리","얼음"};
         static readonly string[] fixNames={"분리","접지","뿌리 고정","기초 고정","연결"};
@@ -97,8 +97,10 @@ namespace EarthSandbox
             bool placement=kind==Tool.Log || kind==Tool.Stone;
             if (kind==Tool.Blast)
             {
-                parameters[n++].Bind("규모","단계",s.Min,s.Max,s.Radius,v=>s.Radius=v,true);
-                parameters[n++].Bind("폭발 높이","m",s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v,true);
+                parameters[n++].Bind("섬광 반경","m",s.Min,s.Max,s.Radius,v=>s.Radius=v,true,
+                    v=>$"약 {Bursts.Width(v):0.0} m");
+                parameters[n++].Bind("폭발 위치","m",s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v,true,
+                    v=>v<0 ? $"수중 {-v:0} m" : v==0 ? "지면 · 수면" : $"상공 {v:0} m");
                 parameters[n++].Bind("개수","개",1,Bursts.MaxCount,s.Count,v=>s.Count=(int)v,true);
             }
             else if (kind!=Tool.Hand)
@@ -185,6 +187,18 @@ namespace EarthSandbox
                 {
                     hasVelocity=s.Speed>0;
                     advice.text=hasVelocity ? "드래그로 이동 방향 지정   ·   점선은 예상 경로" : help[(int)m.Current];
+                }
+                if (m.Current==Tool.Blast)
+                {
+                    if (s.Power>=0 || !m.Hover.Valid) advice.text=help[(int)Tool.Blast];
+                    else
+                    {
+                        var b=game.World.Basin;
+                        float surfaceY=b.Sample(m.Hover.Point).Level;
+                        float below=surfaceY-Bursts.Position(b,m.Hover.Point,s.Power).y;
+                        advice.text=below<.04f ? "물이 없어 지면에서 발생합니다" :
+                            $"이 지점에서 수중 {below:0.#} m   ·   바닥까지 제한";
+                    }
                 }
                 bool hand=m.Current==Tool.Hand;
                 if (!hand) parameters[0].Set(s.Radius);

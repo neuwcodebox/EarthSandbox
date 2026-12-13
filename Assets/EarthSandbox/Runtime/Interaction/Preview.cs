@@ -212,21 +212,21 @@ namespace EarthSandbox
                 for (int j=0;j<marks;j++)
                 {
                     var at=Bursts.Site(a,j);
+                    var centre=Bursts.Position(b,at,a.Strength);
                     at.y=b.Sample(at).Level;
-                    var centre=at+Vector3.up*a.Strength;
                     float size=Bursts.Width(a.Radius);
-                    Circle(b,at,MaxMark(size),0,true,true,.72f);
-                    if (a.Strength>0)
+                    tint=centre.y<at.y-.04f ? new Color(.14f,.91f,1) : new Color(1,.47f,.12f);
+                    Circle(b,at,size,0,true,true,.70f);
+                    if (Mathf.Abs(centre.y-at.y)>.04f)
                     {
                         for (int n=0;n<10;n++)
                             Line(Vector3.Lerp(at,centre,.1f*n),Vector3.Lerp(at,centre,.1f*n+.058f),1.7f,.83f);
-                        Circle(b,centre,MaxMark(size),0,false,false,.96f);
+                        Circle(b,centre,size,0,false,false,.96f);
                     }
                     Arrow(centre+Vector3.up*(4+size*.32f),centre);
                     if (j>0) Line(last,centre,1.4f,.61f);
                     last=centre;
                 }
-                float MaxMark(float size) => Mathf.Max(.46f,size*.29f);
             }
             else if (a.Tool==Tool.Entry)
             {

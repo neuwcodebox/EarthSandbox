@@ -22,7 +22,7 @@ namespace EarthSandbox
             for (int i=0;i<3;i++)
             {
                 var bar=(RectTransform)sliders[i].transform;
-                float u=i==0 ? .72f : i==1 ? .1f : 2f/7;
+                float u=i==0 ? .72f : i==1 ? 48f/210 : 2f/7;
                 var v=bar.rect.center+Vector2.right*((u-.5f)*bar.rect.width);
                 yield return Click(RectTransformUtility.WorldToScreenPoint(null,bar.TransformPoint(v)));
             }
@@ -83,13 +83,14 @@ namespace EarthSandbox
             yield return Until(96);
             var w=game.World;
             var b=w.Basin;
-            bool pool=scenario=="blastLake";
+            bool below=scenario=="submerged";
+            bool pool=scenario=="blastLake" || below;
             bool sky=scenario=="blastAir";
             bool margin=scenario=="blastEdge";
             var site=pool ? b.Lake : margin ? new Vector3(Basin.Radius-3,0,Basin.Radius-4) :
                 w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
             site.y=b.Sample(site).Level;
-            float height=sky ? 57 : 0;
+            float height=sky ? 57 : below ? -6 : 0;
             float level=pool ? 66 : 88;
             var eye=site+new Vector3(-64,121+height,-111);
             game.Eye.SetView(eye,site+Vector3.up*(18+height*.73f),57);
@@ -104,6 +105,24 @@ namespace EarthSandbox
                 if (age<0) Require(w.Bursts.Fired==0,"Early drop");
                 else Require(w.Bursts.Fired==1,"Delayed blast");
                 yield return Shot(age<0 ? $"Before{-age:00}" : $"Age{age:000}");
+                if (below && age>=0 && age<=95)
+                {
+                    var pose=game.Eye.Pose;
+                    game.Eye.SetView(site+new Vector3(0,-3,-17),site-Vector3.up*4,72);
+                    yield return null;
+                    yield return Shot($"Deep{age:000}");
+                    game.Eye.Restore(pose);
+                }
+                if (below && age==0)
+                {
+                    var hit=w.Entry.Strikes[^1];
+                    Require(Mathf.Abs(hit.Surface-hit.At.y-6)<.05f && hit.Depth>6,"Submerged centre");
+                    var bed=Bursts.Position(b,site,-30);
+                    // Suspended sediment can already have lowered the bed this step.
+                    float bottom=b.Height(site.x,site.z);
+                    Note($"submerged depth={hit.Surface-hit.At.y:F3} floor={floor:F3} current={bottom:F3} clamped={bed.y:F3}");
+                    Require(bed.y>=bottom && bed.y<bottom+.2f,"Depth limited by bed");
+                }
                 if (age==0 || age==26 || age==180 || age==510) HeatReport(age);
                 if (age<0) continue;
                 if (w.Waves.Mist.Clouds.Count>0) mist++;
@@ -123,7 +142,7 @@ namespace EarthSandbox
             if (sky) Require(w.Entry.Excavated==0,"High flash excavated soil");
             else if (pool) Require(foam>.1f && water>.2f,"No splash");
             else Require(deepest>1 && w.Entry.Excavated>0,"No crater");
-            Require(w.Entry.Path.Launched==0 && pressure>0 && mist>0,"Impulse without entry");
+            Require(w.Entry.Path.Launched==0 && pressure>0 && (below ? mist==0 : mist>0),"Impulse without entry");
         }
 
         IEnumerator BurstLoad(bool train)

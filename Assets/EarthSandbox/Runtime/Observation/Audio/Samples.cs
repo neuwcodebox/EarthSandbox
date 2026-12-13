@@ -34,8 +34,8 @@ namespace EarthSandbox
                     Sound.Thud=>Impact(.83f,53.2f,.27f,3.75f,.32f,false),
                     Sound.Metal=>Impact(1.73f,281.1f,.047f,6.7f,.38f,true),
                     Sound.Glass=>Impact(1.17f,1278.8f,.23f,8.84f,.21f,true),
-                    Sound.Low=>Impact(3.7f,28,.81f,3.61f,.67f,false),
-                    Sound.Clap=>Impact(2.3f,42,.55f,2.46f,.31f,false),
+                    Sound.Low=>Impact(5.4f,28,.84f,4.25f,.57f,false),
+                    Sound.Clap=>Impact(1.16f,42,.61f,4.81f,.31f,false),
                     _=>Load(id)
                 };
                 Normalize(data);
@@ -166,7 +166,8 @@ namespace EarthSandbox
                 f2+=cutoff*.31f*(f1-f2);
                 float tick=i/(float)Rate;
                 float front=low ? Exp(-tick*22) : Exp(-tick*119);
-                float force=low ? 1+Sin(tick*14)*.27f+Sin(tick*36)*.22f : .58f;
+                // A single crack gives way to an irregular, low rolling tail.
+                float force=low ? .48f+.59f*Exp(-tick*3)+.19f*Sin(tick*4.1f+1.1f*Sin(tick*2.39f)) : .58f;
                 signal[i]=noise*((f1-.57f*f2)*envelope*force+(.09f*white+.39f*f1)*front);
                 envelope*=decay;
             }
@@ -176,7 +177,7 @@ namespace EarthSandbox
                 if (pitch>.42f*Rate) continue;
                 float delta=2*PI*pitch/Rate;
                 float step=2*Cos(delta),previous=-Sin(delta),sample=0;
-                float weight=(ringing ? .57f : low ? .046f : .108f)/(1+.56f*j);
+                float weight=(ringing ? .57f : low ? .017f : .108f)/(1+.56f*j);
                 float damping=Exp(-(falloff+.6f*j)/(Rate*seconds*(j==0 ? 1 : sustain)));
                 int delay=j==0 ? 0 : random.NextInt(0,low ? Rate/6 : Rate/95);
                 for (int i=delay;i<signal.Length;i++)

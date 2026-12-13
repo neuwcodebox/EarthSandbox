@@ -10,6 +10,10 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly List<Excavation> cavities=new List<Excavation>();
         readonly List<Signal> strikes=new List<Signal>();
+        // The contact ring can wrap in a single busy frame. Keep the few
+        // actual breakup sites with the train for as long as it is visible.
+        readonly List<Signal> blooms=new List<Signal>(48);
+        public IReadOnlyList<Signal> Blooms => blooms;
         public IReadOnlyList<Signal> Strikes => strikes;
         readonly List<Wavelet> arrivals=new List<Wavelet>();
         public readonly FlightPath Path;
@@ -62,7 +66,8 @@ namespace EarthSandbox
             const float dt=SimulationClock.StepSeconds;
             double end=world.Tick/(double)SimulationClock.Frequency;
             int open=cavities.Count;
-            while (strikes.Count>0 && end-strikes[0].Time>8.6) strikes.RemoveAt(0);
+            while (strikes.Count>0 && end-strikes[0].Time>17) strikes.RemoveAt(0);
+            while (blooms.Count>0 && end-blooms[0].Time>34) blooms.RemoveAt(0);
             Path.Step(end);
             for (int i=0;i<Path.Changes.Count;i++)
             {
@@ -138,12 +143,12 @@ namespace EarthSandbox
                 case Arrival.Split:
                     Split++;
                     Passage(at,velocity,size,energy*.0027f,phase,f.Number);
-                    world.Events.Add(Occurrence.Flash,at,velocity,size,energy,id,phase:phase);
+                    Bloom(at,velocity,size,energy,id,phase);
                     return;
                 case Arrival.Dispersed:
                     Dispersed++;
                     if (!f.Submerged && f.Speed>1610)
-                        world.Events.Add(Occurrence.Flash,at,velocity,size,energy,id,phase:phase);
+                        Bloom(at,velocity,size,energy,id,phase);
                     return;
                 case Arrival.Water:
                     Crossed++;
@@ -175,13 +180,22 @@ namespace EarthSandbox
             world.Costs?.Add(Stage.Survey,begin);
             cavities.Add(cut);
             float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
-            world.Waves.Impulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade,phase);
+            world.Waves.Pulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade);
+            if (!f.Submerged && f.Primary)
+                world.Waves.Mist.Begin(world,at,Max(12,radius*.98f),grade*2750,phase,true);
             if (!f.Submerged)
             {
                 float warmth=Clamp01((float)(f.Speed-450)/2100);
                 if (warmth>.001f) world.Thermal.Apply(at,radius*1.13f,980*warmth);
                 Push(at,velocity,radius,energy,phase,id);
             }
+        }
+
+        void Bloom(Vector3 at,Vector3 motion,float size,float energy,int id,float phase)
+        {
+            world.Events.Add(Occurrence.Flash,at,motion,size,energy,id,phase:phase);
+            if (blooms.Count==48) blooms.RemoveAt(0);
+            blooms.Add(world.Events[world.Events.Count-1]);
         }
 
         internal void Open(Excavation cavity) => cavities.Add(cavity);
@@ -211,6 +225,8 @@ namespace EarthSandbox
             world.Events.Add(Occurrence.Entry,at,f.Motion,Max((float)f.Radius,.39f*span),energy,
                 id,Vector3.up,phase);
             Push(at,f.Motion,span,energy,phase,id);
+            if (f.Primary)
+                world.Waves.Mist.Begin(world,at,Max(11,span*1.61f),2780*strength,phase,true);
             world.Thermal.Apply(at,span*.79f,1760*strength);
             MoveWater(at,direction,span,strength);
         }

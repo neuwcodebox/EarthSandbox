@@ -42,7 +42,7 @@ namespace EarthSandbox
             new ToolSettings("냉각",2.5f,.4f,29,1,.065f,4,"배",5),
             new ToolSettings("지진",16,3,78,1.34f,.05f,5,"m",.61f),
             new ToolSettings("천체",2,.13f,16,13,3,26,"km/s",1) { Tilt=53 },
-            new ToolSettings("폭발",42,1,100,0,0,180)
+            new ToolSettings("폭발",42,1,100,0,-30,180)
         };
     }
 
