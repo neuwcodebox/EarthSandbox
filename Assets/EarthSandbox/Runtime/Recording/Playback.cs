@@ -105,6 +105,9 @@ namespace EarthSandbox
                 return;
             }
             World.Step(tick);
+            // Several ticks can run before the next Update. Store the view
+            // of this contact, including the last instant of a tracked flight.
+            Eye.Constrain(World);
             if (Recording) History.Capture(Eye.Pose);
             World.Costs?.Mark(Stage.Record);
         }

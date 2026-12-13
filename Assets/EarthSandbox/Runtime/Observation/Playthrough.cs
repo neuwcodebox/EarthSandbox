@@ -459,7 +459,7 @@ namespace EarthSandbox
             int pending=field.Pending;
             Note($"follow error={delta:F6} m jump={jump:F6} m break={Count(Occurrence.Break)} pending audio={pending} eye={last.Eye:F3}..{eye.Position:F3}");
             Require(w.Tick==tick+1 && part.Removed && eye.Following==null && eye.Mode==CameraMode.Free &&
-                jump<.001f && Vector3.Distance(last.Target,eye.Pose.Target)<.001f,"Detached from broken log");
+                jump<.001f && Vector3.Distance(last.Forward,eye.Pose.Forward)<.001f,"Detached from broken log");
             Require(pending>0 && w.Pieces.Count>count+1,"Split or delayed sound");
             yield return Shot("Split");
 

@@ -162,6 +162,48 @@ public static class CheckPlayback
         }
     }
 
+    // Sample after the same constraints as presentation, then seek out
+    // of order and restore the recorded lens. Include multi-step frames.
+    public static async Task<string> Lens()
+    {
+        var report=new StringBuilder();
+        foreach (int batch in new[]{1,4})
+        {
+            var g=Reset(1729);
+            var w=g.World;
+            Examples.Begin(g,Example.Entry);
+            g.Eye.ToggleEntry();
+            var positions=new Dictionary<long,(Vector3 position,Vector3 forward)>();
+            while (w.Tick<640)
+            {
+                for (int i=0;i<batch;i++) g.AdvanceOne();
+                g.Eye.Constrain(w);
+                if (w.Tick%64==0 || w.Tick>=608)
+                    positions.Add(w.Tick,(g.Eye.Position,g.Eye.Lens.transform.forward));
+                if (w.Tick%64==0) await Task.Yield();
+            }
+            Require(g.Review(),"No recording");
+            float max=0,pixels=0;
+            foreach (var sample in positions.Reverse())
+            {
+                Require(g.Seek(sample.Key),"Seek "+sample.Key);
+                g.Eye.Restore(g.History.RecordedEye);
+                g.Eye.Constrain(g.World);
+                var delta=Vector3.Distance(sample.Value.position,g.Eye.Position);
+                float angular=Vector3.Distance(sample.Value.forward,g.Eye.Lens.transform.forward);
+                float offset=angular*540/Mathf.Tan(g.Eye.Pose.Fov*Mathf.Deg2Rad*.5f);
+                max=Mathf.Max(delta,max);
+                pixels=Mathf.Max(offset,pixels);
+                if (sample.Key==64 || sample.Key==616 || sample.Key==620)
+                    report.AppendLine($"batch {batch} tick {sample.Key} difference {delta:F5} m, direction {offset:F5} px");
+            }
+            g.ReturnToLive();
+            report.AppendLine($"batch {batch} {positions.Count} views max {max:F5} m, direction {pixels:F5} px");
+            Require(max<.001f && pixels<.1f,report.ToString());
+        }
+        return report.ToString();
+    }
+
     // Re-apply only accepted tool commands in a fresh world while looking
     // away. Gauges are observations, so recreate their initial positions.
     public static async Task<string> Direct(int seed)
@@ -345,6 +387,88 @@ public static class CheckPlayback
     public static Task<string> Coast()=>Compare("coast",6021,new[]{0,1,43,59,60,61,182,214,327,480,563,600,668},480);
     public static Task<string> Sky()=>Compare("sky",1729,new[]{0,126,215,407,576,600,615,617,618,621,637,660,685,732,821},660);
     public static Task<string> Cover()=>Compare("cover",4283,new[]{0,8,9,60,71,96,120,148,149,180,240},120);
+
+    // Exercise the same directory transaction and the same render path as the
+    // playback panel. Read the files independently from the in-memory capture.
+    public static async Task<string> Output()
+    {
+        string root=Path.GetFullPath("Artifacts/Proof-"+Guid.NewGuid().ToString("N").Substring(0,8));
+        Directory.CreateDirectory(root);
+        var result=new StringBuilder(root+Environment.NewLine);
+        int[] at={165,57,76,133,257,227,32,615};
+        int[] rates={15,30,60};
+        int[] widths={1280,1920,3840};
+        foreach (Example example in Enum.GetValues(typeof(Example)))
+        {
+            int index=(int)example;
+            int start=at[index];
+            int fps=rates[index%3];
+            int width=widths[index%3];
+            bool locked=index%2==1;
+            int stop=start+4*(60/fps)+1;
+            var g=Reset(index%3==1 ? 4283 : 1729);
+            var w=g.World;
+            var capture=g.Export;
+            Examples.Begin(g,example);
+            if (example==Example.Entry) g.Eye.ToggleEntry();
+            while (w.Tick<=stop+6)
+            {
+                g.AdvanceOne();
+                if (w.Tick%47==0) await Task.Yield();
+            }
+            var stamp=new State(w);
+            Require(g.Review() && g.Seek(start-2),"open");
+            if (!locked) g.Eye.Visit(g.World,Lookout.Aerial);
+            var pose=g.Eye.Pose;
+            var speed=g.Clock.Speed;
+            if (index==0)
+            {
+                Require(!capture.Begin(-1,stop,fps,width,locked,root) && !string.IsNullOrEmpty(capture.Message),"range");
+                Require(!capture.Begin(start,g.History.Last+1,fps,width,locked,root),"end");
+                Require(!capture.Begin(start,stop,47,width,locked,root),"rate");
+                string file=Path.Combine(root,"unavailable");
+                File.WriteAllText(file,"file in place of directory");
+                Require(!capture.Begin(start,stop,fps,width,locked,file) && !capture.Active &&
+                    capture.Saved==null && !string.IsNullOrEmpty(capture.Message),"IO failure");
+                Require(capture.Begin(start,stop,fps,width,locked,root),"cancel start");
+                while (capture.Active && capture.Written<1) await Task.Yield();
+                capture.Cancel();
+                Require(capture.Saved==null && !capture.Active && capture.Written>0 &&
+                    Directory.GetDirectories(root,"*.partial").Length==1,"cancel");
+                Require(g.Reviewing && g.World.Tick==start-2 && g.Clock.Speed==speed,"error recovery");
+                result.AppendLine("Invalid start/end/rate, IO failure, cancel after "+capture.Written+" ok");
+            }
+            Require(capture.Begin(start,stop,fps,width,locked,root),capture.Message);
+            Require(!g.Seek(start) && !g.Branch() && !capture.Begin(start,stop,fps,width),"busy");
+            while (capture.Active) await Task.Yield();
+            int count=(stop-start)/(60/fps)+1;
+            Require(capture.Saved!=null && capture.Written==count && capture.Count==count,capture.Message);
+            Require(g.World.Tick==start-2 && g.Clock.Speed==speed && g.Clock.Paused,"return tick");
+            Require(Vector3.Distance(g.Eye.Position,pose.Eye)<.001f &&
+                Vector3.Distance(pose.Forward,g.Eye.Pose.Forward)<.0001f,"return view");
+            Require(Directory.GetFiles(capture.Saved,"frame_*.png").Length==count &&
+                File.Exists(Path.Combine(capture.Saved,"capture.json")),"disk count");
+            result.AppendLine($"{example} {g.Options.Seed} {start}..{stop} {width}p wide {fps} Hz {count} frames camera={locked} {Path.GetFileName(capture.Saved)}");
+            if (example==Example.Entry)
+            {
+                Require(g.Branch(),"child");
+                var edit=new Intervention(Tool.Dig,g.World.Basin.Outlet,2,1);
+                Require(g.World.Actions.Submit(edit),"edit");
+                for (int i=0;i<12;i++) g.AdvanceOne();
+                long parent=g.BranchPoint;
+                Require(g.Review() && capture.Begin(parent,parent+12,15,1280,false,root),"child export");
+                while (capture.Active) await Task.Yield();
+                Require(capture.Saved!=null && capture.Written==4,"child files");
+                result.AppendLine($"Branch {parent}..{parent+12} {Path.GetFileName(capture.Saved)}");
+                g.ReturnToOriginal();
+            }
+            else g.ReturnToLive();
+            Require(w==g.World && !g.Reviewing && !g.InBranch,"original");
+            stamp.Check(w,true);
+            File.WriteAllText(Path.Combine(root,"trial.txt"),result.ToString());
+        }
+        return result.ToString();
+    }
 
     public static async Task<string> Wrap()
     {

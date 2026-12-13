@@ -8,13 +8,13 @@ namespace EarthSandbox
 
     public readonly struct LensPose
     {
-        public readonly Vector3 Eye, Target;
+        public readonly Vector3 Eye, Forward;
         public readonly float Fov;
 
-        public LensPose(Vector3 eye, Vector3 target, float fov = 55)
+        public LensPose(Vector3 eye, Vector3 forward, float fov = 55)
         {
             Eye=eye;
-            Target=target;
+            Forward=forward.normalized;
             Fov=fov;
         }
     }
@@ -26,7 +26,7 @@ namespace EarthSandbox
         public Vector3 Position => Lens.transform.position;
         public CameraMode Mode { get; private set; }
         public Piece Following { get; private set; }
-        public LensPose Pose => new LensPose(Position, Position + Lens.transform.forward, Lens.fieldOfView);
+        public LensPose Pose => new LensPose(Position, Lens.transform.forward, Lens.fieldOfView);
         public float Sensitivity { get; set; } = 1;
         public float MoveScale { get; set; } = 1;
         float yaw, pitch;
@@ -124,15 +124,18 @@ namespace EarthSandbox
             Lens.transform.rotation = Quaternion.Euler(pitch,yaw,0);
         }
 
-        public void Restore(LensPose pose) => SetView(pose.Eye,pose.Target,pose.Fov);
-
-        public void SetView(Vector3 eye, Vector3 target, float fov = 55)
+        // A one-metre target offset loses several pixels of precision on
+        // the upper trajectory. Preserve the direction independently of range.
+        public void Restore(LensPose pose)
         {
             SetMode(CameraMode.Free);
-            Lens.fieldOfView = fov;
-            Lens.transform.position = eye;
-            Aim(target-eye);
+            Lens.fieldOfView = pose.Fov;
+            Lens.transform.position = pose.Eye;
+            Aim(pose.Forward);
         }
+
+        public void SetView(Vector3 eye, Vector3 target, float fov = 55)
+            => Restore(new LensPose(eye,target-eye,fov));
 
         // Start from the operator's azimuth. Search sideways for a clear line
         // of sight, so a point beneath a pier or at the bank still works.
@@ -352,7 +355,7 @@ namespace EarthSandbox
                     if (cost>=lowest) break;
                 }
                 if (cost>=lowest) continue;
-                best=new LensPose(eye,aim,row==0 ? 48 : row==1 ? 54 : 64);
+                best=new LensPose(eye,aim-eye,row==0 ? 48 : row==1 ? 54 : 64);
                 lowest=cost;
                 if (cost<.001f) break;
             }
