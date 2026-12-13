@@ -34,6 +34,7 @@ Shader "EarthSandbox/Coastal rock and soil"
         }
 
         Texture2D _ESTrails, _ESMeadow, _ESMeadowN, _ESMoss, _ESMossN, _ESScree, _ESScreeN, _ESStrata, _ESStrataN;
+        Texture2D _ESLitter, _ESLitterN, _ESLitterMask;
         SamplerState sampler_ESMeadow;
         #define TEX(map,uv) map.Sample(sampler_ESMeadow,uv).rgb
 
@@ -75,6 +76,14 @@ Shader "EarthSandbox/Coastal rock and soil"
             float straw=smoothstep(.51,.98,_ESSeason.x+patches*.18)+(1-_ESSeason.z)*.11;
             sod=lerp(sod,sod*float3(1.86,1.14,.78),saturate(straw));
             sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
+            float accumulation=_ESLitterMask.Sample(sampler_ESMeadow,p.xz/384+.5).r*interior;
+            float2 needleUV=q*.44+float2(.173,.359);
+            float3 litter=TEX(_ESLitter,needleUV);
+            float needles=accumulation+.68*(patches-.5)+.71*(gravel-.5)+.82*(litter.r-.2)+.51*(moss.g-.18);
+            float blanket=smoothstep(.27,.88,needles)*smoothstep(.02,.24,accumulation)*meadow;
+            float3 mulch=litter*float3(.64,.617,.49)*lerp(.96,.54,accumulation)*(.65+.57*irregular+.46*(patches-.5));
+            sod=lerp(sod,mulch,blanket);
+            sod*=1-.39*smoothstep(.65,.994,accumulation)*blanket;
             float3 ground = lerp(soil, sod, meadow);
             float drift=coast*(1-cut)*smoothstep(.52,.87,n.y);
             float3 grit=TEX(_ESScree,q*.68+.37*irregular);
@@ -113,6 +122,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             colour = lerp(colour, float3(.84,.87,.91), snow);
             colour *= lerp(1,.49,wet);
             float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;
+            perturb=lerp(perturb,TEX(_ESLitterN,needleUV).xy*2-1,blanket*(1-tread));
             perturb+=drift*gravelBar*(TEX(_ESScreeN,q*.68+.37*irregular).xy*2-1)*.8;
             float3 fineN = float3(perturb.x, 0, perturb.y);
             float2 a = TEX(_ESStrataN,fold.zy).xy * 2 - 1;

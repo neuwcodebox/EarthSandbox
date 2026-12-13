@@ -16,7 +16,8 @@ namespace EarthSandbox
         readonly List<Piece> stems = new List<Piece>();
         readonly List<Stand> distant = new List<Stand>();
         readonly GroveBatch[] batches;
-        readonly GroveBatch sprays;
+        readonly GroveBatch sprays,collars;
+        readonly int firstAddition;
         public IReadOnlyList<Piece> Trees => stems;
         readonly Experiment world;
         readonly List<Plant> nursery=new List<Plant>();
@@ -47,6 +48,7 @@ namespace EarthSandbox
             this.world=world;
             var library = view.Trees;
             sprays=new GroveBatch(library.Material,library.Sprig);
+            collars=new GroveBatch(library.Material,library.Collar);
             batches = new GroveBatch[library.Meshes.Length];
             for (int i = 0; i < batches.Length; ++i)
                 batches[i] = new GroveBatch(library.Material, library.Meshes[i]);
@@ -76,6 +78,7 @@ namespace EarthSandbox
             }
             Physics.SyncTransforms();
             SetCover(b.Shape.Options.TreeCover);
+            firstAddition=world.Pieces.Count;
         }
 
         bool Occupied(in Plant plant)
@@ -135,6 +138,52 @@ namespace EarthSandbox
                 }
             }
             RefreshFringe();
+        }
+
+        // A stand leaves litter after a tree falls. Use the original nursery
+        // rather than the current locations of fallen trunks or crown fragments.
+        internal void Litter(Texture2D map)
+        {
+            using var sites=new NativeList<float3>(nursery.Count,Allocator.TempJob);
+            for (int i=0;i<nursery.Count;i++)
+            {
+                var plant=nursery[i];
+                if (plant.Hidden || plant.Tree==null) continue;
+                sites.AddNoResize(new float3(plant.Root.x,plant.Root.z,.61f+plant.Size.y*.166f));
+            }
+            new Scatter
+            {
+                Sites=sites.AsArray(),Side=map.width,Mask=map.GetPixelData<byte>(0)
+            }.Run();
+            map.Apply(true,false);
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Scatter : IJob
+        {
+            [ReadOnly] public NativeArray<float3> Sites;
+            public NativeArray<byte> Mask;
+            public int Side;
+
+            public void Execute()
+            {
+                for (int i=0;i<Mask.Length;i++) Mask[i]=0;
+                float scale=(float)Side/Basin.Span;
+                for (int i=0;i<Sites.Length;i++)
+                {
+                    var site=Sites[i];
+                    float2 p=(site.xy+Basin.Radius)*scale-.5f;
+                    float r=site.z*scale;
+                    int2 a=max(0,(int2)floor(p-r)),b=min(Side-1,(int2)ceil(p+r));
+                    for (int y=a.y;y<=b.y;y++)
+                    for (int x=a.x;x<=b.x;x++)
+                    {
+                        float coverage=saturate(1-distance(new float2(x,y),p)/r);
+                        int k=y*Side+x;
+                        Mask[k]=(byte)max((int)Mask[k],(int)(coverage*255));
+                    }
+                }
+            }
         }
 
         internal void Record(RecordBuffer r)
@@ -233,6 +282,22 @@ namespace EarthSandbox
             return delta.sqrMagnitude*limit > guard*guard;
         }
 
+        void Collar(Piece tree,Vector3 eye)
+        {
+            if (tree.Support!=Fixing.Rooted || tree.Removed) return;
+            var p=tree.Origin-tree.Basis*(tree.TextureOffset+Vector3.up*(tree.InitialSize.y*.5f-.27f));
+            float distance=(p-eye).sqrMagnitude;
+            if (distance>=34*34) return;
+            if (tree.Kind==PieceKind.Stump && tree.Size.y<.32f) return;
+            var source=world.Pieces[tree.GrainId].Origin;
+            var pattern=new Vector4(source.x,source.z,0,1);
+            float scale=tree.InitialSize.x;
+            float remaining=tree.Kind==PieceKind.Stump ? saturate((tree.Size.y-.27f)/(scale*2.18f)) : 1;
+            scale*=remaining*(1-smoothstep(25,34,sqrt(distance)));
+            if (scale<.012f) return;
+            collars.Push(p,tree.Basis,scale,new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),default,pattern);
+        }
+
         public void Draw(Camera camera)
         {
             Vector3 eye = camera.transform.position, forward = camera.transform.forward;
@@ -246,27 +311,49 @@ namespace EarthSandbox
                 Vector3 p = standing ? tree.Origin : tree.Position;
                 Vector3 d = p - eye;
                 if (Outside(d,forward,cone)) continue;
-                int lod = d.sqrMagnitude < 58*58 ? 0 : d.sqrMagnitude < 159*159 ? 1 : 2;
+                float range=d.sqrMagnitude;
+                int lod=range<61*61 ? 0 : range<166*166 ? 1 : 2;
+                Vector3 origin=tree.Origin;
+                // Children and detached sprays keep the parent tree's variations.
+                if (tree.GrainId!=tree.Id) origin=world.Pieces[tree.GrainId].Origin;
+                else if (tree.Bough && tree.ParentId>=0) origin=world.Pieces[tree.ParentId].Origin;
+                if (standing && range<39*39 && !tree.Fragment) Collar(tree,eye);
+                var pattern=new Vector4(origin.x,origin.z,0,0);
                 var r = standing ? tree.Basis : tree.Rotation;
                 if (tree.Bough)
                 {
                     if (lod<2)
                         sprays.Push(p,r,tree.Size.y,new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),
-                            new Vector4(0,1,1,0));
+                            new Vector4(0,1,1,0),pattern);
                     continue;
                 }
                 if (tree.Fragment) p-=r*tree.TextureOffset;
-                batches[tree.Variant + lod*Conifer.Varieties].Push(p,r,tree.InitialSize.y,
-                    new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),
-                    new Vector4(tree.Crown.x,tree.Crown.y,tree.Fragment ? 1 : standing ? 0 : -1,tree.BrokenBoughs));
+                var heat=new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel);
+                var cut=new Vector4(tree.Crown.x,tree.Crown.y,tree.Fragment ? 1 : standing ? 0 : -1,tree.BrokenBoughs);
+                int index=tree.Variant+lod*Conifer.Varieties;
+                if (lod==0 && range>55*55 || lod==1 && range>152*152)
+                {
+                    float blend=lod==0 ? (61-sqrt(range))/6 : (166-sqrt(range))/14;
+                    pattern.z=-clamp(blend,.00001f,.99999f);
+                    batches[index+Conifer.Varieties].Push(p,r,tree.InitialSize.y,heat,cut,pattern);
+                    pattern.z=-pattern.z;
+                }
+                batches[index].Push(p,r,tree.InitialSize.y,heat,cut,pattern);
             }
             for (int i = 0; i < distant.Count; ++i)
             {
                 var tree = distant[i];
                 if (Outside((Vector3)tree.Centre-eye,forward,cone)) continue;
                 batches[tree.Variety+2*Conifer.Varieties].Push(tree.Centre, Quaternion.Euler(0,tree.Yaw,0), tree.Height,
-                    new Vector4(0,.2f,288,1));
+                    new Vector4(0,.2f,288,1),default,new Vector4(tree.Centre.x,tree.Centre.z,0,0));
             }
+            // Short stumps have no crown and therefore aren't in the list of stems.
+            for (int i=firstAddition;i<world.Pieces.Count;i++)
+            {
+                var p=world.Pieces[i];
+                if (p.Kind==PieceKind.Stump) Collar(p,eye);
+            }
+            collars.Flush();
             foreach (var group in batches) group.Flush();
             sprays.Flush();
         }
@@ -276,6 +363,7 @@ namespace EarthSandbox
             const int Capacity = 240;
             readonly Matrix4x4[] poses = new Matrix4x4[Capacity];
             readonly Vector4[] values = new Vector4[Capacity], cuts = new Vector4[Capacity];
+            readonly Vector4[] patterns = new Vector4[Capacity];
             readonly Mesh mesh;
             RenderParams settings;
             int count;
@@ -291,9 +379,10 @@ namespace EarthSandbox
                 };
             }
 
-            public void Push(Vector3 centre, Quaternion orientation, float length, Vector4 state,Vector4 slice=default)
+            public void Push(Vector3 centre, Quaternion orientation, float length, Vector4 state,Vector4 slice,Vector4 pattern)
             {
                 poses[count] = Matrix4x4.TRS(centre,orientation,Vector3.one*length);
+                patterns[count]=pattern;
                 cuts[count]=slice;
                 values[count++] = state;
                 if (count==Capacity) Flush();
@@ -304,6 +393,7 @@ namespace EarthSandbox
                 if (count == 0) return;
                 settings.matProps.SetVectorArray("_ESCanopy",values);
                 settings.matProps.SetVectorArray("_ESCut",cuts);
+                settings.matProps.SetVectorArray("_ESStand",patterns);
                 Graphics.RenderMeshInstanced(settings,mesh,0,poses,count);
                 count=0;
             }

@@ -68,6 +68,33 @@ public static class CheckFracture
         return $"hand 0.25s dy {dy:F3}m rise {rise:F3} m/s, 1.75s y {p.Position.y-at.y:F3} m";
     }
 
+    // Compare consistent views across LOD thresholds without moving the
+    // simulation. The two close positions point at the collar and the leader.
+    public static string Stand(int view)
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var w=g.World;
+        var p=w.Forest.Focal;
+        if (p==null || p.Removed) throw new Exception("No standing tree");
+        var basePoint=p.Origin-p.Node.up*(p.Size.y*.5f);
+        var apex=basePoint+p.Node.up*p.Size.y;
+        if (view==0) g.Eye.AtFire(w,basePoint+p.Node.up*.62f,p);
+        else if (view==1)
+            g.Eye.SetView(basePoint+new Vector3(1.36f,1.01f,-2.14f),basePoint+Vector3.up*.81f,46);
+        else if (view==2)
+            g.Eye.SetView(apex+new Vector3(-3.1f,.7f,-4.4f),apex-Vector3.up*p.Size.y*.26f,54);
+        else if (view==3) g.Eye.Visit(w,Lookout.Pines);
+        else if (view==4) g.Eye.Visit(w,Lookout.Pier);
+        else if (view==5) g.Eye.Visit(w,Lookout.Overview);
+        else
+        {
+            float distance=(view>7 ? 159 : 58)+(view%2==0 ? -.005f : .005f);
+            var along=new Vector3(-.83f,.56f,.23f).normalized;
+            g.Eye.SetView(p.Position+along*distance,p.Position,view>7 ? 13 : 18);
+        }
+        return $"tree {p.Id} at {basePoint:F2} height {p.Size.y:F2} eye {g.Eye.Position:F3} distance {Vector3.Distance(p.Position,g.Eye.Position):F3}";
+    }
+
     public static string Tree()
     {
         var g=Start();

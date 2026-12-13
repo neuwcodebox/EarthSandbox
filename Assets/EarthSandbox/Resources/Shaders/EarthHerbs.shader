@@ -14,6 +14,7 @@ Shader "EarthSandbox/Ground cover"
         #include "EarthCommon.hlsl"
         #include "SurfaceRoot.hlsl"
 
+        Texture2D _ESLitterMask;
         struct InputData
         {
             float3 position : POSITION;
@@ -49,6 +50,8 @@ Shader "EarthSandbox/Ground cover"
             float reed=smoothstep(.08,.42,hrel)*(1-smoothstep(.53,1.92,hrel))*smoothstep(.34,.76,lush);
             float cover=lerp(.61,1.16,_ESSeason.y)*(.71+.44*_ESSeason.z);
             float mass=cover*(lush*meadow*(1-smoothstep(.49,1.14,slope))+reed*.76);
+            float litter=_ESLitterMask.SampleLevel(sampler_ESTrails,root/384+.5,0).r;
+            mass*=1-.83*smoothstep(.45,.98,litter);
             float altered=saturate(1-disturbed*14);
             float4 heat=HeatAt(root);
             float4 air=AirAt(root);
@@ -92,16 +95,16 @@ Shader "EarthSandbox/Ground cover"
             p.y-=.013;
             o.rws=GetCameraRelativePositionWS(p);
             o.pos=TransformWorldToHClip(o.rws);
-            float straw=saturate(a.tint.r*.69+(.41-lush)*.82+smoothstep(.59,.94,_ESSeason.x)*.66
+            float straw=saturate((a.blade.w>1.5 ? 0 : a.tint.r)*.69+(.41-lush)*.82+smoothstep(.59,.94,_ESSeason.x)*.66
                 +(1-_ESSeason.z)*.27+heat.x*.92);
             float3 green=lerp(float3(.066,.105,.026),float3(.238,.264,.086),tuft.x);
             float3 gold=float3(.36,.201,.063)*(.66+.55*tuft.y);
             float3 alb=lerp(green,gold,smoothstep(.04,.97,straw));
             alb*=.74+.78*a.tint.g;
-            if (a.blade.w>1.5) alb*=float3(.67,.88,1.02);
+            if (a.blade.w>1.5) alb*=float3(.71,.84,.68);
             alb=lerp(alb,float3(.021,.014,.008),smoothstep(.012,.41,charred));
             o.colour=float4(alb,air.z);
-            o.stem=float4(height,a.blade.w,a.tint.g,charred);
+            o.stem=float4(height,a.blade.w,a.blade.w>1.5 ? a.tint.r : a.tint.g,charred);
             return o;
         }
         float4 Earth(Varyings i) : SV_Target
@@ -114,6 +117,14 @@ Shader "EarthSandbox/Ground cover"
             float wet=i.colour.a;
             float3 leaf=i.colour.rgb;
             leaf*=lerp(.47,1.13,sqrt(height))*lerp(1,.61,wet);
+            if (i.stem.y>1.5)
+            {
+                float flank=abs(i.stem.z);
+                float rib=1-smoothstep(.019,.121+fwidth(flank)*.52,flank);
+                float sideVeins=cos(47*height-4.8*flank);
+                leaf*=float3(.96,.97,.94)+rib*float3(.65,.44,.08)+.08*sideVeins-.15*flank;
+                upward=normalize(n+.65*float3(0,1,0));
+            }
             if (i.stem.y>.5 && i.stem.y<1.5)
                 leaf=lerp(leaf,float3(.329,.244,.103),smoothstep(.83,.99,height)*i.stem.z*(1-i.stem.w));
             float3 lit=SurfaceLight(leaf,upward,upward,i.rws,i.pos.xy,ao,wet*.31);

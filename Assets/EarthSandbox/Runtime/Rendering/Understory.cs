@@ -14,7 +14,9 @@ namespace EarthSandbox
         const int Patch=8;
         readonly Material material,gravel,occlusion;
         readonly Mesh coarse,detail,stones;
-        readonly Texture2D current,initial;
+        readonly Texture2D current,initial,litter;
+        Experiment stand;
+        float cover;
         readonly Matrix4x4[] poses=new Matrix4x4[240];
         readonly Matrix4x4[] close=new Matrix4x4[128];
         readonly Matrix4x4[] shoals=new Matrix4x4[64];
@@ -47,6 +49,13 @@ namespace EarthSandbox
             detail=PatchMesh(true);
             current=Ground("Contact field");
             initial=Ground("Undisturbed soil");
+            litter=new Texture2D(1024,1024,TextureFormat.R8,true,true)
+            {
+                name="Needle litter",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp
+            };
+            Shader.SetGlobalTexture("_ESLitterMask",litter);
+            Shader.SetGlobalTexture("_ESHeight",current);
+            Shader.SetGlobalTexture("_ESBed",initial);
             material.SetTexture("_ESHeight",current);
             material.SetTexture("_ESBed",initial);
             gravel.SetTexture("_ESHeight",current);
@@ -63,6 +72,12 @@ namespace EarthSandbox
 
         public void Draw(Experiment world,Vector3 eye)
         {
+            if (stand!=world || cover!=world.Forest.Cover)
+            {
+                stand=world;
+                cover=world.Forest.Cover;
+                world.Forest.Litter(litter);
+            }
             var b=world.Basin;
             if (Mathf.Max(Mathf.Abs(eye.x),Mathf.Abs(eye.z))>237 || eye.y-b.Height(eye.x,eye.z)>94) return;
             if (world!=last || reference!=world.Terrain.ReferenceRevision)
@@ -133,13 +148,36 @@ namespace EarthSandbox
                 var dir=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
                 var side=new Vector3(-dir.z,0,dir.x)*width;
                 int k=vertices.Count;
-                float start=species>1.5f ? .24f : 1;
-                float span=species>1.5f ? 1.63f : .61f;
+                if (species>1.5f)
+                {
+                    // Petiole, raised midrib and slightly twisted leaf margins.
+                    // Store the signed distance from the rib in the straw channel.
+                    float twist=Mathf.Sin(angle*11)*.44f;
+                    int steps=near ? 7 : 5;
+                    for (int j=0;j<=steps;j++)
+                    {
+                        float t=(float)j/steps;
+                        float u=Mathf.Clamp01((t-.21f)/.8f);
+                        float spread=.094f*(1-t)+1.68f*Mathf.Pow(Mathf.Sin(u*Mathf.PI),.68f);
+                        var mid=height*t*(Vector3.up*(1.52f-(.45f+.33f*tilt)*t*t)+dir*(tilt*(.54f+.46f*t)));
+                        for (int e=-1;e<=1;e++)
+                        {
+                            var edge=side*(e*spread)+Vector3.up*(width*spread*(-.32f*Mathf.Abs(e)+e*t*twist));
+                            tint.r=e;
+                            Point(root,mid+edge,t,species,tint);
+                            if (j==0 || e==1) continue;
+                            int p=vertices.Count-1;
+                            faces.Add(p-3); faces.Add(p); faces.Add(p-2);
+                            faces.Add(p-2); faces.Add(p); faces.Add(p+1);
+                        }
+                    }
+                    return;
+                }
                 Vector3 end=height*(Vector3.up+dir*tilt);
                 Vector3 fold=height*(Vector3.up*.61f+dir*(tilt*.23f));
-                Point(root,-start*side,0,species,tint);
-                Point(root, start*side,0,species,tint);
-                if (near && species<1.5f)
+                Point(root,-side,0,species,tint);
+                Point(root, side,0,species,tint);
+                if (near)
                 {
                     // The outer blades bow more than the vertical shoots.
                     float curl=.14f+tilt*(.41f+.12f*tint.g);
@@ -156,8 +194,8 @@ namespace EarthSandbox
                     }
                     return;
                 }
-                Point(root, fold-side*span,.58f,species,tint);
-                Point(root, fold+side*span,.58f,species,tint);
+                Point(root, fold-side*.61f,.58f,species,tint);
+                Point(root, fold+side*.61f,.58f,species,tint);
                 Point(root,end,1,species,tint);
                 faces.Add(k); faces.Add(k+2); faces.Add(k+1);
                 faces.Add(k+1); faces.Add(k+2); faces.Add(k+3);
@@ -284,6 +322,7 @@ namespace EarthSandbox
         {
             Object.Destroy(current);
             Object.Destroy(initial);
+            Object.Destroy(litter);
             Object.Destroy(coarse);
             Object.Destroy(detail);
             Object.Destroy(material);

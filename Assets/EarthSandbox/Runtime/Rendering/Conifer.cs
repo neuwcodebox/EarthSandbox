@@ -13,7 +13,7 @@ namespace EarthSandbox
         public const int Varieties = 5, Levels = 3;
         public readonly Mesh[] Meshes = new Mesh[Varieties * Levels];
         public readonly Material Material;
-        public readonly Mesh Sprig=MakeSprig();
+        public readonly Mesh Sprig=MakeSprig(), Collar=MakeCollar();
 
         public static float Diameter(int variety) => .024f + .0031f * variety;
 
@@ -28,7 +28,68 @@ namespace EarthSandbox
         {
             Object.Destroy(Material);
             Object.Destroy(Sprig);
+            Object.Destroy(Collar);
             foreach (Mesh mesh in Meshes) Object.Destroy(mesh);
+        }
+
+        // A low flare with cambium ridges that rise out of the litter. The
+        // shader bends only the outer tips onto the exact terrain triangle.
+        // Units here are trunk diameters. The buried root plate is separate.
+        static Mesh MakeCollar()
+        {
+            var rng=Random.CreateFromIndex(628);
+            var points=new List<Vector3>();
+            var uv=new List<Vector2>();
+            var normals=new List<Vector3>();
+            var data=new List<Color>();
+            var indices=new List<int>();
+            const int sides=6;
+            for (int i=0;i<7;i++)
+            {
+                float angle=(i+rng.NextFloat(-.32f,.32f))*(2*PI/7);
+                var radial=new Vector3(Cos(angle),0,Sin(angle));
+                var across=Vector3.Cross(Vector3.up,radial);
+                float length=rng.NextFloat(1.53f,2.68f);
+                float curl=rng.NextFloat(-.56f,.56f);
+                float rise=rng.NextFloat(.76f,1.56f);
+                float thickness=rng.NextFloat(.177f,.33f);
+                for (int k=0;k<=7;k++)
+                {
+                    float t=k/7f;
+                    float scale=thickness*(1-.92f*t);
+                    float x=.086f+length*(.28f*t+.72f*t*t);
+                    float y=rise*Pow(1-t,4.1f)+.065f*Sin(PI*t)-.103f*t-.13f*SmoothStep(0,1,(t-.62f)*2.64f);
+                    var p=radial*x+Vector3.up*y+across*(curl*t*t+.046f*Sin(8*t+i));
+                    float slope=4.1f*rise*Pow(1-t,3.1f)/(length*(.28f+1.44f*t));
+                    var outDir=(Vector3.up+radial*slope).normalized;
+                    int ring=points.Count;
+                    for (int j=0;j<=sides;j++)
+                    {
+                        float u=(float)j/sides;
+                        float a=u*2*PI;
+                        var normal=Cos(a)*across+Sin(a)*outDir;
+                        var offset=scale*(normal+(.26f*Sin(a)*SmoothStep(0,1,t*3))*outDir);
+                        points.Add(p+offset);
+                        normals.Add(normal);
+                        uv.Add(new Vector2(.52f*u+.21f*i,t*1.024f+.036f*i));
+                        data.Add(new Color(-1,Lerp(.88f,.53f,t),SmoothStep(0,1,t*1.65f),.018f));
+                        if (k==0 || j==sides) continue;
+                        int z=ring+j;
+                        int prev=z-sides-1;
+                        indices.Add(z); indices.Add(prev); indices.Add(z+1);
+                        indices.Add(z+1); indices.Add(prev); indices.Add(prev+1);
+                    }
+                }
+            }
+            var mesh=new Mesh { name="Root collar" };
+            mesh.SetVertices(points);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0,uv);
+            mesh.SetColors(data);
+            mesh.SetTriangles(indices,0);
+            mesh.bounds=new Bounds(Vector3.zero,Vector3.one*8);
+            mesh.UploadMeshData(true);
+            return mesh;
         }
 
         static Mesh MakeSprig()
@@ -101,32 +162,37 @@ namespace EarthSandbox
             }
 
             int sides = level == 0 ? 11 : level == 1 ? 7 : 4;
-            int rings = level == 0 ? 6 : 2;
+            int rings = level == 0 ? 11 : 3;
             for (int j = 0; j < sides; j++)
             {
                 for (int k = 0; k <= rings; ++k)
                 {
-                    float h = (float)k/rings;
-                    float radius = width * (.495f - .46f*h + (k == 0 ? .177f : 0));
+                    float h=(float)k/rings;
+                    h=level==0 ? h*(.2f+h*.8f) : h;
+                    float radius=width*(.497f-.46f*h+.25f*Exp(-29*h));
                     for (int s = 0; s <= 1; s++)
                     {
                         float u = (j+s)/(float)sides;
                         Vector3 outward = new Vector3(Cos(u*2*PI),0,Sin(u*2*PI));
-                        Vertex(outward*radius + Vector3.up*h, outward, u, h*7.2f, 0, Lerp(.51f,.93f,h*3),0,h);
+                        float ridge=1+(.043f+.091f*Exp(-34*h))*Sin(u*8*PI+.34f*variety+h*7);
+                        Vertex(outward*(radius*ridge)+Vector3.up*h,outward,u,h*7.2f,0,Lerp(.47f,.93f,h*4),0,h);
                     }
                     if (k > 0) Strip();
                 }
             }
 
-            int whorls = level == 0 ? 17 : level == 1 ? 14 : 8;
+            // Consume exactly the same random stream for all levels. Distant
+            // trees retain selected whorls on the same bearings as the close mesh.
+            const int whorls=17;
             float phase = 0;
             for (int w = 0; w < whorls; w++)
             {
                 float t = (w+rng.NextFloat(0,.53f))/whorls;
                 float height = Lerp(start,.985f,t);
-                float reach = (.055f + (branch-.055f)*Pow(1-t,taper)) * (level == 2 ? 1.07f : 1);
+                float spread=1+.119f*Sin(18*t+3*variety)+.092f*Sin(7*t+variety);
+                float reach=(.039f+(branch-.039f)*Pow(1-t,taper))*spread;
                 float tilt = slope*(1-t) + .6f*t*t + .31f*Pow(t,6);
-                int count = level == 0 ? rng.NextInt(6,10) : level == 1 ? 6 : 4;
+                int count = rng.NextInt(6,10);
                 phase += rng.NextFloat(.65f,2.5f);
                 for (int j = 0; j < count; j++)
                 {
@@ -140,19 +206,22 @@ namespace EarthSandbox
                     Vector3 root = Vector3.up*(height+rng.NextFloat(-.02f,.02f));
                     float blue = rng.NextFloat(.85f,1.05f);
                     float roll = rng.NextFloat(-.67f,.67f);
-                    int sheets = level == 0 || (level == 1 && j%2==0) ? 2 : 1;
+                    bool retain=level==0 || (level==1 ? ((w+j)%4!=1) : (w%2==0 && j%2==0));
+                    const int sheets=2;
                     for (int face = 0; face < sheets; face++)
                     {
                         float phi = roll + face*1.29f;
                         Vector3 side = across*Cos(phi) + Vector3.up*Sin(phi);
-                        float amplitude = level == 0 ? .56f : level == 1 ? .715f : 1.04f;
+                        float amplitude = level == 0 ? .56f : level == 1 ? .692f : 1.03f;
                         float half = amplitude*l*(face==0 ? 1 : .73f);
                         Vector2 tile = new Vector2(rng.NextInt(2),rng.NextInt(2))*.5f;
+                        if (!retain || face==1 && (level==2 || level==1 && j%3!=0)) continue;
                         int steps = level == 0 ? 3 : 1;
                         for (int k = 0; k <= steps; ++k)
                         {
                             float u = k/(float)steps;
-                            Vector3 axis = root + dir*(u*l) - Vector3.up*(.10f*Sin(PI*u)*l);
+                            Vector3 axis=root+dir*(u*l)-Vector3.up*(.138f*Sin(PI*u)*l);
+                            axis+=across*(u*u*roll*.26f*l);
                             for (int s = 0; s <= 1; s++)
                             {
                                 Vector3 n = Vector3.up*.76f + outDir*.57f + (s*2-1)*side*.58f;

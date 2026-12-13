@@ -73,7 +73,7 @@ namespace EarthSandbox
             Lake = Make("EarthWater");
             Liquid=WaterSurface.Inland();
             Ocean=WaterSurface.Offshore();
-            foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark" })
+            foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark", "Litter" })
             {
                 Shader.SetGlobalTexture("_ES" + key, Resources.Load<Texture2D>("Surface/" + key));
                 Shader.SetGlobalTexture("_ES" + key + "N", Resources.Load<Texture2D>("Surface/" + key + "Normal"));

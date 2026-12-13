@@ -8,10 +8,12 @@ Shader "EarthSandbox/Conifers"
         HLSLINCLUDE
         #pragma target 4.5
         #include "EarthCommon.hlsl"
+        #include "SurfaceRoot.hlsl"
 
         UNITY_INSTANCING_BUFFER_START(Forest)
             UNITY_DEFINE_INSTANCED_PROP(float4, _ESCanopy)
             UNITY_DEFINE_INSTANCED_PROP(float4, _ESCut)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _ESStand)
         UNITY_INSTANCING_BUFFER_END(Forest)
         Texture2D _Pine, _ESBark, _ESBarkN;
         SamplerState sampler_Pine, sampler_ESBark;
@@ -32,7 +34,7 @@ Shader "EarthSandbox/Conifers"
             float2 uv : TEXCOORD2;
             float4 leaf : TEXCOORD3;
             nointerpolation float4 state : TEXCOORD4;
-            nointerpolation float shade : TEXCOORD5;
+            nointerpolation float2 variation : TEXCOORD5;
             nointerpolation float4 segment : TEXCOORD6;
         };
 
@@ -43,17 +45,39 @@ Shader "EarthSandbox/Conifers"
             float3 centre = GetAbsolutePositionWS(TransformObjectToWorld(0));
             o.state = UNITY_ACCESS_INSTANCED_PROP(Forest, _ESCanopy);
             o.segment = UNITY_ACCESS_INSTANCED_PROP(Forest, _ESCut);
-            o.shade = Hash21(centre.xz*.264);
-            o.rws = TransformObjectToWorld(a.position);
+            float4 stand=UNITY_ACCESS_INSTANCED_PROP(Forest, _ESStand);
+            float shade=Hash21(stand.xy*.264);
+            o.variation=float2(shade,stand.z);
+            float3 p=a.position;
+            // Apply asymmetry in the original stem frame, even after fracture.
+            if (a.tint.x>.5)
+            {
+                float breadth=.79+.48*Hash21(stand.yx*.378);
+                float sector=dot(p.xz,float2(cos(shade*6.28),sin(shade*6.28)));
+                p.xz*=breadth*clamp(1+sector*1.16,.81,1.19);
+                p.y+=a.tint.z*(shade-.51)*.41*length(p.xz);
+            }
+            o.rws=TransformObjectToWorld(p);
             float h = a.tint.w;
+            if (stand.w>.5)
+            {
+                float2 slope;
+                float cut;
+                float bed=ContactHeight(GetAbsolutePositionWS(o.rws).xz,slope,cut);
+                float3 offset=TransformObjectToWorldDir(float3(p.x,0,p.z),false);
+                float reach=.14+length(offset.xz)*1.16;
+                o.rws.y+=clamp(bed-centre.y-offset.y,-reach,reach)*a.tint.z;
+            }
             float gust = dot(centre.xz,float2(.25,.37)) + _ESView.x * 2.67;
-            float sway = .48 + .23 * sin(gust*.53) + .14 * sin(gust * 1.37 + o.shade*3);
+            float sway = .48 + .23 * sin(gust*.53) + .14 * sin(gust * 1.37 + shade*3);
             float4 response=MotionAt(centre.xz);
             if (o.segment.z==0) o.rws+=response.xyz;
             float2 wind = AirAt(centre.xz).xy*.081+response.xz*4.9+response.w*float2(cos(gust),sin(gust))*.21;
             wind /= max(1,length(wind)*.70);
             o.rws.xz += wind * h*h * sway * (o.segment.z==0 ? 1 : .052);
-            o.rws.y += (sin(8*_ESView.x + centre.x + 46*h)*.084 + sway*.064)*a.tint.z*length(wind);
+            float flutter=sin(8*_ESView.x+stand.x+46*h)*.084+sway*.064;
+            if (a.tint.x>.5)
+                o.rws.y+=flutter*a.tint.z*length(wind)*(o.segment.z==0 ? 1 : .24);
             o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
             o.uv = a.uv;
@@ -63,6 +87,12 @@ Shader "EarthSandbox/Conifers"
 
         float4 Coverage(Varyings i)
         {
+            // One complementary screen-door mask for colour, depth and shadows.
+            if (i.variation.y!=0)
+            {
+                float dither=frac(52.982*frac(dot(floor(i.pos.xy),float2(.06711056,.00583715))));
+                clip(i.variation.y>0 ? i.variation.y-dither : dither+i.variation.y);
+            }
             if (i.segment.z>.5)
             {
                 // A severed trunk has a convex mesh of its own. Carry only those
@@ -81,7 +111,7 @@ Shader "EarthSandbox/Conifers"
                 float cutoff = lerp(.38,.26,saturate(length(i.rws)/140));
                 float charred=smoothstep(.2,.88,i.state.x);
                 float loss=smoothstep(.035,.69,i.leaf.w-i.state.x);
-                float shed=charred*(.19+.92*Hash21(floor(i.uv*14)+i.shade+floor(i.leaf.w*13)))*(1-loss);
+                float shed=charred*(.19+.92*Hash21(floor(i.uv*14)+i.variation.x+floor(i.leaf.w*13)))*(1-loss);
                 clip(c.a-cutoff-max(shed,(1-saturate(i.state.w*2))*.77));
             }
             return c;
@@ -97,17 +127,25 @@ Shader "EarthSandbox/Conifers"
             float trans = 0;
             if (i.leaf.x > .5)
             {
-                float3 variation = lerp(float3(.67,1.02,.79), float3(1.31,1.26,.72),i.shade);
+                float3 variation = lerp(float3(.67,1.02,.79), float3(1.31,1.26,.72),i.variation.x);
                 col = tex.rgb * variation * lerp(.33,1.37,ao);
-                col = lerp(col,col*float3(2.31,.79,.34),smoothstep(.62,.81,_ESSeason.x)*i.shade);
+                col = lerp(col,col*float3(2.31,.79,.34),smoothstep(.62,.81,_ESSeason.x)*i.variation.x);
                 float green = saturate((tex.g-tex.r)*25+.31);
                 float light = dot(normalize(i.rws),_Sunward);
                 trans = (.19+.66*pow(saturate(light),4))*ao*green;
             }
             else
             {
-                col = _ESBark.Sample(sampler_ESBark,i.uv).rgb * 1.12;
-                float2 d = _ESBarkN.Sample(sampler_ESBark,i.uv).xy*2-1;
+                float2 bark=i.uv+float2(0,i.variation.x*3.1);
+                col=_ESBark.Sample(sampler_ESBark,bark).rgb*1.34;
+                float2 d=_ESBarkN.Sample(sampler_ESBark,bark).xy*2-1;
+                float split=CloudNoise(bark*float2(.124,.07),.62).r;
+                float low=1-smoothstep(.016,.145,i.leaf.w);
+                float moss=smoothstep(.48,.79,split+.11*(.5-d.y))*low;
+                float3 green=col.g*float3(.73,1.23,.29)+float3(.013,.021,.007);
+                col=lerp(col,green,.65*moss);
+                col*=lerp(.84,1.11,i.variation.x);
+                if (i.leaf.x<-.5) col*=float3(.81,.77,.69);
                 nn = normalize(n + float3(-n.z*d.x,d.y,n.x*d.x));
             }
             float wet = saturate(max(i.state.y,AirAt(GetAbsolutePositionWS(i.rws).xz).z));

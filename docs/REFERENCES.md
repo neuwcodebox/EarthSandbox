@@ -109,6 +109,7 @@
 | Granite | [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) |
 | Meadow | [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) |
 | Moss | [Coast Sand Rocks 02](https://polyhaven.com/a/coast_sand_rocks_02) |
+| Litter | [Forest Ground 03](https://polyhaven.com/a/forrest_ground_03) |
 | Scree | [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) |
 | Bark | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) |
 | Timber | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) |
