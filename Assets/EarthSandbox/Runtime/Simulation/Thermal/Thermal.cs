@@ -91,7 +91,7 @@ namespace EarthSandbox
                 fertility=(.38f+.62f*patch)*(.48f+world.Forest.Cover*.52f);
                 if (world.Settlement.Cleared(point.x,point.z)) fertility=0;
             }
-            float damp=Max(air.z,basin.BankWetness[i]/255f);
+            float damp=Max(weather.Roofs.Outlet(i)>=0 ? 0 : air.z,basin.BankWetness[i]/255f);
             return new HeatState(ambient,Max(damp,.061f+.173f*weather.State.Humidity),fertility);
         }
 
@@ -190,7 +190,9 @@ namespace EarthSandbox
             {
                 Piece p=world.Pieces[i];
                 if (p.Heated || p.Removed || p.InWater || (!rained && p.Damp.State.x<=0)) continue;
-                var air=weather.At(p.Support==Fixing.Rooted ? p.Origin : p.Position);
+                var place=p.Support==Fixing.Rooted ? p.Origin : p.Position;
+                var air=weather.At(place);
+                if (p.Support!=Fixing.Rooted && weather.Roofs.Overhead(place)) air.z=air.w=0;
                 float old=p.Moisture;
                 float target=Max(.05f+.12f*weather.State.Humidity,air.z);
                 p.Moisture=MoveTowards(old,target,air.w*.26f+.009f);
@@ -222,6 +224,7 @@ namespace EarthSandbox
             float floor=basin.Height(p.x,p.z);
             float ambient=weather.Ambient(p);
             var air=weather.At(p);
+            if (air.w>0 && weather.Roofs.Outlet(i)>=0) air.w=0;
             Vector2 wind=new Vector2(air.x,air.y);
             float speed=wind.magnitude;
             bool was=c.Heat.Burning;

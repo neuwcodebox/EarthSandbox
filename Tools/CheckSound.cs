@@ -16,10 +16,34 @@ public static class CheckSound
         g.Generate(WorldOptions.Default);
         g.Clock.Pause(true);
         var w=g.World;
-        Examples.Begin(g,example);
-        var ear=g.Eye.Position;
-        if (tag=="Dive") ear=w.Basin.Lake+new Vector3(-2,-1.1f,-7);
-        var right=g.Eye.Lens.transform.right;
+        Vector3 ear,right;
+        if (tag.StartsWith("Rain") || tag=="Pane" || tag=="Steel")
+        {
+            var cabin=w.Settlement;
+            var axis=cabin.Axes[0];
+            if (tag.StartsWith("Rain"))
+            {
+                w.Weather.Set(new Vector2(8,3),1,1);
+                float z=tag=="RainInside" ? -.56f : -7;
+                ear=cabin.Plots[0]+axis*new Vector3(-1.55f,1.58f,z);
+                if (w.Weather.Roofs.Overhead(ear)!=(tag=="RainInside")) throw new Exception("Overhead check");
+            }
+            else
+            {
+                var at=tag=="Pane" ? cabin.FrontWindow.Position : cabin.Column.Position;
+                ear=at+axis*new Vector3(1.77f,.91f,-4.16f);
+                var impact=new Intervention(Tool.Stone,at+axis*new Vector3(0,.3f,-3.45f),tag=="Pane" ? .125f : .477f)
+                    {Direction=axis*Vector3.forward*14};
+                w.Actions.Submit(impact);
+            }
+            right=axis*Vector3.right;
+        }
+        else
+        {
+            Examples.Begin(g,example);
+            ear=tag=="Dive" ? w.Basin.Lake+new Vector3(-2,-1.1f,-7) : g.Eye.Position;
+            right=g.Eye.Lens.transform.right;
+        }
         var bus=new AudioBus(g.Sounds.Library);
         var field=new Hearing(bus);
         var cues=new HashSet<int>();
@@ -69,6 +93,15 @@ public static class CheckSound
         foreach (var v in block) if (v!=0) throw new Exception("Uncancelled cue");
         File.WriteAllText("Artifacts/Field"+tag+".csv",notes.ToString());
         return $"{tag}: {w.Events.Count} emissions, {field.Direct}+{field.Echoes} direct+reflected, pending {field.Pending} dropped {field.Absorbed}/{bus.Rejected}, peak {peak:F3}, rms {Math.Sqrt(square*2/size):F4}";
+    }
+
+    public static async Task<string> Cabin()
+    {
+        var log=new StringBuilder();
+        foreach (var tag in new[]{"RainInside","RainOutside","Pane","Steel"})
+            log.AppendLine(await Record(tag,default,tag.StartsWith("Rain") ? 398 : 155));
+        File.WriteAllText("Artifacts/CabinAudio.txt",log.ToString());
+        return log.ToString();
     }
 
     public static async Task<string> Mixes()

@@ -23,6 +23,7 @@ namespace EarthSandbox
         public const int Interval = 4, N = Basin.Span/Interval+1, Stride = 4;
         public NativeArray<float4> Air, WaterWind;
         public WeatherState State;
+        public readonly RainCover Roofs=new RainCover();
         public double RainVolume { get; private set; }
         public long Revision { get; private set; }
         readonly Basin basin;
@@ -93,7 +94,7 @@ namespace EarthSandbox
             if (State.Rain < .01f && State.ShowerTime<=0) return;
             new Collect
             {
-                Air = Air, Columns = basin.Water.Cells, Sum = tally, Dt = Stride*dt
+                Air = Air, Columns = basin.Water.Cells, Route=Roofs.Route, Sum = tally, Dt = Stride*dt
             }.Run();
             RainVolume += tally[0];
         }
@@ -206,6 +207,7 @@ namespace EarthSandbox
         {
             [ReadOnly] public NativeArray<float4> Air;
             public NativeArray<Column> Columns;
+            [ReadOnly] public NativeArray<int> Route;
             [WriteOnly] public NativeArray<double> Sum;
             public float Dt;
             public void Execute()
@@ -217,9 +219,11 @@ namespace EarthSandbox
                     float4 c = Air[((x+2)/Interval)+((z+2)/Interval)*N];
                     if (c.w<.001f) continue;
                     int i = x + z*Basin.Side;
+                    int outlet=Route[i]-1;
+                    if (outlet>=0) i=outlet;
                     var v = Columns[i];
                     // Accelerated shower. Soil first absorbs the film, then sheds part of the rainfall.
-                    float runoff = v.Depth>.001f ? 1 : .48f*smoothstep(.74f,1,c.z);
+                    float runoff = outlet>=0 || v.Depth>.001f ? 1 : .48f*smoothstep(.74f,1,c.z);
                     if (runoff<=0) continue;
                     float old = v.Depth;
                     v.Depth += Dt*.00047f*runoff*c.w;
@@ -252,6 +256,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            Roofs.Dispose();
             if (Air.IsCreated) Air.Dispose();
             if (WaterWind.IsCreated) WaterWind.Dispose();
             if (dust.IsCreated) dust.Dispose();

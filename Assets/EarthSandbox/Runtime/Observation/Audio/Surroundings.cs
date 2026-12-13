@@ -87,6 +87,16 @@ namespace EarthSandbox
                 Roar=.25f*fire,
                 FlowPan=pan,FirePan=firePan
             };
+            if (!underwater && weather.Roofs.Overhead(ear))
+            {
+                mix.Wind*=.24f;
+                mix.Birds*=.47f;
+                mix.Surf*=.46f;
+                mix.Stream*=.45f;
+                mix.Bank*=.57f;
+                mix.Rain*=.29f;
+                mix.Roof=rain*.39f;
+            }
             if (underwater)
             {
                 mix.Birds=mix.Hearth=0;

@@ -326,6 +326,104 @@ public static class CheckVillage
         return $"excavating #{p.Id} {p.Position} eye {g.Eye.Position}";
     }
 
+    // Run just the rainfall source, before any lateral flow can bring water
+    // back under a cabin, and check its ledger independently of the solver.
+    public static string Gutter()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var report=new StringBuilder();
+        foreach (int seed in new[]{1729,4283,6021})
+        {
+            var options=WorldOptions.Default;
+            options.Seed=seed;
+            options.Settlement=1;
+            g.Generate(options);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var grid=w.Basin.Water;
+            var air=w.Weather;
+            double initial=grid.Volume();
+            var before=grid.Cells.ToArray();
+            air.Set(new Vector2(4,2),1,1);
+            for (int tick=1;tick<=32;tick++) air.Step(tick,SimulationClock.StepSeconds);
+            var expected=new int[before.Length];
+            int roofs=0,max=0;
+            for (int k=0;k<before.Length;k++)
+            {
+                int outlet=air.Roofs.Outlet(k);
+                if (outlet<0) continue;
+                if (grid.Cells[k].Depth!=before[k].Depth) throw new Exception($"Rain under roof {seed} {k}");
+                max=Mathf.Max(max,++expected[outlet]);
+                roofs++;
+            }
+            double delivered=0;
+            for (int k=0;k<expected.Length;k++)
+            {
+                if (expected[k]==0) continue;
+                double amount=grid.Cells[k].Depth-before[k].Depth;
+                if (amount<=0 || air.Roofs.Outlet(k)>=0) throw new Exception("Missing eave "+k);
+                delivered+=amount;
+            }
+            double error=grid.Volume()-initial-air.RainVolume;
+            if (Math.Abs(error)>.0001 || roofs<1 || max<2) throw new Exception("Discrepant runoff");
+            report.AppendLine($"{seed} runoff {roofs} cells, max concentration {max}, added {air.RainVolume:F4}, outlets {delivered:F5} m3, residual {error:E3} m3");
+        }
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        return report.ToString();
+    }
+
+    public static string Cover()
+    {
+        var w=Object.FindAnyObjectByType<SandboxGame>().World;
+        var a=w.Weather;
+        var s=w.Settlement;
+        if (s.Plots.Length==0) throw new Exception("Choose a world with a cabin");
+        var origin=s.Plots[0];
+        var dir=s.Axes[0];
+        var here=origin+dir*new Vector3(-1.55f,1.58f,-.56f);
+        var away=origin+dir*new Vector3(-1.55f,1.58f,-7);
+        bool inside=a.Roofs.Overhead(here);
+        bool outside=a.Roofs.Overhead(away);
+        int inner=Basin.Cell(here.x,here.z);
+        int drain=a.Roofs.Outlet(inner);
+        Vector2 outlet=drain>=0 ? Basin.XZ(drain) : default;
+        Vector3 local=Quaternion.Inverse(dir)*(new Vector3(outlet.x,origin.y,outlet.y)-origin);
+        int seats=0,exposed=0;
+        double table=0,steps=0;
+        foreach (var p in w.Pieces.All)
+        {
+            if (p.Removed || !p.Wood || p.Finish==Finishing.Natural) continue;
+            var pos=Quaternion.Inverse(dir)*(p.Position-origin);
+            if (Mathf.Abs(pos.x)>4 || pos.z>3 || pos.z< -10) continue;
+            if (pos.z< -4)
+            {
+                exposed++;
+                steps+=p.Moisture;
+            }
+            if (pos.z> -2.1f && Mathf.Abs(pos.x)<2.9f && pos.y>.024f && pos.y<1.1f)
+            {
+                seats++;
+                table+=p.Moisture;
+            }
+        }
+        int cells=0,recaptured=0;
+        for (int i=0;i<Basin.Side*Basin.Side;i++)
+        {
+            int j=a.Roofs.Outlet(i);
+            if (j<0) continue;
+            cells++;
+            if (a.Roofs.Outlet(j)>=0) recaptured++;
+        }
+        table/=Math.Max(1,seats);
+        steps/=Math.Max(1,exposed);
+        string message=$"{w.Tick} inside {inside} outside {outside} drain {drain} local {local:F2} redirected {cells} to covered {recaptured} table {seats} wet {table:F3} stair {exposed} wet {steps:F3} input {a.RainVolume:F4}";
+        if (w.Settlement.Footing.Attached && (!inside || outside || drain<0 || local.z<3 || recaptured>0 ||
+            w.Tick>290 && a.State.Rain>.98f && (seats<1 || exposed<1 || table>.25 || steps<.81)))
+            throw new Exception(message);
+        return message;
+    }
+
     public static string Status()
     {
         var w=Object.FindAnyObjectByType<SandboxGame>().World;

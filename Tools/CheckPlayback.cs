@@ -37,7 +37,7 @@ public static class CheckPlayback
         public Quaternion Rotation;
         public bool Removed;
         public Fixing Support;
-        public float Kelvins,Char,Burn,Damage;
+        public float Kelvins,Char,Burn,Damage,Moisture;
         public Piece.Stain Wet;
     }
     sealed class State
@@ -49,6 +49,7 @@ public static class CheckPlayback
         public readonly float[] Ground,Bed,Foam,Layer;
         public readonly Column[] Columns;
         public readonly byte[] Damp;
+        public readonly int[] Runoff;
         public readonly Part[] Pieces;
         public readonly Signal[] Events;
         public readonly Reading? Gauge;
@@ -63,6 +64,8 @@ public static class CheckPlayback
             Ground=w.Basin.Ground.ToArray();
             Bed=w.Basin.Water.Bed.ToArray();
             Damp=w.Basin.BankWetness.ToArray();
+            Runoff=new int[Damp.Length];
+            for (int i=0;i<Runoff.Length;i++) Runoff[i]=w.Weather.Roofs.Outlet(i);
             Columns=w.Basin.Water.Cells.ToArray();
             Foam=w.Aeration.Foam.ToArray();
             Layer=w.Sediment.LayerDepth.ToArray();
@@ -94,7 +97,7 @@ public static class CheckPlayback
             {
                 var p=w.Pieces[i];
                 Pieces[i]=new Part {Position=p.Position,Rotation=p.Rotation,Support=p.Support,
-                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,Crack=p.PaneCrack,Wet=p.Damp,
+                    Removed=p.Removed,Size=p.Size,Kelvins=p.Temperature,Char=p.Char,Burn=p.Heat.Flame,Damage=p.Damage,Moisture=p.Moisture,Crack=p.PaneCrack,Wet=p.Damp,
                     Velocity=p.Mobile?p.Body.linearVelocity:default};
             }
         }
@@ -124,7 +127,7 @@ public static class CheckPlayback
                 var b=w.Pieces[i];
                 if (a.Removed!=b.Removed || b.Removed==b.Node.gameObject.activeSelf ||
                     a.Support!=b.Support || a.Size!=b.Size || a.Kelvins!=b.Temperature || a.Char!=b.Char || a.Burn!=b.Heat.Flame ||
-                    a.Damage!=b.Damage || a.Crack!=b.PaneCrack || !a.Wet.Equals(b.Damp) || Vector3.Distance(a.Position,b.Position)>.0001f ||
+                    a.Damage!=b.Damage || a.Moisture!=b.Moisture || a.Crack!=b.PaneCrack || !a.Wet.Equals(b.Damp) || Vector3.Distance(a.Position,b.Position)>.0001f ||
                     Mathf.Abs(Quaternion.Dot(a.Rotation,b.Rotation))<.999998f)
                     throw new Exception($"pose {Tick} #{i}/{b.Kind} {a.Removed}/{b.Removed} {a.Support}/{b.Support} {a.Position:F4}/{b.Position:F4} heat {a.Kelvins}/{b.Temperature}, damage {a.Damage}/{b.Damage}");
                 if (full && !w.ReadOnly && !b.Removed && a.Support==Fixing.Free &&
@@ -139,6 +142,7 @@ public static class CheckPlayback
                 if (basin.Ground[i]!=Ground[i]) throw new Exception($"ground {Tick} #{i}");
             for (int i=0;i<Columns.Length;i++)
             {
+                if (Runoff[i]!=w.Weather.Roofs.Outlet(i)) throw new Exception($"roof outlet {Tick} #{i}");
                 if (Damp[i]!=basin.BankWetness[i]) throw new Exception($"bank {Tick} #{i}");
                 if (Bed[i]!=basin.Water.Bed[i]) throw new Exception($"bed {Tick} #{i}");
                 var a=Columns[i];
@@ -174,6 +178,11 @@ public static class CheckPlayback
             if (tag=="forest") Examples.Begin(g,Example.Wildfire);
             if (tag=="quake") Examples.Begin(g,Example.Quake);
             if (tag=="cover") Examples.Begin(g,Example.Immersion);
+            if (tag=="lodge")
+            {
+                w.Weather.Set(new Vector2(9,5),1,1);
+                w.Actions.Submit(new Intervention(Tool.Dig,w.Settlement.Footing.Origin,1.93f,3.73f));
+            }
             if (tag=="glass")
             {
                 var pane=w.Settlement.FrontWindow;
@@ -259,6 +268,7 @@ public static class CheckPlayback
         return result;
     }
 
+    public static Task<string> Lodge()=>Compare("lodge",1729,new[]{0,2,23,42,63,90,121,167,207,217,245,299,300,341,409,490},300);
     public static Task<string> Glass()=>Compare("glass",4283,new[]{0,11,14,15,16,18,23,34,49,60,69,79,93,126,160},60);
     public static Task<string> Pier()=>Compare("pier",1729,new[]{0,7,23,29,39,60,61,99,120,139,164,224},60);
     public static Task<string> Quake()=>Compare("quake",4283,new[]{0,2,9,21,41,60,77,120,143,190,210,298},120);

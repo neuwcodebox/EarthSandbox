@@ -96,6 +96,7 @@ namespace EarthSandbox
             Shader.SetGlobalVector("_ESFall",new Vector4(state.Fall.x,state.Fall.y,state.ShowerGround,deck));
             Shader.SetGlobalVector("_ESSky",new Vector4(state.Humidity,rainAtEye,state.Background.x,state.Background.y));
             bool show = prime || state.Rain>.005f || state.ShowerTime>0;
+            if (show) air.Roofs.Present(eye);
             if (show != shower.activeSelf) shower.SetActive(show);
         }
 

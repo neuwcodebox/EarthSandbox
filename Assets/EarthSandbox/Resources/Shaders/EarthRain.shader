@@ -16,6 +16,8 @@ Shader "EarthSandbox/Showers"
             #pragma vertex Vert
             #pragma fragment Rain
             #include "EarthCommon.hlsl"
+            int _ESRoofCount;
+            float4 _ESRoof[32],_ESRoofU[32],_ESRoofV[32];
             struct Varyings
             {
                 float4 pos : SV_POSITION;
@@ -40,6 +42,13 @@ Shader "EarthSandbox/Showers"
                 float radius=length(p.xz-_ESShower.xy-_ESFall.xy*descent)/max(3,_ESShower.z);
                 float local=_ESShower.w*(1-smoothstep(.47,1,radius))*smoothstep(0,.13,descent);
                 float drops=max(local,_ESCloud.w*(1-smoothstep(270,613,p.y)));
+                [loop] for (int k=0;k<_ESRoofCount;k++)
+                {
+                    float3 d=p-_ESRoof[k].xyz;
+                    float4 u=_ESRoofU[k],v=_ESRoofV[k];
+                    if (d.y>dot(d.xz,float2(u.w,v.w))+.1) continue;
+                    if (abs(dot(d.xz,u.xy))<u.z && abs(dot(d.xz,v.xy))<v.z) drops=0;
+                }
                 float3 vel = float3(air.x*.39,-7-2*seed.x,air.y*.39);
                 float width = .008+length(rws)*.0013;
                 float3 side = normalize(cross(rws,vel));

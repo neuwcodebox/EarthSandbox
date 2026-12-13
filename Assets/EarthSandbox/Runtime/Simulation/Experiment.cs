@@ -61,6 +61,7 @@ namespace EarthSandbox
                 Sediment = new Sediment(Basin,Terrain);
                 Surface = new WaterSurface(this, view);
                 Fracture = new Fracture(this);
+                Weather.Roofs.Refresh(Pieces);
                 Dynamics = new Dynamics(this);
                 Thermal = new Thermal(this);
                 Actions = new Actions(this);
@@ -96,6 +97,7 @@ namespace EarthSandbox
             Physics.Simulate(dt);
             Costs?.Mark(Stage.PhysX);
             Dynamics.After();
+            Weather.Roofs.Refresh(Pieces);
             Costs?.Mark(Stage.Contacts);
             Basin.Flow(dt,Incoming);
             Aeration.Step(tick,Events,start);

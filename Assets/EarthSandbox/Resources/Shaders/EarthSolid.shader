@@ -74,7 +74,8 @@ Shader "EarthSandbox/Jointed rock and wood"
             float variation = _ESFinish.y;
             float4 water = WaterAt(world.xz);
             float wet = smoothstep(-.16,.023,water.x-world.y-4*saturate(-water.y));
-            wet = max(wet,AirAt(world.xz).z);
+            // Built pieces retain their own rain exposure under moving roofs.
+            if (_ESDetail.x<.5) wet = max(wet,AirAt(world.xz).z);
             float3 col, slope;
             float ao = 1;
             float2 q = p.xz + p.y * float2(.52,.19) + variation * 5;

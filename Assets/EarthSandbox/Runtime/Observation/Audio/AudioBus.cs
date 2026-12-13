@@ -7,13 +7,13 @@ namespace EarthSandbox
     {
         public int Epoch;
         public float When,Volume,Impacts,Ambient,Speed,Water;
-        public float Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Dive;
+        public float Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Dive,Roof;
         public float FlowPan,FirePan;
 
         public readonly float Level(Sound loop) => loop switch
         {
             Sound.Birds=>Birds, Sound.Stream=>Stream, Sound.Bank=>Bank, Sound.Rain=>Rain, Sound.Hearth=>Hearth,
-            Sound.Wind=>Wind, Sound.Surf=>Surf, Sound.Roar=>Roar, Sound.Submerged=>Dive, _=>0
+            Sound.Wind=>Wind, Sound.Surf=>Surf, Sound.Roar=>Roar, Sound.Submerged=>Dive, Sound.TinRoof=>Roof, _=>0
         };
 
         public readonly float Pan(Sound loop) => loop switch

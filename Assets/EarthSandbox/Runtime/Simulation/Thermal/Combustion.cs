@@ -67,6 +67,7 @@ namespace EarthSandbox
             }
             bool before=p.Heat.Burning;
             float previousChar=p.Char;
+            if (air.w>0 && weather.Roofs.Overhead(pos)) air.w=0;
             float coefficient=p.Wood ? 1 : p.Kind==PieceKind.Metal ? .91f : .78f;
             float steam=HeatTransfer.Advance(ref p.Heat,amount,Dt,ambient,weather.State.Humidity,
                 wind.magnitude,air.w,immersed,HeatTransfer.BurnTime(p),coefficient);

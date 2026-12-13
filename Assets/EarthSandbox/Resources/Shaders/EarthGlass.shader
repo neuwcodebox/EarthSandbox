@@ -140,7 +140,7 @@ Shader "EarthSandbox/Window panes"
             {
                 float3 w=GetAbsolutePositionWS(i.rws);
                 float3 v=normalize(i.rws);
-                float wet=max(_ESFinish.z,AirAt(w.xz).z);
+                float wet=max(_ESFinish.z,AirAt(w.xz).w*.51);
                 float2 u=i.panel;
                 float dust=Noise(u*43)*.27+Noise(u*2)*.73;
                 float runnel=Noise(u*float2(49,7)+float2(0,_ESView.x*.61));

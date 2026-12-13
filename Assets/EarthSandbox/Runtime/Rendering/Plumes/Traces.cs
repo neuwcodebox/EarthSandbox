@@ -176,6 +176,7 @@ namespace EarthSandbox
             }
             if (!Limited) Whitewater(world);
             if (submerged) Motes(now);
+            else Drips(world);
             int drawn=prime ? Mathf.Max(1,Quads) : Quads;
             bool visible=drawn>0;
             if (go.activeSelf!=visible) go.SetActive(visible);
@@ -183,6 +184,39 @@ namespace EarthSandbox
             mesh.SetVertexBufferData(buffer,0,0,drawn*4,0,Fast);
             var section=new SubMeshDescriptor(0,drawn*6) { vertexCount=drawn*4, bounds=mesh.bounds };
             mesh.SetSubMesh(0,section,Fast);
+        }
+
+        void Drips(Experiment world)
+        {
+            var air=world.Weather;
+            if (air.State.Rain<.03f && air.State.ShowerTime<=0) return;
+            var exits=air.Roofs.Eaves;
+            for (int i=0;i<exits.Count && !Limited;i++)
+            {
+                var edge=exits[i];
+                float distance=(edge-eye).sqrMagnitude;
+                if (distance>31*31) continue;
+                var field=air.At(edge);
+                if (field.w<.032f) continue;
+                float brightness=field.w*(1-Ease((distance-144)/815));
+                float floor=world.Basin.Height(edge.x,edge.z);
+                float time=Mathf.Sqrt(Mathf.Max(0,2*(edge.y-floor)/Gravity));
+                if (time<.16f) continue;
+                Vector3 wind=new Vector3(field.x,0,field.y)*.061f;
+                var rand=Random.CreateFromIndex((uint)(1347+i*5139));
+                for (int j=0;j<4;j++)
+                {
+                    float seed=rand.NextFloat(0,1);
+                    float u=Mathf.Repeat(world.Seconds/time+seed,1);
+                    float t=time*u;
+                    Vector3 jitter=Direction(rand.NextFloat(0,6.283f))*rand.NextFloat(.008f,.067f);
+                    Vector3 p=edge+wind*(t*t)+jitter*(1+2*t)-Vector3.up*(Gravity*.5f*t*t);
+                    float opacity=brightness*rand.NextFloat(.23f,.69f);
+                    float width=rand.NextFloat(.005f,.012f);
+                    var v=wind*(2*t)-Vector3.up*(t*Gravity);
+                    Streak(Medium.Droplet,p,v,width,Alpha(new Color32(193,219,228,255),opacity),seed,.014f);
+                }
+            }
         }
 
         static Vector3 Direction(float theta) => new Vector3(Mathf.Cos(theta),0,Mathf.Sin(theta));

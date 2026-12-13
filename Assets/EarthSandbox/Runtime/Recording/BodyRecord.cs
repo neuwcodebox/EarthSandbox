@@ -145,6 +145,7 @@ namespace EarthSandbox
                     ref var state=ref states[i];
                     parts[state.Id].RestorePose(state,shapes,block);
                 }
+            if (!r.Write) world.Weather.Roofs.Refresh(this);
         }
 
         void Borrow(Piece s)
@@ -162,6 +163,7 @@ namespace EarthSandbox
 
         internal void ForgetFuture()
         {
+            // A branch is free to reuse IDs after the restored frame.
             while (parts.Count>available)
             {
                 var p=parts[^1];
@@ -169,6 +171,7 @@ namespace EarthSandbox
                 parts.RemoveAt(parts.Count-1);
                 UnityEngine.Object.Destroy(p.Node.gameObject);
             }
+            world.Weather.Roofs.Refresh(this);
         }
     }
 }

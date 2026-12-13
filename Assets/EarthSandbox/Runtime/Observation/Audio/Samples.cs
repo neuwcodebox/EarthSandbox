@@ -7,7 +7,7 @@ namespace EarthSandbox
 {
     public enum Sound
     {
-        Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Submerged,
+        Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Submerged,TinRoof,
         Stones,Scree,Wood,Crack,Split,Plunge,Spread,Hiss,Bubbles,Thud,Metal,Glass,Low,Clap
     }
 
@@ -29,6 +29,7 @@ namespace EarthSandbox
                     Sound.Wind=>Broadband(7,.014f,.22f,431),
                     Sound.Surf=>Broadband(8,.25f,.51f,421),
                     Sound.Roar=>Broadband(5,.031f,.16f,405),
+                    Sound.TinRoof=>OnMetal(),
                     Sound.Submerged=>Broadband(6,.007f,.11f,890),
                     Sound.Thud=>Impact(.83f,53.2f,.27f,3.75f,.32f,false),
                     Sound.Metal=>Impact(1.73f,281.1f,.047f,6.7f,.38f,true),
@@ -87,6 +88,46 @@ namespace EarthSandbox
             }
             float factor=Min(.85f/Max(.0001f,peak),.143f/Max(.0001f,Sqrt((float)(square/signal.Length))));
             for (int j=0;j<signal.Length;j++) signal[j]*=factor;
+        }
+
+        // Thousands of small impacts excite a few damped modes of a light
+        // sheet. Precompute the responses once for the looping ambient bus.
+        static float[] OnMetal()
+        {
+            var random=Random.CreateFromIndex(471);
+            var data=new float[8*Rate];
+            const int count=24,width=Rate/11;
+            var responses=new float[count*width];
+            for (int k=0;k<count;k++)
+            {
+                float tone=random.NextFloat(171,362);
+                float decay=random.NextFloat(32,96);
+                float bright=random.NextFloat(.21f,.82f);
+                float phase=0;
+                for (int i=0;i<width;i++)
+                {
+                    float t=(float)i/Rate;
+                    phase+=random.NextFloat(-.023f,.023f);
+                    float a=2*PI*t*tone;
+                    float ping=.68f*Sin(a+phase)+.38f*Sin(a*1.71f)+.19f*Sin(a*2.86f+phase);
+                    float tick=random.NextFloat(-1,1)*Exp(-t*440);
+                    responses[k*width+i]=.52f*tick+Exp(-decay*t)*(ping*.51f+
+                        bright*Exp(-126*t)*Sin(6.38f*a+phase));
+                }
+            }
+            float drum=0;
+            for (int i=0;i<data.Length;i++)
+            {
+                drum+=.23f*(random.NextFloat(-.29f,.29f)-drum);
+                data[i]+=drum;
+                if (random.NextFloat()>.021f) continue;
+                int offset=random.NextInt(count)*width;
+                float a=random.NextFloat();
+                float energy=.026f+.413f*a*a*a*a;
+                for (int k=0;k<width && k+i<data.Length;k++)
+                    data[k+i]+=responses[offset+k]*energy;
+            }
+            return data;
         }
 
         static float[] Broadband(int seconds,float cutoff,float modulation,uint seed)
