@@ -24,6 +24,7 @@ namespace EarthSandbox
         readonly Mesh[] physical = new Mesh[Contacts * Contacts];
         readonly bool[] dirtyContact = new bool[Contacts * Contacts];
         readonly int[] faces = Triangles(Extent, Extent);
+        internal GroundChanges Changes=GroundChanges.Allocate();
         readonly Basin basin;
         readonly bool[] dirty = new bool[Tiles * Tiles];
         readonly int[] indices = Triangles(Detail, Detail);
@@ -108,16 +109,26 @@ namespace EarthSandbox
             return faces;
         }
 
-        public void Mark(int gx, int gz)
+        void MarkTiles()
         {
-            // Include the other tile's normals on shared seams.
-            for (int z = max(0, gz - 2) / Detail; z <= min(Tiles - 1, (gz + 1) / Detail); ++z)
-            for (int x = max(0, gx - 2) / Detail; x <= min(Tiles - 1, (gx + 1) / Detail); ++x)
-                dirty[z * Tiles + x] = true;
-
-            for (int z = max(0, gz - 1) / Extent; z <= min(Contacts - 1, gz / Extent); ++z)
-            for (int x = max(0, gx - 1) / Extent; x <= min(Contacts - 1, gx / Extent); ++x)
-                dirtyContact[z * Contacts + x] = true;
+            for (int i=0;i<Changes.Active.Length;i++)
+            {
+                int patch=Changes.Active[i];
+                ulong mask=Changes.Points[patch];
+                int x0=patch%GroundChanges.Side*8,z0=patch/GroundChanges.Side*8;
+                int x1=min(x0+7,Basin.GroundSide-1),z1=min(z0+7,Basin.GroundSide-1);
+                // Only points on the seam require both collision meshes. Include
+                // one extra vertex for normals when updating the display mesh.
+                const ulong column=0x0101010101010101UL;
+                if ((mask&column)==0) x0++;
+                if ((mask&255UL)==0) z0++;
+                for (int z=max(0,z0-2)/Detail;z<=min(Tiles-1,(z1+1)/Detail);z++)
+                for (int x=max(0,x0-2)/Detail;x<=min(Tiles-1,(x1+1)/Detail);x++)
+                    dirty[z*Tiles+x]=true;
+                for (int z=max(0,z0-1)/Extent;z<=min(Contacts-1,z1/Extent);z++)
+                for (int x=max(0,x0-1)/Extent;x<=min(Contacts-1,x1/Extent);x++)
+                    dirtyContact[z*Contacts+x]=true;
+            }
         }
 
         // Each tile occurs once in this list. Access components and publish the
@@ -146,6 +157,7 @@ namespace EarthSandbox
 
         public void Flush()
         {
+            MarkTiles();
             int count=0;
             for (int i = 0; i < dirty.Length; ++i)
             {
@@ -277,6 +289,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            Changes.Dispose();
             if (changed.IsCreated) changed.Dispose();
             if (points.IsCreated) points.Dispose();
             foreach (Mesh mesh in physical) if (mesh) Object.Destroy(mesh);

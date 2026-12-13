@@ -269,21 +269,24 @@ namespace EarthSandbox
 
         // A cold charred patch need not run at 15 Hz. Check it again only if
         // digging, sediment or a change of support exposes another stratum.
-        internal void BedChanged(IReadOnlyList<EditRegion> edits)
+        internal void BedChanged(GroundChanges changes)
         {
             if (marked.Count==0) return;
-            for (int j=0;j<edits.Count;j++)
+            for (int j=0;j<changes.Active.Length;j++)
             {
-                var e=edits[j];
-                int x0=Max(1,FloorToInt(e.Centre.x-e.Half.x)+Edge),x1=Min(N-2,CeilToInt(e.Centre.x+e.Half.x)+Edge);
-                int z0=Max(1,FloorToInt(e.Centre.y-e.Half.y)+Edge),z1=Min(N-2,CeilToInt(e.Centre.y+e.Half.y)+Edge);
-                for (int z=z0;z<=z1;z++)
-                for (int x=x0;x<=x1;x++)
+                int patch=changes.Active[j];
+                int x0=patch%GroundChanges.Side*8,z0=patch/GroundChanges.Side*8;
+                // Heat cells share only the even/even land vertices.
+                ulong mask=changes.Points[patch]&0x0055005500550055UL;
+                while (mask!=0)
                 {
-                    int i=x+N*z;
+                    int bit=Unity.Mathematics.math.tzcnt(mask);
+                    mask&=mask-1;
+                    int x=x0+(bit&7),z=z0+(bit>>3);
+                    int i=x/2+N*(z/2);
                     ref Cell c=ref ground[i];
                     if (c.Heat.Temperature<=0 || c.Liquid>0) continue;
-                    float h=basin.Height(x-Edge,z-Edge);
+                    float h=basin.Ground[x+z*Basin.GroundSide];
                     if (Abs(h-c.MaterialHeight)<.29f) continue;
                     c.Crust=0;
                     if (!c.Active)

@@ -120,8 +120,11 @@ namespace EarthSandbox
             var edits=world.Terrain;
             edits.Publish();
             world.Costs?.Mark(Stage.Tiles);
-            Supports.BedChanged(edits.Dirty);
-            world.Thermal.BedChanged(edits.Dirty);
+            if (world.Land.Changes.Active.Length>0)
+            {
+                Supports.BedChanged(world.Land.Changes);
+                world.Thermal.BedChanged(world.Land.Changes);
+            }
             edits.Finish();
             world.Costs?.Mark(Stage.Bed);
             Supports.Step(dt);

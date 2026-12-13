@@ -89,32 +89,26 @@ namespace EarthSandbox
             return Straddles(foot,.042f);
         }
 
-        public void BedChanged(IReadOnlyList<EditRegion> areas)
+        internal void BedChanged(GroundChanges changes)
         {
-            if (areas.Count==0) return;
             int n=world.Pieces.Count;
             for (int i=0;i<n;i++)
             {
                 Piece p=world.Pieces[i];
                 if (p.Removed) continue;
-                Vector3 pos=p.Support==Fixing.Free ? p.Position : p.Origin;
-                float span=Mathf.Max(p.Size.x,p.Size.z)*.77f+1.2f;
-                if (p.Kind==PieceKind.Tree) span+=1.6f;
-                bool changed=false;
-                for (int j=0;j<areas.Count;j++)
-                    if (areas[j].Near(pos,span)) { changed=true; break; }
-                if (!changed) continue;
-                if (p.Support==Fixing.Supported) { loaded=true; continue; }
-                if (p.Mobile)
+                if (p.Support==Fixing.Free)
                 {
-                    p.Body.WakeUp();
+                    if (p.Body && p.Body.IsSleeping() && changes.Near(p.Position,.55f*p.Size.magnitude+.8f))
+                        p.Body.WakeUp();
                     continue;
                 }
-                if (HasBase(p)) continue;
-                movement.Release(p);
+                float span=Mathf.Max(p.Size.x,p.Size.z)*.77f+1.2f;
+                if (p.Kind==PieceKind.Tree) span+=1.6f;
+                if (!changes.Near(p.Origin,span)) continue;
+                if (p.Support==Fixing.Supported) { loaded=true; continue; }
+                if (!HasBase(p)) movement.Release(p);
             }
         }
-
         public void Invalidate() => loaded=true;
 
         static float Sink(Piece support,Vector3 point)

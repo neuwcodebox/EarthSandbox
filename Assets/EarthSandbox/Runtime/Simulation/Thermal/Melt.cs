@@ -132,7 +132,10 @@ namespace EarthSandbox
                 return;
             }
             c.Exposed*=1-.93f*Dt;
-            if (SpreadKey(i,world.Tick,5)!=0) return;
+            // Neighbouring columns share a flux phase so a wide pool doesn't
+            // recook nearly every collision tile on every intermediate tick.
+            int patch=(i%N>>3)+(i/N>>3)*17;
+            if (SpreadKey(patch,world.Tick,5)!=0) return;
             int dest=-1;
             float difference=.016f;
             int x=i%N,z=i/N;

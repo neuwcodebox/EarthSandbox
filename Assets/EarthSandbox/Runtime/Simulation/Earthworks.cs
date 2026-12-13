@@ -190,7 +190,7 @@ namespace EarthSandbox
                 if (Mathf.Abs(next-h)>.15f && basin.Water.Cells[water].Depth<=.012f)
                     basin.BankWetness[water]=0;
             }
-            tiles?.Mark(gx,gz);
+            if (tiles!=null) tiles.Changes.Mark(gx,gz);
             return next-h;
         }
 
@@ -203,6 +203,10 @@ namespace EarthSandbox
             Revision++;
         }
 
-        public void Finish() => dirty.Clear();
+        public void Finish()
+        {
+            dirty.Clear();
+            if (tiles!=null) tiles.Changes.Clear();
+        }
     }
 }
