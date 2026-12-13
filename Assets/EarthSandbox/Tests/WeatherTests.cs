@@ -76,6 +76,24 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void ExtremeRainAddsWaterBeyondSaturatedAppearance()
+        {
+            using var b=new Basin(WorldOptions.Default);
+            using var air=new Weather(b);
+            var site=b.Lake;
+            int k=Basin.Cell(site.x,site.z);
+            float initial=b.Water.Cells[k].Depth;
+            air.Shower(site,64,1,4);
+            for(int t=1;t<=60;t++) air.Step(t,SimulationClock.StepSeconds);
+            float normal=b.Water.Cells[k].Depth;
+            air.Shower(site,64,24,4);
+            for(int t=61;t<=120;t++) air.Step(t,SimulationClock.StepSeconds);
+            Assert.AreEqual(1,air.At(site).w);
+            Assert.That(b.Water.Cells[k].Depth-normal,Is.GreaterThan(20*(normal-initial)));
+            Assert.That(normal,Is.GreaterThan(initial));
+        }
+
+        [Test]
         public void AShowerLeavesAWetFootprintAndAddsAccountedWater()
         {
             using var b = new Basin(WorldOptions.Default);

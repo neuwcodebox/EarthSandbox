@@ -123,9 +123,9 @@ namespace EarthSandbox
                 parameters[n++].Bind("기울기","°",kind==Tool.Entry?16:0,kind==Tool.Entry?90:180,s.Tilt,v=>s.Tilt=v);
             }
             if (placement)
-                parameters[n++].Bind("수평 속도","m/s",0,20,s.Speed,v=>s.Speed=v);
+                parameters[n++].Bind("수평 속도","m/s",0,55,s.Speed,v=>s.Speed=v);
             if (kind>=Tool.Pour && kind<=Tool.Quake)
-                parameters[n++].Bind("지속 시간","초",.25f,kind==Tool.Quake ? 5 : 45,s.Seconds,v=>s.Seconds=v);
+                parameters[n++].Bind("지속 시간","초",.25f,kind==Tool.Quake ? 12 : 120,s.Seconds,v=>s.Seconds=v);
             controls.sizeDelta=new Vector2(316,88+n*54);
             for (int i=n;i<parameters.Length;i++) parameters[i].Hide();
         }
@@ -187,6 +187,12 @@ namespace EarthSandbox
                 {
                     hasVelocity=s.Speed>0;
                     advice.text=hasVelocity ? "드래그로 이동 방향 지정   ·   점선은 예상 경로" : help[(int)m.Current];
+                }
+                if (m.Current==Tool.Pour)
+                {
+                    float effective=m.Proposed.PourRadius;
+                    advice.text=effective>s.Radius+.01f ?
+                        $"대유량 분산 반경 {effective:0.0} m   ·   총 {s.Seconds*s.Power:N0} m³" : help[(int)Tool.Pour];
                 }
                 if (m.Current==Tool.Blast)
                 {

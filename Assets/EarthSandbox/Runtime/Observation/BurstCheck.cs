@@ -22,7 +22,7 @@ namespace EarthSandbox
             for (int i=0;i<3;i++)
             {
                 var bar=(RectTransform)sliders[i].transform;
-                float u=i==0 ? .72f : i==1 ? 48f/210 : 2f/7;
+                float u=i==0 ? 71f/(Bursts.MaxSize-1) : i==1 ? 48f/210 : 2f/7;
                 var v=bar.rect.center+Vector2.right*((u-.5f)*bar.rect.width);
                 yield return Click(RectTransformUtility.WorldToScreenPoint(null,bar.TransformPoint(v)));
             }

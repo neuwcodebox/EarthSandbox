@@ -39,9 +39,23 @@ namespace EarthSandbox
             Set(value);
         }
 
+        // Keep enough travel for the small end of wide positive ranges.
+        // Separate integer and angular controls remain linear.
+        static bool Wide(UnityEngine.UI.Slider s) =>
+            !s.wholeNumbers && s.minValue>0 && s.maxValue>=100*s.minValue;
+
+        internal static float Position(UnityEngine.UI.Slider s,float value)
+        {
+            if (!Wide(s)) return value;
+            float x=Mathf.Log(Mathf.Max(value,s.minValue)/s.minValue)/Mathf.Log(s.maxValue/s.minValue);
+            return Mathf.Lerp(s.minValue,s.maxValue,x);
+        }
+
         void OnChange(float value)
         {
             if (change==null) return;
+            if (Wide(slider) && value<slider.maxValue)
+                value=slider.minValue*Mathf.Pow(slider.maxValue/slider.minValue,slider.normalizedValue);
             change(value);
             Refresh(value);
         }
@@ -49,7 +63,7 @@ namespace EarthSandbox
         public void Set(float value)
         {
             if (Mathf.Approximately(value,shown)) return;
-            slider.SetValueWithoutNotify(value);
+            slider.SetValueWithoutNotify(Position(slider,value));
             Refresh(value);
         }
 

@@ -71,7 +71,7 @@ namespace EarthSandbox
             var state = air.State;
             float overcast = state.Overcast;
             float deck=state.ShowerGround+77+.58f*state.ShowerRadius;
-            float strength=state.ShowerTime>0 ? state.Shower*min(1,state.ShowerTime) : 0;
+            float strength=state.ShowerTime>0 ? saturate(state.Shower*min(1,state.ShowerTime)) : 0;
             float rainAtEye=state.Rain*(1-smoothstep(270,613,eye.y));
             if (strength>0)
             {

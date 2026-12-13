@@ -8,7 +8,7 @@ namespace EarthSandbox
     /// by the marker, flare and ground effects. It has no real-world yield.</summary>
     internal sealed class Bursts
     {
-        internal const int MaxCount=8,Capacity=24;
+        internal const int MaxCount=8,Capacity=24,MaxSize=135;
         const int Flight=42,Gap=24;
         internal struct Orb
         {
@@ -109,7 +109,7 @@ namespace EarthSandbox
             var surface=centre;
             surface.y=water.Level;
             float span=Width(orb.Size);
-            float level=orb.Size*.01f;
+            float level=Clamp01(orb.Size*.01f);
             float power=Sqrt(level);
             float footprint=Max(5.7f,span*.65f);
             float depth=Max(0,water.Level-centre.y);

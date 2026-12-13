@@ -28,6 +28,7 @@ namespace EarthSandbox
         public long Revision { get; private set; }
         readonly Basin basin;
         NativeArray<float4> dust;
+        NativeArray<float> precipitation;
         long currentTick;
         const float Period = 4096;
         NativeArray<double> tally;
@@ -44,6 +45,7 @@ namespace EarthSandbox
             Air = new NativeArray<float4>(N*N,Allocator.Persistent);
             WaterWind = new NativeArray<float4>(N*N,Allocator.Persistent);
             dust = new NativeArray<float4>(N*N,Allocator.Persistent);
+            precipitation = new NativeArray<float>(N*N,Allocator.Persistent);
             tally = new NativeArray<double>(1,Allocator.Persistent);
             Map(0);
         }
@@ -62,13 +64,13 @@ namespace EarthSandbox
             State.ShowerRadius = max(3,radius);
             State.ShowerGround = max(0,centre.y);
             State.ShowerTime = seconds;
-            State.Shower = saturate(strength);
+            State.Shower = max(0,strength);
         }
 
         public void Wind(Vector3 centre, float radius, Vector2 wind, float seconds)
         {
             State.GustCentre = new Vector2(centre.x,centre.z);
-            State.Gust = Vector2.ClampMagnitude(wind,48);
+            State.Gust = Vector2.ClampMagnitude(wind,115);
             State.GustRadius = max(3,radius);
             State.GustTime = seconds;
         }
@@ -94,7 +96,7 @@ namespace EarthSandbox
             if (State.Rain < .01f && State.ShowerTime<=0) return;
             new Collect
             {
-                Air = Air, Columns = basin.Water.Cells, Route=Roofs.Route, Sum = tally, Dt = Stride*dt
+                Air = Air, Rates=precipitation, Columns = basin.Water.Cells, Route=Roofs.Route, Sum = tally, Dt = Stride*dt
             }.Run();
             RainVolume += tally[0];
         }
@@ -110,7 +112,7 @@ namespace EarthSandbox
                 GustPos = VectorXZ(State.GustCentre), GustScale = max(1,State.GustRadius),
                 Cloud = VectorXZ(State.Cloud+State.Fall), Shower = State.ShowerTime > 0 ? State.Shower*min(1,State.ShowerTime) : 0,
                 CloudSize = max(1,State.ShowerRadius), Terrain = basin.Ground,
-                Grid = Air, Waves = WaterWind, T = time, Dt = Stride*SimulationClock.StepSeconds,
+                Grid = Air, Rates=precipitation, Waves = WaterWind, T = time, Dt = Stride*SimulationClock.StepSeconds,
                 Humidity = State.Humidity
             }.Schedule(Air.Length,256).Complete();
             AdvanceDust(time==0);
@@ -181,6 +183,7 @@ namespace EarthSandbox
         {
             [ReadOnly] public NativeArray<float> Terrain;
             public NativeArray<float4> Grid, Waves;
+            [WriteOnly] public NativeArray<float> Rates;
             public float T, Dt, Humidity, GustScale, CloudSize, Rain, Shower;
             public float2 Flow, Gust, GustPos, Cloud;
 
@@ -204,7 +207,10 @@ namespace EarthSandbox
                 float2 local = T==0 ? target : lerp(Grid[i].xy,target,1-exp(-5.5f*Dt));
                 float2 lag = T==0 ? target : lerp(Waves[i].xy,local,1-exp(-.74f*Dt));
                 float d = length(p-Cloud)/CloudSize;
-                float rain = max(Rain,Shower*(1-smoothstep(.47f,1,d)));
+                // Wetness, sound and shading saturate. Accumulation doesn't.
+                float rate = max(Rain,Shower*(1-smoothstep(.47f,1,d)));
+                Rates[i]=rate;
+                float rain=saturate(rate);
                 float wet = T==0 ? .112f*Humidity : Grid[i].z;
                 wet = saturate(wet+Dt*(rain*.286f-(1-rain)*(.007f+(1-Humidity)*.008f+.00047f*length(local))));
                 Grid[i] = new float4(local,wet,rain);
@@ -216,6 +222,7 @@ namespace EarthSandbox
         struct Collect : IJob
         {
             [ReadOnly] public NativeArray<float4> Air;
+            [ReadOnly] public NativeArray<float> Rates;
             public NativeArray<Column> Columns;
             [ReadOnly] public NativeArray<int> Route;
             [WriteOnly] public NativeArray<double> Sum;
@@ -226,7 +233,8 @@ namespace EarthSandbox
                 for (int z=0; z<Basin.Side; ++z)
                 for (int x=0; x<Basin.Side; ++x)
                 {
-                    float4 c = Air[((x+2)/Interval)+((z+2)/Interval)*N];
+                    int cell=((x+2)/Interval)+((z+2)/Interval)*N;
+                    float4 c = Air[cell];
                     if (c.w<.001f) continue;
                     int i = x + z*Basin.Side;
                     int outlet=Route[i]-1;
@@ -236,7 +244,7 @@ namespace EarthSandbox
                     float runoff = outlet>=0 || v.Depth>.001f ? 1 : .48f*smoothstep(.74f,1,c.z);
                     if (runoff<=0) continue;
                     float old = v.Depth;
-                    v.Depth += Dt*.00047f*runoff*c.w;
+                    v.Depth += Dt*.00047f*runoff*Rates[cell];
                     total += v.Depth-old;
                     Columns[i] = v;
                 }
@@ -272,6 +280,7 @@ namespace EarthSandbox
             Roofs.Dispose();
             if (Air.IsCreated) Air.Dispose();
             if (WaterWind.IsCreated) WaterWind.Dispose();
+            if (precipitation.IsCreated) precipitation.Dispose();
             if (dust.IsCreated) dust.Dispose();
             if (tally.IsCreated) tally.Dispose();
         }

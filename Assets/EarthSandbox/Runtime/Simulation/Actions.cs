@@ -19,6 +19,7 @@ namespace EarthSandbox
         public Quaternion Rotation;
         public float Radius, Strength, Duration;
         public int Target, Count;
+        internal float HeatTime;
 
         public Intervention(Tool tool,Vector3 point,float radius,float strength=1)
         {
@@ -33,7 +34,12 @@ namespace EarthSandbox
             Duration=1;
             Target=-1;
             Count=1;
+            HeatTime=0;
         }
+
+        // Spread an extreme discharge over enough columns to avoid a
+        // one-cell tower. Both the guide and simulation use this footprint.
+        public float PourRadius => Mathf.Max(Radius,Mathf.Sqrt(Mathf.Max(0,Strength)*.12f));
 
         public Vector3 Size => Tool==Tool.Log ? new Vector3(.265f,2,.265f)*Radius :
             new Vector3(2,1.52f,1.75f)*Radius;
@@ -44,7 +50,7 @@ namespace EarthSandbox
             {
                 if (Tool==Tool.Inspect || Radius<=0 || !float.IsFinite(Strength+Radius+Duration)) return false;
                 if (!Basin.Contains(Point.x,Point.z) || !float.IsFinite(Point.y+Direction.sqrMagnitude)) return false;
-                if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>100 || Strength< -30 ||
+                if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>Bursts.MaxSize || Strength< -30 ||
                     Strength>180 || !Basin.Contains(Point.x+Direction.x,Point.z+Direction.z))) return false;
                 if (Path!=null)
                     foreach (var p in Path) if (!Basin.Contains(p.x,p.z) || !float.IsFinite(p.y)) return false;
@@ -123,7 +129,14 @@ namespace EarthSandbox
                     Piece source=world.Pieces[a.Target];
                     Vector3 at=source!=null && !source.Removed ? source.Node.TransformPoint(a.Direction) : a.Point;
                     float rate=a.Tool==Tool.Heat ? HeatTransfer.Hot : HeatTransfer.Cold;
-                    world.Thermal.Apply(at,a.Radius,a.Strength*rate*time,source);
+                    // Broad fixed heaters can visit the area once per material
+                    // cycle. Preserve partial first/last doses and moving targets.
+                    a.HeatTime+=time;
+                    if (source!=null || a.Radius<=30 || world.Tick%Thermal.Bands==0 || a.Duration-time<=1e-6f)
+                    {
+                        world.Thermal.Apply(at,a.Radius,a.Strength*rate*a.HeatTime,source);
+                        a.HeatTime=0;
+                    }
                 }
                 a.Duration-=dt;
                 if (a.Duration<=1e-6f) running.RemoveAt(i);
@@ -210,7 +223,7 @@ namespace EarthSandbox
         {
             var water=world.Basin.Water;
             float rate=a.Strength*dt;
-            float radius=Mathf.Max(.8f,a.Radius);
+            float radius=Mathf.Max(.8f,a.PourRadius);
             int cx=Mathf.RoundToInt(a.Point.x), cz=Mathf.RoundToInt(a.Point.z);
             int span=Mathf.CeilToInt(radius);
             float total=0;

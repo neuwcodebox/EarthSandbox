@@ -429,7 +429,8 @@ namespace EarthSandbox
 
         void SetControl(int index,float value)
         {
-            Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+            var slider=Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index];
+            slider.value=Parameter.Position(slider,value);
         }
 
         int CheckEdge(Piece rock,float back)

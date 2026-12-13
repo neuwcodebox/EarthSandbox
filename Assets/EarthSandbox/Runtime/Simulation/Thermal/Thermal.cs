@@ -17,7 +17,7 @@ namespace EarthSandbox
         readonly Basin basin;
         readonly Weather weather;
         readonly Texture2D state;
-        readonly Collider[] nearby=new Collider[1024];
+        readonly Collider[] nearby=new Collider[4096];
         readonly List<Piece> pieces=new List<Piece>();
         readonly List<int>[] stripes=new List<int>[Groups];
         readonly List<int> marked=new List<int>();
