@@ -282,6 +282,17 @@ public static class CheckVillage
         return $"window #{glass.Id} at {glass.Origin} eye {g.Eye.Position}";
     }
 
+    public static string WindowStrike()
+    {
+        var game=Object.FindAnyObjectByType<SandboxGame>();
+        game.Generate(WorldOptions.Default);
+        Window();
+        for (int tick=0;tick<36;tick++) game.AdvanceOne();
+        string result=CheckPane();
+        if (!game.World.Settlement.FrontWindow.Removed) throw new Exception("Pane intact. "+result);
+        return result;
+    }
+
     public static string CheckPane()
     {
         var w=Object.FindAnyObjectByType<SandboxGame>().World;

@@ -407,12 +407,51 @@ namespace EarthSandbox
             var aim=(p+stand+b.Lake)/3+Vector3.up*9;
             float distance=Mathf.Max(1,(p-stand).magnitude/154);
             game.Eye.SetView(aim+new Vector3(-112,112,-137)*distance,aim,58);
-            yield return Measure(180,2700,()=>
+            void Begin()
             {
                 Submit(p,entry.PowerMax,Vector3.right);
                 Submit(b.Lake,17,-Vector3.right);
                 Submit(stand,13,Vector3.forward);
-            });
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-frames")<0)
+                yield return Measure(180,2700,Begin);
+            else
+            {
+                game.Clock.Pause(true);
+                yield return Until(180);
+                yield return Shot("Before");
+                Begin();
+                var eye=game.Eye.Position;
+                foreach (int t in new[]{471,482,513,575,640,710,780,930,1100,1350,1680,2160,2520,2880})
+                {
+                    yield return Until(t);
+                    var d=w.Dynamics;
+                    int under=0,tilted=0,fast=0;
+                    foreach (var part in d.Bodies)
+                    {
+                        if (!part.Mobile) continue;
+                        var at=part.Body.worldCenterOfMass;
+                        if (!float.IsFinite(at.sqrMagnitude)) throw new InvalidOperationException("Invalid debris");
+                        if (Basin.Contains(at.x,at.z) && at.y<b.Height(at.x,at.z)-.27f) under++;
+                        if (part.Kind==PieceKind.Tree && Mathf.Abs(part.Node.up.y)<.25f) tilted++;
+                        if (part.Body.linearVelocity.sqrMagnitude>16) fast++;
+                    }
+                    Note($"chain {t} hits={w.Entry.Struck} awake={d.Awake} fast={fast} fallen={tilted} below={under} burn={w.Thermal.Burning}+{w.Thermal.LitPieces} smoke={w.Thermal.SmokeCount}");
+                    yield return Shot($"Wide{t:0000}");
+                    if (t>=780)
+                    {
+                        Vector3 focus=t==930 || t==1350 || t==2160 ? stand : p;
+                        var target=focus;
+                        target.y=b.Sample(target).Level+6;
+                        var pos=target+new Vector3(-37,29,-26);
+                        pos.y=Mathf.Max(pos.y,b.Height(pos.x,pos.z)+6);
+                        game.Eye.SetView(pos,target,61);
+                        yield return Shot($"Near{t:0000}");
+                        game.Eye.SetView(eye,aim,58);
+                    }
+                }
+            }
             Note($"primary={w.Entry.Struck} contacts wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3 fines={w.Entry.Fines:F4}m3");
             Require(w.Entry.Struck>=3 && w.Entry.Working==0,"three entries resolved");
         }
