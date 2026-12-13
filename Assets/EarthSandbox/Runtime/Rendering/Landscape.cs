@@ -30,6 +30,7 @@ namespace EarthSandbox
         readonly int[] indices = Triangles(Detail, Detail);
         const MeshColliderCookingOptions Cooking=MeshColliderCookingOptions.UseFastMidphase;
         readonly int[] updates=new int[Contacts*Contacts];
+        int pending;
         NativeArray<float3> points;
         NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
@@ -127,7 +128,12 @@ namespace EarthSandbox
                     dirty[z*Tiles+x]=true;
                 for (int z=max(0,z0-1)/Extent;z<=min(Contacts-1,z1/Extent);z++)
                 for (int x=max(0,x0-1)/Extent;x<=min(Contacts-1,x1/Extent);x++)
-                    dirtyContact[z*Contacts+x]=true;
+                {
+                    int tile=z*Contacts+x;
+                    if (dirtyContact[tile]) continue;
+                    dirtyContact[tile]=true;
+                    updates[pending++]=tile;
+                }
             }
         }
 
@@ -158,21 +164,26 @@ namespace EarthSandbox
         public void Flush()
         {
             MarkTiles();
-            int count=0;
+            for (int index=0;index<pending;index++)
+            {
+                int tile=updates[index];
+                RebuildContact(tile, false);
+                changed[index]=physical[tile].GetEntityId();
+                dirtyContact[tile]=false;
+            }
+            Publish(pending);
+            pending=0;
+        }
+
+        // A frame can advance several physics steps. Only the last shape is drawn.
+        public void Upload()
+        {
             for (int i = 0; i < dirty.Length; ++i)
             {
                 if (!dirty[i]) continue;
                 Rebuild(i, false);
                 dirty[i] = false;
             }
-            for (int i = 0; i < dirtyContact.Length; ++i)
-            {
-                if (!dirtyContact[i]) continue;
-                RebuildContact(i, false);
-                QueueBake(count++,i);
-                dirtyContact[i] = false;
-            }
-            Publish(count);
         }
 
         void RebuildContact(int t, bool first)

@@ -5,7 +5,7 @@ using static UnityEngine.Mathf;
 namespace EarthSandbox
 {
     /// <summary>Handoff from upper air to the live contact, water and heat systems.</summary>
-    public sealed class Entry
+    public sealed class Entry : System.IDisposable
     {
         readonly Experiment world;
         readonly List<Excavation> cavities=new List<Excavation>();
@@ -92,6 +92,12 @@ namespace EarthSandbox
             }
         }
 
+        public void Dispose()
+        {
+            foreach (var cavity in cavities) cavity.Dispose();
+            cavities.Clear();
+        }
+
         bool Advance(Excavation c,float dt)
         {
             double removed=c.Displaced,returned=c.Returned,ejected=c.Ejected;
@@ -99,6 +105,7 @@ namespace EarthSandbox
             Excavated+=c.Displaced-removed;
             Rebuilt+=c.Returned-returned;
             Ballistic+=c.Ejected-ejected;
+            if (done) c.Dispose();
             return done;
         }
 

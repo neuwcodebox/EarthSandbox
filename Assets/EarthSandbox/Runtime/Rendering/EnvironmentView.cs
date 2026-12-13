@@ -98,6 +98,7 @@ namespace EarthSandbox
             // during startup. Empty quads never cover a pixel.
             bool prime=Time.frameCount==firstFrame;
             sky.Update(world.Weather,eye,prime);
+            world.Land.Upload();
             world.Thermal.Upload();
             bool active=world.Waves.Active;
             Shader.SetGlobalFloat("_ESShaking",active ? 1 : 0);

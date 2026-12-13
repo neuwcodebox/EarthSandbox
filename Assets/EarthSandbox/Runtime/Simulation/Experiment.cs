@@ -114,6 +114,7 @@ namespace EarthSandbox
             if (disposed) return;
             disposed = true;
             if (Root) Root.SetActive(false);
+            Entry?.Dispose();
             Waves?.Dispose();
             Thermal?.Dispose();
             Dynamics?.Dispose();

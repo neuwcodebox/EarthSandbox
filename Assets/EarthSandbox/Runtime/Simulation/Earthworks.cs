@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace EarthSandbox
@@ -43,6 +45,10 @@ namespace EarthSandbox
         {
             this.basin = basin;
             this.tiles = tiles;
+            Surface=new SurfaceEdit {
+                Ground=basin.Ground,Bed=basin.Water.Bed,Cells=basin.Water.Cells,
+                BankWetness=basin.BankWetness,Changes=tiles!=null ? tiles.Changes : default
+            };
         }
 
         // Vertical interfaces shared by excavation, thermal response and the live section view.
@@ -65,6 +71,9 @@ namespace EarthSandbox
 
         public Layer Stratum(float x,float z,float y) => Profile(x,z).At(y);
 
+        internal static float Thickness(float x,float z,float lean) =>
+            (.42f+.97f*(.5f+.42f*noise.cnoise(new float2(x*.053f+45,z*.053f+29))))*lean;
+
         public Section Profile(float x,float z)
         {
             int k = Mathf.Clamp(Mathf.RoundToInt((z+Basin.Radius)*2),0,N-1)*N +
@@ -72,7 +81,7 @@ namespace EarthSandbox
             float top = basin.Original[k];
             float lean = Mathf.Clamp01(basin.Normal(x,z).y*1.27f-.26f);
             float stage=basin.Shape.Stage(z);
-            float thickness=(.42f+.97f*Mathf.PerlinNoise(x*.053f+45,z*.053f+29))*lean;
+            float thickness=Thickness(x,z,lean);
             var material=lean<=.38f ? Layer.Fractured :
                 top<stage+1.13f ? (lean>.83f ? Layer.Sand : Layer.Gravel) :
                 Mathf.Abs(top-stage)<1.6f || lean<.66f ? Layer.Gravel : Layer.Loam;
@@ -175,24 +184,37 @@ namespace EarthSandbox
             return volume*.25f;
         }
 
-        // Bed changes are incremental so an occupied column keeps its solid displacement.
-        internal float Modify(int gx,int gz,float dh)
+        // Called by both managed tools and the batched excavation jobs.
+        // All views borrow the live basin arrays. No copy of the water level.
+        internal struct SurfaceEdit
         {
-            int k = gx+gz*N;
-            float h = basin.Ground[k];
-            float next = Mathf.Clamp(h+dh,-74,185);
-            if (h==next) return 0;
-            basin.Ground[k] = next;
-            if ((gx&1)==0 && (gz&1)==0)
+            public NativeArray<float> Ground,Bed;
+            [ReadOnly] public NativeArray<Column> Cells;
+            public NativeArray<byte> BankWetness;
+            public GroundChanges Changes;
+
+            // Bed changes are incremental so an occupied column keeps its solid displacement.
+            internal float Modify(int gx,int gz,float dh)
             {
-                int water = gx/2 + (gz/2)*Basin.Side;
-                basin.Water.Bed[water] += next-h;
-                if (Mathf.Abs(next-h)>.15f && basin.Water.Cells[water].Depth<=.012f)
-                    basin.BankWetness[water]=0;
+                int k = gx+gz*N;
+                float h = Ground[k];
+                float next = Mathf.Clamp(h+dh,-74,185);
+                if (h==next) return 0;
+                Ground[k] = next;
+                if ((gx&1)==0 && (gz&1)==0)
+                {
+                    int water = gx/2 + (gz/2)*Basin.Side;
+                    Bed[water] += next-h;
+                    if (Mathf.Abs(next-h)>.15f && Cells[water].Depth<=.012f)
+                        BankWetness[water]=0;
+                }
+                if (Changes.Points.IsCreated) Changes.Mark(gx,gz);
+                return next-h;
             }
-            if (tiles!=null) tiles.Changes.Mark(gx,gz);
-            return next-h;
         }
+
+        internal SurfaceEdit Surface;
+        internal float Modify(int gx,int gz,float dh) => Surface.Modify(gx,gz,dh);
 
         internal void Include(EditRegion area) => dirty.Add(area);
 

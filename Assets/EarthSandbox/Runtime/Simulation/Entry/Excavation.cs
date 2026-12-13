@@ -1,4 +1,8 @@
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 using static UnityEngine.Mathf;
 using Random = Unity.Mathematics.Random;
@@ -7,7 +11,7 @@ namespace EarthSandbox
 {
     /// <summary>Resolved part of a fast contact. The front opens a cavity in successive
     /// strata. Large clasts use rigid bodies, the remaining volume returns as mobile fill.</summary>
-    internal sealed class Excavation
+    internal sealed class Excavation : System.IDisposable
     {
         struct Sample
         {
@@ -21,8 +25,8 @@ namespace EarthSandbox
             public float Time;
         }
         readonly List<Load> lifted=new List<Load>();
-        readonly List<Sample> floor=new List<Sample>();
-        readonly List<Sample> lip=new List<Sample>();
+        NativeList<Sample> floor,lip;
+        NativeReference<Change> delta;
         readonly Vector3 at,forward;
         readonly float radius,duration,hot;
         readonly bool submerged;
@@ -59,8 +63,12 @@ namespace EarthSandbox
             hot=Clamp01((float)(hit.Body.Speed-490)/4200);
             random=new Random((uint)unchecked(1234567*hit.Body.Number+w.Basin.Shape.Options.Seed)|1u);
             count=Clamp((int)((hit.Body.Primary ? 1.72f : .86f)*width),0,30);
-            Survey(w);
-            if (radius>1.1f) Collect(w);
+            try
+            {
+                Survey(w);
+                if (radius>1.1f) Collect(w);
+            }
+            catch { Dispose(); throw; }
         }
 
         // A piece still on the moving bed receives the front's upward and tangential
@@ -108,6 +116,8 @@ namespace EarthSandbox
             }
         }
 
+        // Measure the pre-impact strata in parallel, then compact in row order.
+        // Overlapping footprints still see the changes from the previous strike.
         void Survey(Experiment w)
         {
             var b=w.Basin;
@@ -116,42 +126,94 @@ namespace EarthSandbox
             int r=Min(Basin.GroundSide-2,CeilToInt((at.x+reach+Basin.Radius)*2));
             int n=Max(1,FloorToInt((at.z-reach+Basin.Radius)*2));
             int f=Min(Basin.GroundSide-2,CeilToInt((at.z+reach+Basin.Radius)*2));
-            var normal=b.Normal(at.x,at.z);
-            for (int z=n;z<=f;z++)
-            for (int x=l;x<=r;x++)
+            int cols=Max(0,r-l+1), size=cols*Max(0,f-n+1);
+            floor=new NativeList<Sample>(Min(size,(int)(16*radius*radius)+32),Allocator.Persistent);
+            lip=new NativeList<Sample>(Min(size,(int)(50*radius*radius)+32),Allocator.Persistent);
+            delta=new NativeReference<Change>(Allocator.Persistent);
+            if (size==0) return;
+            using var field=new NativeArray<Footprint>(size,Allocator.TempJob);
+            var job=new SurveyJob {
+                Ground=b.Ground,Original=b.Original,Normal=b.Normal(at.x,at.z),
+                At=at,Forward=forward,Radius=radius,Left=l,Near=n,Columns=cols,Field=field
+            };
+            if (size>4096) job.Schedule(size,384).Complete();
+            else job.Run(size);
+            new Extract { Field=field,Left=l,Near=n,Columns=cols,Floor=floor,Lip=lip }.Run();
+        }
+
+        struct Footprint
+        {
+            public float U,Depth,Weight;
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct SurveyJob : IJobParallelFor
+        {
+            public Vector3 Normal,At,Forward;
+            public float Radius;
+            public int Left,Near,Columns;
+            [ReadOnly] public NativeArray<float> Ground,Original;
+            [WriteOnly] public NativeArray<Footprint> Field;
+
+            public void Execute(int i)
             {
+                int x=Left+i%Columns,z=Near+i/Columns;
                 float px=x*.5f-Basin.Radius,pz=z*.5f-Basin.Radius;
-                var offset=new Vector3(px-at.x,0,pz-at.z);
+                var offset=new Vector3(px-At.x,0,pz-At.z);
                 float range=offset.magnitude;
-                if (range>reach) continue;
-                float downrange=Vector3.Dot(offset,forward)/Max(.1f,range);
-                float distance=range/radius;
-                if (distance>2.38f) continue;
-                float waviness=PerlinNoise(357.34f+px*.18f,72.17f+pz*.18f);
-                float grain=PerlinNoise(11.7f+px*.63f,37.11f+pz*.63f);
+                float distance=range/Radius;
+                if (distance>2.38f) return;
+                float downrange=Vector3.Dot(offset,Forward)/Max(.1f,range);
+                var uv=new float2(px,pz);
+                float waviness=.5f+.42f*noise.cnoise(new float2(357.34f,72.17f)+uv*.18f);
+                float grain=.5f+.42f*noise.cnoise(new float2(11.7f,37.11f)+uv*.63f);
                 float u=distance/(.905f+.14f*waviness+.049f*grain+.183f*downrange);
-                if (u>=2.11f) continue;
-                float height=b.Ground[x+z*Basin.GroundSide];
+                if (u>=2.11f) return;
+                const int n=Basin.GroundSide;
+                int k=x+z*n;
+                float height=Ground[k];
+                Footprint v=new Footprint { U=u };
                 if (u<1)
                 {
-                    var section=w.Terrain.Profile(px,pz);
-                    float depth=radius*(.354f+.076f*waviness+.023f*grain)*(1-u*u);
-                    // Intersect the work profile with local rock and the pre-existing slope.
+                    float dx=Ground[k-1]-Ground[k+1],dz=Ground[k-n]-Ground[k+n];
+                    float lean=Clamp01(1.27f/Sqrt(1+dx*dx+dz*dz)-.26f);
+                    var section=new Earthworks.Section(lean<=.38f ? Layer.Fractured : Layer.Loam,
+                        Original[k],Earthworks.Thickness(px,pz,lean));
+                    float depth=Radius*(.354f+.076f*waviness+.023f*grain)*(1-u*u);
                     float firm=Max(0,section.Weathered-(height-depth));
                     float bed=Max(0,section.Rock-(height-depth));
                     depth-=Min(depth,firm)*.13f+Min(depth,bed)*.17f;
-                    depth=Max(0,depth+.47f*(height-at.y+Vector3.Dot(normal,offset))*(1-u*u));
-                    floor.Add(new Sample { X=x,Z=z,Amount=depth,Start=.32f*u*u,Duration=.34f+.14f*u });
+                    v.Depth=Max(0,depth+.47f*(height-At.y+Vector3.Dot(Normal,offset))*(1-u*u));
                 }
                 if (u>.84f)
                 {
-                    // Collapse the outer wall into the rim. A wider apron takes
-                    // the remaining volume downhill instead of forming a sharp fence.
                     float arc=(u-1.13f)*(u<1.13f ? 3.45f : 1.03f);
                     float mound=Max(0,1-arc*arc);
-                    float relief=Clamp(1+(at.y-height)/Max(4,radius),.44f,1.62f);
-                    float weight=mound*mound*(.73f+.67f*waviness+.29f*grain)*(1+.49f*downrange)*relief;
-                    if (weight>.0001f) lip.Add(new Sample { X=x,Z=z,Amount=weight,Start=.26f+.38f*(u-1),Duration=.37f });
+                    float relief=Clamp(1+(At.y-height)/Max(4,Radius),.44f,1.62f);
+                    v.Weight=mound*mound*(.73f+.67f*waviness+.29f*grain)*(1+.49f*downrange)*relief;
+                }
+                Field[i]=v;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Extract : IJob
+        {
+            [ReadOnly] public NativeArray<Footprint> Field;
+            public int Left,Near,Columns;
+            public NativeList<Sample> Floor,Lip;
+            public void Execute()
+            {
+                for (int i=0;i<Field.Length;i++)
+                {
+                    var v=Field[i];
+                    if (v.Depth<=0 && v.Weight<=.0001f) continue;
+                    int x=Left+i%Columns,z=Near+i/Columns;
+                    float u=v.U;
+                    if (v.Depth>0)
+                        Floor.Add(new Sample { X=x,Z=z,Amount=v.Depth,Start=.32f*u*u,Duration=.34f+.14f*u });
+                    if (v.Weight>.0001f)
+                        Lip.Add(new Sample { X=x,Z=z,Amount=v.Weight,Start=.26f+.38f*(u-1),Duration=.37f });
                 }
             }
         }
@@ -160,6 +222,67 @@ namespace EarthSandbox
         {
             t=Clamp01(t);
             return t*t*(3-2*t);
+        }
+
+        struct Change
+        {
+            public double Volume;
+            public int Count;
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Transfer : IJob
+        {
+            public Earthworks.SurfaceEdit Surface;
+            [ReadOnly] public NativeArray<Sample> Samples;
+            public float T,From;
+            public double Deposit;
+            [WriteOnly] public NativeReference<Change> Result;
+
+            public void Execute()
+            {
+                var change=default(Change);
+                if (Deposit<0)
+                {
+                    for (int i=0;i<Samples.Length;i++)
+                    {
+                        var v=Samples[i];
+                        if (T<=v.Start || From>=v.Start+v.Duration) continue;
+                        float amount=v.Amount*(Ease((T-v.Start)/v.Duration)-Ease((From-v.Start)/v.Duration));
+                        change.Volume-=.25*Surface.Modify(v.X,v.Z,-amount);
+                        change.Count++;
+                    }
+                }
+                else
+                {
+                    float weight=0;
+                    for (int i=0;i<Samples.Length;i++)
+                    {
+                        var v=Samples[i];
+                        weight+=v.Amount*Ease((T-v.Start)/v.Duration);
+                    }
+                    if (weight>.1f)
+                    {
+                        float scale=(float)(4*Deposit/weight);
+                        for (int i=0;i<Samples.Length;i++)
+                        {
+                            var v=Samples[i];
+                            float load=v.Amount*Ease((T-v.Start)/v.Duration)*scale;
+                            if (load<.000001f) continue;
+                            change.Volume+=.25*Surface.Modify(v.X,v.Z,load);
+                            change.Count++;
+                        }
+                    }
+                }
+                Result.Value=change;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (floor.IsCreated) floor.Dispose();
+            if (lip.IsCreated) lip.Dispose();
+            if (delta.IsCreated) delta.Dispose();
         }
 
         // Charge and discharge the same reserve. A low rock ceiling or a clipped map edge
@@ -173,13 +296,12 @@ namespace EarthSandbox
             double prior=Loose;
             var terrain=w.Terrain;
             Lift(w,t);
-            foreach (var v in floor)
-            {
-                if (t<=v.Start || from>=v.Start+v.Duration) continue;
-                float amount=v.Amount*(Ease((t-v.Start)/v.Duration)-Ease((from-v.Start)/v.Duration));
-                Displaced-=.25*terrain.Modify(v.X,v.Z,-amount);
-                changed++;
-            }
+            var transfer=new Transfer {
+                Surface=terrain.Surface,Samples=floor.AsArray(),From=from,T=t,Deposit=-1,Result=delta
+            };
+            transfer.Run();
+            Displaced+=delta.Value.Volume;
+            changed+=delta.Value.Count;
             while (emitted<count && t>=.07f+.55f*emitted/count && Loose>.032)
             {
                 Launch(w,t);
@@ -188,21 +310,16 @@ namespace EarthSandbox
             double available=Loose;
             if (available>.0001 && t>.26f)
             {
-                float weight=0;
-                foreach (var v in lip) weight+=v.Amount*Ease((t-v.Start)/v.Duration);
                 // Newly excavated material travels over the lip for a finite time.
                 double use=t>=1 ? available : System.Math.Max(0,available-reserve*.32)*Ease((t-.26f)/.7f);
                 reserve=available;
-                if (weight>.1f && use>.0001)
+                if (use>.0001)
                 {
-                    float scale=(float)(4*use/weight);
-                    foreach (var v in lip)
-                    {
-                        float load=v.Amount*Ease((t-v.Start)/v.Duration)*scale;
-                        if (load<.000001f) continue;
-                        Returned+=.25*terrain.Modify(v.X,v.Z,load);
-                        changed++;
-                    }
+                    transfer.Deposit=use;
+                    transfer.Samples=lip.AsArray();
+                    transfer.Run();
+                    Returned+=delta.Value.Volume;
+                    changed+=delta.Value.Count;
                 }
             }
             if (changed>0)
