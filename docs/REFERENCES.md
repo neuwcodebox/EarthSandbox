@@ -28,7 +28,7 @@
 | [ESO 파라날 · Starting off the year with a bang](https://www.eso.org/public/videos/potw2401a/) · [NASA 서부 상공 잔류운 해설](https://www.nasa.gov/blogs/watch-the-skies/2018/12/20/fireball-leaves-persistent-train-over-western-skies/) | B. Häußler/ESO의 25 fps 저속 촬영 영상 9.4~14.9초의 확대창에서 발광 직후 선이 굽고 군데군데 얇아진 뒤 퍼진다. NASA는 다른 관측에서 상층 바람과 먼지가 만든 변형을 설명한다. | 같은 고도에서 방출된 기체와 먼지는 이어지고, 고도에 따른 풍속 차로 형태가 달라진다. 시간 압축이 있어 굽는 속도와 실제 지속 시간을 정하는 자료에서는 제외한다. |
 | 2013 첼랴빈스크 · [차량 블랙박스](https://www.youtube.com/watch?v=iCawTYPtehk) · [듀크대 영상 모음과 해설](https://people.duke.edu/~ng46/meteorites/references/chelyabinsk-videos/index.htm) | 전봇대 그림자의 방향과 길이, 하늘의 섬광이 약해진 뒤 남는 비행운, 한참 뒤에 오는 굉음과 창의 떨림 | 이동 광원이 지면과 건물도 비추게 한다. 발광과 잔류 흔적의 이동, 관측점에서 듣는 소리에 각각 다른 시간을 적용한다. |
 | 1908 퉁구스카 · [NASA 탐사 사진·수목 피해 지도](https://www.nasa.gov/history/115-years-ago-the-tunguska-asteroid-impact-event/) | 중심 부근에 가지와 껍질을 잃고 선 줄기, 주변의 쓰러진 숲, 불규칙한 전체 윤곽 | 줄기가 선 채로 가지가 뜯기는 상태와 줄기 파단, 뿌리 전도를 구분한다. 현장 도달이 1927년이었던 탐사 자료는 사후 흔적을 검증하는 데 쓴다. |
-| 2020 베이루트 항구 · [해상 촬영](https://abcnews.com/video/72310490/) · [사후 항공 영상](https://www.youtube.com/watch?v=8CEXh6jgGCY) · [응결 현상 해설](https://doi.org/10.1007/s00193-021-01031-9) | 순간적으로 퍼졌다 사라지는 흰 구름, 그 뒤 오래 남는 연기와 지표의 분진, 시점별 가림 | 흰 구름은 압력 저하로 공기가 냉각될 때 수증기가 응결해 보이는 현상이다. 온도와 수분 조건이 맞는 곳만 드러내고 다시 증발시킨다. 구름 가장자리를 충격파 위치로 간주하지 않는다. |
+| 2020 베이루트 항구 · [여러 시점의 ABC 영상](https://www.abc.net.au/news/2020-08-05/the-explosion-was-captured-from-multiple-angles/12525422) · [여덟 장의 연속 사진](https://www.ppoz.pl/images/galeria/10-20/_wybuch_przebieg4_aut.jpg) · [사후 항공 영상](https://www.youtube.com/watch?v=8CEXh6jgGCY) · [응결 현상 해설](https://doi.org/10.1007/s00193-021-01031-9) | 순간적으로 퍼졌다 사라지는 흰 구름, 그 뒤 오래 남는 연기와 지표의 분진, 시점별 가림 | 흰 구름은 압력 저하로 공기가 냉각될 때 수증기가 응결해 보이는 현상이다. 온도와 수분 조건이 맞는 곳만 드러내고 다시 증발시킨다. 구름 가장자리를 충격파 위치로 간주하지 않는다. |
 | [산업 사고 영상의 응결 해설](https://www.sciencedirect.com/science/article/pii/S0957582017301982) | 습도에 따라 보이는 정도와 범위가 달라진다. | 공기 압력이 낮아지는 구간에서 잠시 나타나는 구름과 오래 남는 먼지를 별도로 그린다. |
 | [서부 워싱턴대 흑체복사 시연](https://physics.wwu.edu/blackbody-radiation) · [콜로라도대 전구 실험](https://physicslabs.colorado.edu/demos/optics/photometry/blackbodies/color-and-temperature/) | 온도가 오르면 붉은 빛에서 시작해 더 밝아지고 주황·노랑·흰 빛으로 변한다. | 게임의 노출에서 색을 읽을 수 있게 밝기와 색을 압축한다. 지표, 바위, 금속, 목재가 같은 기준에서 가열되고 식는지 본다. |
 | 1964 알래스카 밸디즈 · [USGS가 시간순으로 정리한 현장 필름](https://www.usgs.gov/media/videos/1964-tsunami-valdez-alaska) | 수중 사면 붕괴와 수면의 변화, 해안과 부유물을 기준으로 보이는 물의 이동 | 바닥이 이동하면서 물이 차지할 공간이 달라진다. 수면에 파도 모양을 미리 지정하지 않고 바닥 변위에 따른 응답을 비교한다. |
@@ -67,6 +67,8 @@
 - [Génevaux 외 · 수계 기반 지형 생성](https://perso.liris.cnrs.fr/apeytavi/website/publication/hal-01339224/) — 하천망과 지형을 일관되게 만드는 접근.
 - [Chentanez·Müller · 넓은 수면과 소규모 디테일](https://matthias-research.github.io/pages/publications/hfFluid.pdf) — 높이 기반 유체와 고체의 상호작용, 물보라 입자 결합. [§2.4.2](https://matthias-research.github.io/pages/publications/hfFluid.pdf#page=6)는 파면의 기울기·상승률·곡률을 함께 써서 부서지는 마루를 찾는다. 국소 FLIP 도입은 별도 검증 대상이다.
 - [USGS · 지반 운동](https://earthquake.usgs.gov/research/eqproc/grdshaking.php) — 지질·지형·퇴적 분지에 따른 흔들림 차이.
+- [NASA · 운석의 저속 낙하와 충돌 흔적 §5.1.4](https://ntrs.nasa.gov/api/citations/20200000049/downloads/20200000049.pdf#page=97) — 발광이 끝난 뒤 감속한 돌이 남기는 자국과 고속 충돌을 구분한다.
+- [USGS · 해변의 물 오름과 되흐름](https://www.usgs.gov/centers/spcmsc/science/lets-get-technical-water-levels) — 같은 물높이에서도 파동과 해변 경사에 따른 도달 거리의 차이를 본다.
 - [NASA · 대기 진입 시 파쇄와 에너지 전달](https://ntrs.nasa.gov/citations/20180003387) · [진입 플라즈마](https://ntrs.nasa.gov/citations/20190026772) — 고속 현상의 물리 과정과 근사 범위.
 
 | 자료 | 적용할 판단 | 과도하게 해석하지 않을 부분 |
