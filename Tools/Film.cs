@@ -72,4 +72,64 @@ public static class Film
             Object.Destroy(copy);
         }
     }
+
+    // Use the shipping replay exporter for every frame. Sample the game
+    // mixer at the same listener positions for a silent-desktop review at
+    // 30 fps. The ordinary PNG sequence contains no audio.
+    public static async Task<string> Clip(string name,int start,int count,int stride,int width)
+    {
+        if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+            name=="." || name==".." || count<1 || stride!=1 && stride!=2 && stride!=4)
+            throw new ArgumentException("Use a folder name, positive count and stride 1, 2 or 4");
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var w=g.World;
+        if (g.Reviewing || !g.Recording || start<=w.Tick) throw new Exception("Start from a live world with recording enabled");
+        g.Clock.Pause(true);
+        var eye=g.Eye;
+        int stop=checked(start+stride*count);
+        var bus=new AudioBus(g.Sounds.Library);
+        var field=new Hearing(bus);
+        string root=Path.GetFullPath(Path.Combine("Artifacts","Clips",name));
+        Directory.CreateDirectory(root);
+        float rate=stride*.5f;
+        field.Listen(w,eye.Position,eye.Lens.transform.right,rate);
+        float peak=0;
+        double power=0;
+        var block=new float[2*1600/stride];
+        using (var pcm=new BinaryWriter(File.Open(Path.Combine(root,"sound.raw"),FileMode.Create)))
+        {
+            while (w.Tick<stop)
+            {
+                g.AdvanceOne();
+                field.Listen(w,eye.Position,eye.Lens.transform.right,rate);
+                bus.Render(block,2,48000);
+                if (w.Tick>start)
+                {
+                    foreach (float v in block)
+                    {
+                        if (!float.IsFinite(v) || Mathf.Abs(v)>1) throw new Exception("Non-finite or clipped sound");
+                        peak=Mathf.Max(peak,Mathf.Abs(v));
+                        power+=v*v;
+                        pcm.Write((short)(v*32767));
+                    }
+                }
+                if (w.Tick%45==0) await Task.Yield();
+                if (w!=g.World) throw new Exception("World changed");
+            }
+        }
+        if (g.History.First>start || !g.Review()) throw new Exception($"Unavailable {g.History.First}..{g.History.Last}");
+        try
+        {
+            if (!g.Export.Begin(start,stop-stride,60/stride,width,true,root)) throw new Exception(g.Export.Message);
+            while (g.Export.Active) await Task.Yield();
+            if (g.Export.Saved==null || g.Export.Written!=count) throw new Exception(g.Export.Message);
+            string note=$"{name} {g.Options.Seed} {start}..{stop-stride} every {stride} ticks, {count} frames, {field.Direct} sounds, peak {peak:F3} RMS {Math.Sqrt(power/(count*3200)):F5}";
+            File.WriteAllText(Path.Combine(root,"take.txt"),g.Export.Saved+Environment.NewLine+note);
+            return note;
+        }
+        finally
+        {
+            g.ReturnToLive();
+        }
+    }
 }
