@@ -96,7 +96,7 @@ namespace EarthSandbox
 
         public float Height(float x, float z) => TerrainAt(Ground,x,z);
 
-        static float TerrainAt(NativeArray<float> ground,float x,float z)
+        internal static float TerrainAt(NativeArray<float> ground,float x,float z)
         {
             // Same diagonal as the collider, including halfway across a freshly cut tile edge.
             float gx = clamp((x + Radius) * 2, 0, GroundSide - 1);

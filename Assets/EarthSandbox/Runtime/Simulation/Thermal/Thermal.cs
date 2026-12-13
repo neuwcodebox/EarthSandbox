@@ -21,6 +21,7 @@ namespace EarthSandbox
         readonly List<Piece> pieces=new List<Piece>();
         readonly List<int>[] stripes=new List<int>[Groups];
         readonly List<int> marked=new List<int>();
+        readonly List<int> emissive=new List<int>();
         readonly Cell[] ground=new Cell[N*N];
         bool changed=true;
         long lastRain=-120;
@@ -36,6 +37,7 @@ namespace EarthSandbox
             public HeatState Heat;
             public float Energy, Liquid, Crust, Exposed, Steam, Frost, Vapour;
             public float MaterialHeight;
+            internal int Lamp;
             public bool Active,Pending;
         }
 
@@ -58,7 +60,7 @@ namespace EarthSandbox
 
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];
-        public IReadOnlyList<int> ActiveSet(int index) => stripes[index];
+        internal IReadOnlyList<int> Emissive => emissive;
         public const int Bands=Groups;
 
         float Floor(int i) => basin.Ground[2*(i%N+(i/N)*Basin.GroundSide)];
@@ -225,6 +227,27 @@ namespace EarthSandbox
             FinishMelt();
         }
 
+        // Audio and rendering only need flames and incandescent pools, not
+        // every cooling or damp column around them.
+        void TrackLight(int i,ref Cell c)
+        {
+            bool lit=c.Heat.Burning || c.Liquid>.001f;
+            if (lit==(c.Lamp>0)) return;
+            if (lit)
+            {
+                emissive.Add(i);
+                c.Lamp=emissive.Count;
+            }
+            else
+            {
+                int last=emissive[^1];
+                emissive[c.Lamp-1]=last;
+                ground[last].Lamp=c.Lamp;
+                c.Lamp=0;
+                emissive.RemoveAt(emissive.Count-1);
+            }
+        }
+
         bool UpdateCell(int i)
         {
             ref Cell c=ref ground[i];
@@ -268,6 +291,7 @@ namespace EarthSandbox
             if (basin.Water.Cells[i].Depth<=.019f)
                 Emit(p,i,.73f,c.Heat.Flame,c.Heat.Char,c.Heat.Temperature,c.Steam,false);
             if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed);
+            TrackLight(i,ref c);
             changed=true;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;

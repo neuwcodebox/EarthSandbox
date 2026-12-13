@@ -45,29 +45,26 @@ namespace EarthSandbox
                 {
                     var p=heat.Heated[j];
                     if (p.Removed || p.Heat.Flame<.01f) continue;
-                    var d=p.Position-ear;
+                    var d=(p.Support==Fixing.Rooted ? p.Origin : p.Position)-ear;
                     float amount=p.Heat.Flame*Min(4,p.Size.y)/(1+.086f*d.sqrMagnitude);
                     if (amount>crackle) { crackle=amount; firePan=DotTo(d,right); }
                     hot+=amount;
                 }
                 if (heat.Burning>0)
                 {
-                    for (int s=0;s<Thermal.Bands;s++)
+                    var sources=heat.Emissive;
+                    for (int j=0;j<sources.Count;j++)
                     {
-                        var stripe=heat.ActiveSet(s);
-                        for (int j=0;j<stripe.Count;j++)
-                        {
-                            int k=stripe[j];
-                            float flame=heat.Field(k).Heat.Flame;
-                            if (flame<.01f) continue;
-                            var xy=Thermal.Location(k);
-                            float range=(ear.x-xy.x)*(ear.x-xy.x)+(ear.z-xy.y)*(ear.z-xy.y);
-                            if (range>3600) continue;
-                            var d=heat.Position(k)-ear;
-                            float amount=flame/(1+.19f*d.sqrMagnitude);
-                            if (amount>crackle) { crackle=amount;firePan=DotTo(d,right); }
-                            hot+=.32f*amount;
-                        }
+                        int k=sources[j];
+                        float flame=heat.Field(k).Heat.Flame;
+                        if (flame<.01f) continue;
+                        var xy=Thermal.Location(k);
+                        float range=(ear.x-xy.x)*(ear.x-xy.x)+(ear.z-xy.y)*(ear.z-xy.y);
+                        if (range>3600) continue;
+                        var d=heat.Position(k)-ear;
+                        float amount=flame/(1+.19f*d.sqrMagnitude);
+                        if (amount>crackle) { crackle=amount;firePan=DotTo(d,right); }
+                        hot+=.32f*amount;
                     }
                 }
             }

@@ -15,12 +15,14 @@ namespace EarthSandbox
             public bool Pale;
         }
 
-        readonly List<Puff> smoke=new List<Puff>(2048);
+        internal const int MaxSmoke=2048;
+        readonly List<Puff> smoke=new List<Puff>(MaxSmoke);
+        internal void CopySmoke(Puff[] target)=>smoke.CopyTo(target);
         public IReadOnlyList<Puff> Smoke => smoke;
 
         void Emit(Vector3 point,int id,float size,float flame,float charred,float temperature,float steam,bool crown)
         {
-            if (smoke.Count>=2048) return;
+            if (smoke.Count>=MaxSmoke) return;
             float hot=Clamp01((temperature-336)*.0036f);
             float smoulder=hot*Clamp01(charred*6);
             float density=Max(flame,smoulder*.48f);

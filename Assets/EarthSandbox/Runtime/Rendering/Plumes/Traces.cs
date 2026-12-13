@@ -36,6 +36,7 @@ namespace EarthSandbox
         {
             this.camera=camera;
             batch.Allocate();
+            AllocateFire();
             mesh=new Mesh { name="Spray and suspended particles" };
             mesh.MarkDynamic();
             mesh.SetVertexBufferParams(Capacity*4,
@@ -65,6 +66,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             batch.Dispose();
+            DisposeFire();
             Object.Destroy(go);
             Object.Destroy(material);
             Object.Destroy(mesh);

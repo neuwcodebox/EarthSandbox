@@ -20,6 +20,7 @@ namespace EarthSandbox
 
         void QueueFlow(int i,ref Cell c)
         {
+            TrackLight(i,ref c);
             if (c.Pending || c.Liquid<=0) return;
             c.Pending=true;
             int patch=(i%N>>3)+(i/N>>3)*17;
