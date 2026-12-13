@@ -32,21 +32,29 @@ namespace EarthSandbox
             return Clamp(.18f+Pow(p.Volume,1f/3f)*.74f,.19f,1.34f);
         }
 
-        void MaterialStep()
+        // Keep the same 15 Hz cadence for each body while distributing neighbours,
+        // collisions and property changes across all four physics steps.
+        readonly int[] litByGroup=new int[Groups];
+
+        void MaterialStep(int group)
         {
-            LitPieces=0;
+            LitPieces-=litByGroup[group];
+            int count=0;
             for (int i=pieces.Count-1;i>=0;i--)
             {
                 var p=pieces[i];
+                if ((p.Id&(Groups-1))!=group) continue;
                 if (!p.Removed && UpdatePiece(p))
                 {
-                    if (p.Heat.Burning) LitPieces++;
+                    if (p.Heat.Burning) count++;
                     continue;
                 }
                 p.Heated=false;
                 pieces[i]=pieces[^1];
                 pieces.RemoveAt(pieces.Count-1);
             }
+            litByGroup[group]=count;
+            LitPieces+=count;
         }
 
         bool UpdatePiece(Piece p)
@@ -55,8 +63,8 @@ namespace EarthSandbox
             p.Flux=0;
             Vector3 pos=p.HotFace;
             float ambient=weather.Ambient(pos);
-            Vector3 wind=weather.WindAt(pos);
             var air=weather.At(pos);
+            Vector3 wind=new Vector3(air.x,0,air.y);
             var water=basin.Sample(pos);
             bool under=water.Depth>.032f && water.Level>pos.y-.013f;
             float immersed=under ? 1 : Clamp01(p.Submerged/Max(.00001f,p.Volume));
@@ -115,7 +123,7 @@ namespace EarthSandbox
             if (p.Char!=previousChar && p.Support==Fixing.Supported) world.Dynamics.Supports.Invalidate();
             if (!under && (p.Heat.Burning || p.Char>0 || p.Steam>0))
                 Emit(FireCentre(p),p.Id,PlumeSize(p),p.Heat.Flame,p.Char,p.Temperature,p.Steam,p.Kind==PieceKind.Tree);
-            world.Pieces.Redraw(p);
+            if (p.HeatChanged) world.Pieces.Redraw(p);
             return p.Heat.Burning || Abs(p.Temperature-ambient)>.95f || p.Steam>0;
         }
 
@@ -125,22 +133,25 @@ namespace EarthSandbox
             Neighbours(origin+shift,radius,amount,parent,source);
         }
 
-        void Radiate(int i,Vector3 p,Cell c,Vector2 wind)
+        void Radiate(int i,Vector3 p,in Cell c,Vector2 wind,float speed)
         {
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
             float energy=rate*Dt;
+            Vector2 drift=wind/(1.7f+speed);
             int x=i%N,z=i/N;
             for (int v=-1;v<=1;v++)
             for (int u=-1;u<=1;u++)
             {
                 if ((u|v)==0 || x+u<1 || z+v<1 || x+u>N-2 || z+v>N-2) continue;
                 int n=i+v*N+u;
-                if (ground[n].Heat.Temperature>=c.Heat.Temperature-18) continue;
-                float rise=basin.Height(p.x+u,p.z+v)-p.y;
+                ref var neighbour=ref ground[n];
+                if (neighbour.Heat.Temperature+Max(0,neighbour.Energy)>=Min(1080,c.Heat.Temperature-16)) continue;
+                float rise=Floor(n)-p.y;
                 if (Abs(rise)>1.96f) continue;
-                Vector2 offset=new Vector2(u,v);
-                float share=u*v!=0 ? .264f : 1;
-                float gain=HeatTransfer.Spread(offset.normalized,wind,rise);
+                bool diagonal=u*v!=0;
+                float share=diagonal ? .264f : 1;
+                float alignment=(u*drift.x+v*drift.y)*(diagonal ? .70710678f : 1);
+                float gain=HeatTransfer.Spread(alignment,rise);
                 ref Cell r=ref Wake(n);
                 r.Energy+=HeatTransfer.Incident(energy*share*gain*120,c.Heat.Temperature,r.Heat.Temperature,r.Energy);
             }

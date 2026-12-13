@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -12,6 +13,38 @@ namespace EarthSandbox
         int moved;
         Vector2 low,high;
 
+        // One downhill transfer per third second. All cells of an 8 m patch
+        // share a phase so the moving bed changes the contact mesh once.
+        const int Period=Groups*5;
+        readonly List<int>[] liquid=new List<int>[Period];
+
+        void QueueFlow(int i,ref Cell c)
+        {
+            if (c.Pending || c.Liquid<=0) return;
+            c.Pending=true;
+            int patch=(i%N>>3)+(i/N>>3)*17;
+            (liquid[patch%Period]??=new List<int>()).Add(i);
+        }
+
+        void FlowStep()
+        {
+            var group=liquid[world.Tick%Period];
+            if (group==null) return;
+            for (int j=group.Count-1;j>=0;j--)
+            {
+                int i=group[j];
+                ref Cell c=ref ground[i];
+                if (c.Liquid>=.001f && c.Heat.Temperature>=1120 && basin.Water.Cells[i].Depth<=.019f)
+                {
+                    Spill(i,ref c);
+                    continue;
+                }
+                c.Pending=false;
+                group[j]=group[^1];
+                group.RemoveAt(group.Count-1);
+            }
+        }
+
         // Molten rock remains part of the physical bed. Only the mobile surface
         // fraction can transfer to a neighbouring column. Solidification stops that flux.
         float Shift(int i,float height)
@@ -24,7 +57,7 @@ namespace EarthSandbox
             low=moved==0 ? p : Vector2.Min(low,p);
             high=moved==0 ? p : Vector2.Max(high,p);
             moved++;
-            ground[i].MaterialHeight=basin.Height(p.x,p.y);
+            ground[i].MaterialHeight=Floor(i);
             return amount;
         }
 
@@ -69,6 +102,7 @@ namespace EarthSandbox
                 ref Cell c=ref Wake(i);
                 float volume=Max(0,Shift(i,amount*(w/weight)));
                 c.Liquid+=volume;
+                QueueFlow(i,ref c);
                 c.Exposed=Clamp01(c.Exposed+volume*7);
                 PouredRock+=volume;
                 Flowing+=volume;
@@ -100,7 +134,7 @@ namespace EarthSandbox
             c.Crust=Clamp01(c.Crust+volume*17);
             c.Liquid=0;
             c.Exposed=0;
-            c.MaterialHeight=basin.Height(at.x,at.z);
+            c.MaterialHeight=Floor(i);
             Flowing-=volume;
             Hardened+=volume;
             if (volume>.019f)
@@ -132,10 +166,12 @@ namespace EarthSandbox
                 return;
             }
             c.Exposed*=1-.93f*Dt;
-            // Neighbouring columns share a flux phase so a wide pool doesn't
-            // recook nearly every collision tile on every intermediate tick.
-            int patch=(i%N>>3)+(i/N>>3)*17;
-            if (SpreadKey(patch,world.Tick,5)!=0) return;
+            QueueFlow(i,ref c);
+        }
+
+        void Spill(int i,ref Cell c)
+        {
+            float height=Floor(i);
             int dest=-1;
             float difference=.016f;
             int x=i%N,z=i/N;
@@ -144,7 +180,7 @@ namespace EarthSandbox
                 int nx=x+(d==0 ? -1 : d==1 ? 1 : 0);
                 int nz=z+(d==2 ? -1 : d==3 ? 1 : 0);
                 if (nx<=0 || nz<=0 || nx>=N-1 || nz>=N-1) continue;
-                float dh=p.y-basin.Height(nx-Edge,nz-Edge);
+                float dh=height-Floor(nx+nz*N);
                 if (dh<=difference) continue;
                 difference=dh;
                 dest=nx+nz*N;
@@ -163,6 +199,7 @@ namespace EarthSandbox
             c.Crust=Clamp01(c.Crust+deposit*4);
             float t=other.Liquid;
             other.Liquid+=deposit;
+            QueueFlow(dest,ref other);
             other.Exposed=Clamp01(other.Exposed+deposit*3.6f);
             other.Heat.Temperature=Lerp(other.Heat.Temperature,Max(1020,c.Heat.Temperature-71),
                 deposit/(.028f+other.Liquid));

@@ -96,7 +96,10 @@ namespace EarthSandbox
         {
             float speed=wind.magnitude;
             float flow=Vector2.Dot(offset,wind)/(1.7f+speed);
-            return Clamp(1+flow*.96f+Clamp(climb,-1,1)*.55f,.12f,2.27f);
+            return Spread(flow,climb);
         }
+
+        internal static float Spread(float flow,float climb) =>
+            Clamp(1+flow*.96f+Clamp(climb,-1,1)*.55f,.12f,2.27f);
     }
 }

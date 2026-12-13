@@ -36,7 +36,7 @@ namespace EarthSandbox
             public HeatState Heat;
             public float Energy, Liquid, Crust, Exposed, Steam, Frost, Vapour;
             public float MaterialHeight;
-            public bool Active;
+            public bool Active,Pending;
         }
 
         public Thermal(Experiment w)
@@ -61,12 +61,14 @@ namespace EarthSandbox
         public IReadOnlyList<int> ActiveSet(int index) => stripes[index];
         public const int Bands=Groups;
 
-        public Vector3 Position(int i)
+        float Floor(int i) => basin.Ground[2*(i%N+(i/N)*Basin.GroundSide)];
+
+        public Vector3 Position(int i) => Position(i,Floor(i));
+
+        Vector3 Position(int i,float floor)
         {
-            Vector2 xz=Location(i);
-            float h=basin.Height(xz.x,xz.y);
-            if (basin.Water.Cells[i].Depth>.015f) h=Max(h,basin.Water.Surface(i));
-            return new Vector3(xz.x,h,xz.y);
+            if (basin.Water.Cells[i].Depth>.015f) floor=Max(floor,basin.Water.Surface(i));
+            return new Vector3(i%N-Edge,floor,i/N-Edge);
         }
 
         public HeatState At(Vector3 point)
@@ -84,7 +86,7 @@ namespace EarthSandbox
             var air=weather.At(point);
             float ambient=weather.Ambient(point);
             if (basin.Water.Cells[i].Depth>.018f) return new HeatState(Max(277,ambient-3),1,0);
-            float h=basin.Height(point.x,point.z);
+            float h=Floor(i);
             var layer=world.Terrain.Stratum(point.x,point.z,h);
             float fertility=layer==Layer.Loam && h>basin.Shape.Stage(point.z)+.94f ? 1 : 0;
             if (fertility>0)
@@ -105,7 +107,7 @@ namespace EarthSandbox
             {
                 Vector3 p=Position(i);
                 c.Heat=Initial(i,p);
-                c.MaterialHeight=basin.Height(p.x,p.z);
+                c.MaterialHeight=Floor(i);
                 marked.Add(i);
             }
             c.Active=true;
@@ -152,6 +154,7 @@ namespace EarthSandbox
             {
                 var p=world.Pieces.Find(nearby[i]);
                 if (p==null || p==except || p.Removed) continue;
+                if (source>0 && p.Temperature+Max(0,p.Flux)>=Min(1080,source-16)) continue;
                 Vector3 near=p.Collider.ClosestPoint(at);
                 float f=DistanceWeight((near-at).sqrMagnitude,radius);
                 if (f<=.005f) continue;
@@ -198,13 +201,13 @@ namespace EarthSandbox
                 float old=p.Moisture;
                 float target=Max(.05f+.12f*weather.State.Humidity,air.z);
                 p.Moisture=MoveTowards(old,target,air.w*.26f+.009f);
-                if (p.Renderer && Abs(old-p.Moisture)>.002f) world.Pieces.Redraw(p);
+                if (old!=p.Moisture && p.HeatChanged) world.Pieces.Redraw(p);
             }
             int index=(int)(tick&(Groups-1));
+            MaterialStep(index);
+            world.Costs?.Mark(Stage.Heating);
             if (index==0)
             {
-                MaterialStep();
-                world.Costs?.Mark(Stage.Heating);
                 Airborne();
                 world.Costs?.Mark(Stage.Aerosols);
             }
@@ -218,14 +221,15 @@ namespace EarthSandbox
                 ground[id].Active=false;
                 Active--;
             }
+            FlowStep();
             FinishMelt();
         }
 
         bool UpdateCell(int i)
         {
             ref Cell c=ref ground[i];
-            Vector3 p=Position(i);
-            float floor=basin.Height(p.x,p.z);
+            float floor=Floor(i);
+            Vector3 p=Position(i,floor);
             float ambient=weather.Ambient(p);
             var air=weather.At(p);
             if (air.w>0 && weather.Roofs.Outlet(i)>=0) air.w=0;
@@ -263,7 +267,7 @@ namespace EarthSandbox
             }
             if (basin.Water.Cells[i].Depth<=.019f)
                 Emit(p,i,.73f,c.Heat.Flame,c.Heat.Char,c.Heat.Temperature,c.Steam,false);
-            if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,c,wind);
+            if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed);
             changed=true;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;

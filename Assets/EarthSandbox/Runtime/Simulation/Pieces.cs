@@ -192,9 +192,19 @@ namespace EarthSandbox
             Body.WakeUp();
         }
 
+        Vector4 paintedHeat;
+        Vector3 paintedContact;
+        internal bool HeatChanged =>
+            Renderer && (Mathf.Abs(paintedHeat.x-Moisture)>.009f ||
+                Mathf.Abs(paintedHeat.y-Char)>.007f || Mathf.Abs(paintedHeat.z-Heat.Flame)>.025f ||
+                Mathf.Abs(paintedHeat.w-Temperature)>8 ||
+                (Temperature>480 && (ContactLocal-paintedContact).sqrMagnitude>.001f));
+
         public void Paint(MaterialPropertyBlock block)
         {
             if (!Renderer) return;
+            paintedHeat=new Vector4(Moisture,Char,Heat.Flame,Temperature);
+            paintedContact=ContactLocal;
             int finish = Kind switch
             {
                 PieceKind.Log or PieceKind.Post or PieceKind.Stump or PieceKind.Tree => 1,
