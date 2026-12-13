@@ -136,16 +136,68 @@ Shader "EarthSandbox/Window panes"
                 return saturate(chipped+(star+rings)*fade)*smoothstep(.09,.32,_ESCrack.z)*(.87+.19*f);
             }
 
+            // A pinned drop collects water in pane space until a moving bead
+            // wipes its path. Metrics and movement are independent of resolution.
+            float4 Drops(float2 site,float pixels,float rain,float film,float grain)
+            {
+                float fade=1-smoothstep(.0031,.011,pixels);
+                float wet=smoothstep(.16,.82,max(film,rain));
+                if (fade*wet<.001) return 0;
+                float2 xy=site+float2(13.63,19.14)*grain;
+                float time=_ESView.x;
+                float2 tile=xy*46+float2(.52*sin(27*xy.y+grain),.43*sin(23*xy.x+grain*35));
+                float2 id=floor(tile);
+                float h=Hash21(id);
+                float2 centre=.19+.62*float2(Hash21(id+13.1),Hash21(id+48.81));
+                float2 d=(frac(tile)-centre)/46;
+                float size=lerp(.00063,.00356,h*h)*(.48+.52*wet);
+                float t=frac(time*.201+h+Hash21(id+1.3));
+                float growth=smoothstep(0,.59,t)*(1-smoothstep(.94,1,t));
+                size*=.49+.56*growth;
+                float aa=min(.0031,.53*pixels);
+                float bead=(1-smoothstep(size-aa,size+aa,length(d)))*smoothstep(.001,.0024,size+aa*.42);
+                bead*=saturate(2.85*(h+wet-.89));
+                float2 curve=d/max(.001,size);
+                float2 slope=bead*curve;
+
+                // The lane winds a little around earlier beads. Alternate
+                // nearly stationary intervals and short runs within each lane.
+                float lane=floor(xy.x*18);
+                float seed=Hash21(float2(lane,grain));
+                float speed=.072+.157*seed;
+                float phase=time*(2.5+seed)+seed*34;
+                float down=time*speed+.019*sin(phase)+.006*sin(2.1*phase);
+                float x=(frac(xy.x*18)-.5)*.055556;
+                x-=(seed-.5)*.028+sin(37*xy.y+seed*31)*.00129+sin(101*xy.y)*.00061;
+                float spacing=.386+.511*Hash21(float2(lane+41,grain));
+                float cell=(xy.y+down)/spacing+seed*7;
+                float y=(frac(cell)-.5)*spacing;
+                float scale=Hash21(float2(lane,floor(cell)));
+                float2 tip=float2(x,y*.61);
+                float radius=.00205+.00266*scale;
+                float head=1-smoothstep(radius-aa,radius+aa,length(tip));
+                float trace=(1-smoothstep(.00013,.0013+aa,abs(x)))*
+                    smoothstep(-.002,.007,y)*(1-smoothstep(.02,.172,y));
+                float run=smoothstep(.09,.71,rain)*smoothstep(.064,.36,scale);
+                float tail=trace*run;
+                float drop=run*head;
+                slope=slope*(1-tail)+drop*tip/radius+float2(156*x,0)*tail;
+                float lens=saturate(bead+drop+.26*tail);
+                float glint=lens*pow(saturate(.28+.77*slope.y-.51*slope.x),5);
+                return float4(slope,lens,glint)*fade*wet;
+            }
+
             float4 Pane(Data i):SV_Target
             {
                 float3 w=GetAbsolutePositionWS(i.rws);
                 float3 v=normalize(i.rws);
-                float wet=max(_ESFinish.z,AirAt(w.xz).w*.51);
                 float2 u=i.panel;
                 float dust=Noise(u*43)*.27+Noise(u*2)*.73;
-                float runnel=Noise(u*float2(49,7)+float2(0,_ESView.x*.61));
-                float streak=smoothstep(.61,.875,runnel)*wet*wet;
-                float3 n=normalize(i.n+float3(.62,.85,.31)*(.01*dust+streak*.13));
+                float4 air=AirAt(w.xz);
+                float film=max(_ESFinish.z,.64*air.z);
+                float4 lens=Drops(u,max(.0001,length(fwidth(u))),air.w,film,_ESFinish.y);
+                float3 bend=TransformObjectToWorldDir(float3(lens.xy,0),false);
+                float3 n=normalize(i.n+float3(.62,.85,.31)*(.01*dust)+bend*.64);
                 float3 r=reflect(v,n);
                 float grazing=pow(1-saturate(dot(-v,n)),4);
                 float3 shade=Scenery(w,r,length(i.rws));
@@ -153,12 +205,14 @@ Shader "EarthSandbox/Window panes"
                 reflection+=FireLight(w,n)*.046;
                 float sun=pow(saturate(dot(r,_Sunward)),860);
                 reflection+=float3(6,4.7,3.1)*sun*SunMask(i.rws,n,i.pos.xy);
+                reflection+=float3(.38,.46,.52)*lens.w*(.43+.45*air.w);
+                reflection+=lens.z*(.034+.21*saturate(r.y));
                 float crack=Crazing(u,_ESFinish.y);
                 float edge=saturate(i.rim);
                 float sparkle=.24+.48*Noise(u*211)+.41*pow(1-saturate(-dot(n,v)),3);
                 reflection=lerp(reflection,float3(.48,.73,.84)*sparkle,edge*.74);
                 reflection+=float3(.61,.81,.91)*crack*(.33+1.12*sparkle);
-                float opacity=saturate(.34+.53*grazing+.092*dust+streak*.41+crack*.52+edge*.33);
+                float opacity=saturate(.34+.53*grazing+.092*dust+lens.z*.59+crack*.52+edge*.33);
                 if (_ESView.y>.5) reflection=InWater(reflection,i.rws,0);
                 return float4(reflection,opacity);
             }

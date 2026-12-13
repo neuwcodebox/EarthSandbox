@@ -121,4 +121,4 @@
 
 ## 빌드에 포함한 현장 소리
 
-PDsounds.org에서 저작자가 퍼블릭 도메인으로 공개한 녹음 11개에서 14개 구간을 잘라 쓴다. [원본·기여자·가공 구간](../Assets/StreamingAssets/Notices/FieldRecordings.txt)을 빌드에도 동봉한다. 새·물·비·불은 양 끝을 겹쳐 반복하고, 나무·돌·물방울은 접촉에 맞춰 한 번씩 재생한다. 바람과 수중의 낮은 소리, 충격의 저음·유리·금속 울림은 합성한다. [Unity 6.7의 오디오 필터](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/onaudiofilterread)는 별도 오디오 스레드에서 호출되므로 리소스 로딩과 물리 질의는 미리 끝낸다.
+PDsounds.org에서 저작자가 퍼블릭 도메인으로 공개한 녹음 11개에서 14개 구간을 잘라 쓴다. [원본·기여자·가공 구간](../Assets/StreamingAssets/Notices/FieldRecordings.txt)을 빌드에도 동봉한다. 새·물·비·불은 양 끝을 겹쳐 반복하고, 나무·돌·물방울은 접촉에 맞춰 한 번씩 재생한다. 바람과 수중의 낮은 소리, 충격의 저음·얼음·금속 울림과 철판에 내리는 빗소리는 합성한다. 유리의 첫 파손과 파편, 철판, 나무와 잔돌 타격은 [rubberduck의 CC0 묶음](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) 중 9개를 모노 24 kHz로 변환했다. 원본과 변환 파일명은 같은 고지문에 있다. [Unity 6.7의 오디오 필터](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/onaudiofilterread)는 별도 오디오 스레드에서 호출되므로 리소스 로딩과 물리 질의는 미리 끝낸다.

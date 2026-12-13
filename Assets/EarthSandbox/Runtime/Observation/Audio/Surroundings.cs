@@ -94,8 +94,8 @@ namespace EarthSandbox
                 mix.Surf*=.46f;
                 mix.Stream*=.45f;
                 mix.Bank*=.57f;
-                mix.Rain*=.29f;
-                mix.Roof=rain*.39f;
+                mix.Rain*=.43f;
+                mix.Roof=rain*.335f;
             }
             if (underwater)
             {

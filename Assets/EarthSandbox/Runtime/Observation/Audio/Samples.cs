@@ -8,7 +8,7 @@ namespace EarthSandbox
     public enum Sound
     {
         Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Submerged,TinRoof,
-        Stones,Scree,Wood,Crack,Split,Plunge,Spread,Hiss,Bubbles,Thud,Metal,Glass,Low,Clap
+        Stones,Scree,Wood,Crack,Split,Plunge,Spread,Hiss,Bubbles,Thud,Metal,Glass,Shatter,Shard,Chink,Plate,Clatter,Plank,Snap,Pebbles,Knock,Low,Clap
     }
 
     /// <summary>Preloaded, mono PCM. Neither resource loading nor synthesis uses the audio callback.</summary>
@@ -96,12 +96,12 @@ namespace EarthSandbox
         {
             var random=Random.CreateFromIndex(471);
             var data=new float[8*Rate];
-            const int count=24,width=Rate/11;
+            const int count=47,width=Rate/13;
             var responses=new float[count*width];
             for (int k=0;k<count;k++)
             {
-                float tone=random.NextFloat(171,362);
-                float decay=random.NextFloat(32,96);
+                float tone=random.NextFloat(218,537);
+                float decay=random.NextFloat(62,157);
                 float bright=random.NextFloat(.21f,.82f);
                 float phase=0;
                 for (int i=0;i<width;i++)
@@ -111,19 +111,19 @@ namespace EarthSandbox
                     float a=2*PI*t*tone;
                     float ping=.68f*Sin(a+phase)+.38f*Sin(a*1.71f)+.19f*Sin(a*2.86f+phase);
                     float tick=random.NextFloat(-1,1)*Exp(-t*440);
-                    responses[k*width+i]=.52f*tick+Exp(-decay*t)*(ping*.51f+
-                        bright*Exp(-126*t)*Sin(6.38f*a+phase));
+                    responses[k*width+i]=.73f*tick+Exp(-decay*t)*(ping*.29f+
+                        bright*Exp(-206*t)*Sin(5.48f*a+phase));
                 }
             }
             float drum=0;
             for (int i=0;i<data.Length;i++)
             {
-                drum+=.23f*(random.NextFloat(-.29f,.29f)-drum);
+                drum+=.31f*(random.NextFloat(-.24f,.24f)-drum);
                 data[i]+=drum;
-                if (random.NextFloat()>.021f) continue;
+                if (random.NextFloat()>.029f) continue;
                 int offset=random.NextInt(count)*width;
                 float a=random.NextFloat();
-                float energy=.026f+.413f*a*a*a*a;
+                float energy=.036f+.373f*a*a*a*a;
                 for (int k=0;k<width && k+i<data.Length;k++)
                     data[k+i]+=responses[offset+k]*energy;
             }

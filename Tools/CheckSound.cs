@@ -17,7 +17,7 @@ public static class CheckSound
         g.Clock.Pause(true);
         var w=g.World;
         Vector3 ear,right;
-        if (tag.StartsWith("Rain") || tag=="Pane" || tag=="Steel")
+        if (tag.StartsWith("Rain") || tag=="Pane" || tag=="Steel" || tag=="Column")
         {
             var cabin=w.Settlement;
             var axis=cabin.Axes[0];
@@ -34,6 +34,9 @@ public static class CheckSound
                 ear=at+axis*new Vector3(1.77f,.91f,-4.16f);
                 var impact=new Intervention(Tool.Stone,at+axis*new Vector3(0,.3f,-3.45f),tag=="Pane" ? .125f : .477f)
                     {Direction=axis*Vector3.forward*14};
+                if (tag=="Column")
+                    impact=new Intervention(Tool.Stone,at+axis*new Vector3(3.45f,.30f,-.08f),.217f)
+                        {Direction=axis*Vector3.left*14};
                 w.Actions.Submit(impact);
             }
             right=axis*Vector3.right;
@@ -98,7 +101,7 @@ public static class CheckSound
     public static async Task<string> Cabin()
     {
         var log=new StringBuilder();
-        foreach (var tag in new[]{"RainInside","RainOutside","Pane","Steel"})
+        foreach (var tag in new[]{"RainInside","RainOutside","Pane","Steel","Column"})
             log.AppendLine(await Record(tag,default,tag.StartsWith("Rain") ? 398 : 155));
         File.WriteAllText("Artifacts/CabinAudio.txt",log.ToString());
         return log.ToString();

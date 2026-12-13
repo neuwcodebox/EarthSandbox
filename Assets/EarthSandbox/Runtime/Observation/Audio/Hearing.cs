@@ -127,15 +127,31 @@ namespace EarthSandbox
                     }
                     if (e.Kind==Occurrence.Contact && e.Motion.sqrMagnitude<.46f) return false;
                     bool split=e.Kind==Occurrence.Break || e.Kind==Occurrence.Release;
-                    if (p?.Kind==PieceKind.Glass || other?.Kind==PieceKind.Glass || p?.Kind==PieceKind.Ice)
-                        voice=Sound.Glass;
-                    else if (p?.Kind==PieceKind.Metal || other?.Kind==PieceKind.Metal) voice=Sound.Metal;
+                    if (p?.Kind==PieceKind.Glass || other?.Kind==PieceKind.Glass)
+                    {
+                        // Only the first split of a pane has the sharp pressure
+                        // release. Each subsequent impact is a travelling chip.
+                        var pane=p?.Kind==PieceKind.Glass ? p : other;
+                        bool whole=split && !pane.Fragment;
+                        voice=whole ? Sound.Shatter : split ? Sound.Shard : Sound.Chink;
+                        gain*=whole ? 2.38f : split ? .91f : .62f;
+                    }
+                    else if (p?.Kind==PieceKind.Ice) voice=Sound.Glass;
+                    else if (p?.Kind==PieceKind.Metal || other?.Kind==PieceKind.Metal)
+                    {
+                        voice=split ? Sound.Clatter : e.Energy>54 ? Sound.Plate : Sound.Metal;
+                        gain*=split ? 1.12f : voice==Sound.Plate ? .87f : .49f;
+                    }
                     else if (p?.Wood==true || other?.Wood==true)
                     {
                         voice=split ? Sound.Crack : Sound.Wood;
-                        gain*=split ? 2.42f : 1.45f;
+                        bool structure=p?.Wood==true && p.Finish!=Finishing.Natural ||
+                            other?.Wood==true && other.Finish!=Finishing.Natural;
+                        if (structure) gain*=split ? 1.57f : .93f;
+                        else gain*=split ? 2.42f : 1.45f;
                     }
-                    else voice=e.Radius>.28f ? Sound.Stones : Sound.Scree;
+                    else if (e.Radius>.28f) voice=Sound.Stones;
+                    else voice=split ? Sound.Pebbles : e.Energy<19 ? Sound.Knock : Sound.Scree;
                     if (e.Source<=-2) gain*=.46f;
                     if (e.Kind==Occurrence.Rattle) gain*=.37f;
                     if (e.Kind==Occurrence.Contact && e.Energy<14) gain*=.47f;
@@ -273,6 +289,8 @@ namespace EarthSandbox
             if (path.Echo) Echoes++;
             else Direct++;
             if (e.Kind==Occurrence.Flame) cue.Pitch*=1.57f;
+            else if (cue.Sample==Sound.Crack && variation<.28f) cue.Sample=Sound.Snap;
+            else if (cue.Sample==Sound.Wood && variation>.59f) cue.Sample=Sound.Plank;
             else if (cue.Sample==Sound.Crack && (e.Radius>.44f || variation>.56f)) cue.Sample=Sound.Split;
             if (cue.Sample==Sound.Plunge && underwater) cue.Sample=Sound.Bubbles;
             if (cue.Sample==Sound.Low || cue.Sample==Sound.Clap) cue.Pitch=.86f+.33f*variation;
@@ -292,10 +310,20 @@ namespace EarthSandbox
                 cue.Delay=.014f;
                 cue.Pitch*=.68f;
             }
+            else if (cue.Sample==Sound.Plate || cue.Sample==Sound.Clatter)
+            {
+                // Add the ringing member to the short strike, leaving room for
+                // the neighbouring timber and ground to supply the low end.
+                cue.Sample=Sound.Metal;
+                cue.Volume*=.68f;
+                cue.Pitch*=1.19f;
+                cue.Delay=.002f;
+            }
+            else if (cue.Sample==Sound.Shard || cue.Sample==Sound.Chink || cue.Sample==Sound.Shatter) return;
             else if (e.Energy>43 && e.Kind!=Occurrence.Melt && e.Kind!=Occurrence.Extinguish)
             {
                 cue.Sample=Sound.Thud;
-                cue.Volume*=.89f;
+                cue.Volume*=e.Kind==Occurrence.Break ? .53f : .81f;
                 cue.Pitch*=1.21f;
             }
             else return;

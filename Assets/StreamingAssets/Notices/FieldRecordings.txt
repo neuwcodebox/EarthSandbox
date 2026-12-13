@@ -52,3 +52,21 @@ Bank.wav   1.4 s + 16 s   81 Hz
 Water bubbles chortling — stephan
 https://commons.wikimedia.org/wiki/File:Water_bubbles_chortling.ogg
 Bubbles.wav   10.618 s + 1.83 s   49 Hz
+
+Additional impact effects
+
+rubberduck — 75 CC0 breaking / falling / hit sfx (2019)
+https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+These files were converted to mono 24 kHz PCM, high-pass filtered and faded at both ends.
+
+Shatter.wav  bfh1_glass_breaking_01.ogg
+Shard.wav  bfh1_glass_falling_03.ogg
+Chink.wav  bfh1_glass_hit_02.ogg
+Plate.wav  bfh1_metal_hit_02.ogg
+Clatter.wav  bfh1_metal_falling_02.ogg
+Plank.wav  bfh1_wood_hit_02.ogg
+Snap.wav  bfh1_wood_breaking_03.ogg
+Pebbles.wav  bfh1_rock_falling_06.ogg
+Knock.wav  bfh1_rock_hit_01.ogg
