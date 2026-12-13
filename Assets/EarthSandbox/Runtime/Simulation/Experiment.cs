@@ -75,8 +75,9 @@ namespace EarthSandbox
             catch { Dispose(); throw; }
         }
 
-        internal Swell VisibleSea => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,ScreenTime);
-        public Swell Incoming => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,Seconds);
+        internal Swell VisibleSea => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,ScreenTime,SeaAngle);
+        public Swell Incoming => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,Seconds,SeaAngle);
+        float SeaAngle => Basin.Shape.ThroughRiver ? 0 : Basin.Shape.Phase.y;
 
         public void Step(long tick)
         {
@@ -102,12 +103,24 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Waves);
             Dynamics.Before(dt);
             Costs?.Mark(Stage.Colliders);
-            Physics.Simulate(dt);
+            // In a debris shower the previous displaced bed is already known.
+            // Advance surface flow and solid motion from that same state. The
+            // contact callback records hits only. Publish the new displacement
+            // after both solves, before entry, aeration and gauge readings.
+            bool together=Dynamics.Load>=750;
+            if (together)
+            {
+                var flow=Basin.ScheduleFlow(dt,Incoming);
+                Unity.Jobs.JobHandle.ScheduleBatchedJobs();
+                try { Physics.Simulate(dt); }
+                finally { Basin.Water.Finish(flow); }
+            }
+            else Physics.Simulate(dt);
             Costs?.Mark(Stage.PhysX);
             Dynamics.After();
             Weather.Roofs.Refresh(Pieces);
             Costs?.Mark(Stage.Contacts);
-            Basin.Flow(dt,Incoming);
+            if (!together) Basin.Flow(dt,Incoming);
             Aeration.Step(tick,Events,start);
             Gauges.Capture(this);
             Costs?.Mark(Stage.Flow);

@@ -72,7 +72,66 @@ namespace EarthSandbox
             return sum * Area;
         }
 
-        public void Step(float seconds,Swell incoming=default)
+        // A generated shoreline can meet any side of the domain. Exchange
+        // only at submerged perimeter cells. Apply the net exchange before
+        // the regular conservative solve and count a corner only once.
+        public void ExchangeCoast(float seconds,Swell incoming)
+        {
+            new Coast
+            {
+                W=Width,H=Height,Dx=Spacing,Ratio=seconds/Spacing,Offshore=incoming,
+                Cells=Cells,Bed=Bed,Totals=totals
+            }.Run();
+            BoundaryVolume+=totals[0].x*Area;
+            BoundarySediment+=totals[0].y*Area;
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Coast : IJob
+        {
+            public int W,H;
+            public float Dx,Ratio;
+            public Swell Offshore;
+            public NativeArray<Column> Cells;
+            [ReadOnly] public NativeArray<float> Bed;
+            [WriteOnly] public NativeArray<double3> Totals;
+
+            void Edge(int x,int z,float nx,float nz,ref double3 total)
+            {
+                int i=z*W+x;
+                float floor=Bed[i];
+                if (floor>=0) return;
+                var column=Cells[i];
+                float height=Offshore.Incident((x-.5f*(W-1))*Dx,z*Dx,nx,nz);
+                float old=column.Depth,load=column.Silt;
+                float response=math.min(1,Ratio*math.sqrt(-9.81f*floor));
+                column.Depth=math.max(0,old+(height-(floor+old))*response);
+                if (column.Depth<old) column.Silt*=column.Depth/old;
+                total.x+=column.Depth-old;
+                total.y+=column.Silt-load;
+                Cells[i]=column;
+            }
+
+            public void Execute()
+            {
+                double3 total=default;
+                for (int x=0;x<W;x++)
+                {
+                    Edge(x,0,0,1,ref total);
+                    if (H>1) Edge(x,H-1,0,-1,ref total);
+                }
+                for (int z=1;z<H-1;z++)
+                {
+                    Edge(0,z,1,0,ref total);
+                    if (W>1) Edge(W-1,z,-1,0,ref total);
+                }
+                Totals[0]=total;
+            }
+        }
+
+        public void Step(float seconds,Swell incoming=default) => Finish(Schedule(seconds,incoming));
+
+        internal JobHandle Schedule(float seconds,Swell incoming)
         {
             // Limit the wave Courant number on each axis. Large edits may require substeps.
             int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * MaxDepth) / (.42f * Spacing)));
@@ -119,6 +178,11 @@ namespace EarthSandbox
                     ready=advance.Schedule(Height,4,factors);
                 }
             }
+            return ready;
+        }
+
+        internal void Finish(JobHandle ready)
+        {
             ready.Complete();
             BoundaryVolume+=totals[0].x*Area;
             BoundarySediment+=totals[0].y*Area;

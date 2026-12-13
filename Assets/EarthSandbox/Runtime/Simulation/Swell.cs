@@ -4,20 +4,27 @@ using static Unity.Mathematics.math;
 
 namespace EarthSandbox
 {
-    /// <summary>Offshore wave components travel from -Z into the estuary.
+    /// <summary>Offshore wave components approach the generated coastline at a fixed bearing.
     /// The mesh seaward of the simulated basin uses the same phases. Inside,
     /// topography, currents and reflected waves determine the surface.</summary>
     public struct Swell
     {
         public float4 Amplitude,Phase,Across,Along;
-        float4 characteristic;
+        float4 characteristic,sideways;
 
-        public static Swell Offshore(Vector2 wind,float2 seed,float seconds)
+        public static Swell Offshore(Vector2 wind,float2 seed,float seconds,float angle=0)
         {
             // Keep directions fixed as the weather changes so the front never
             // rotates through the beach. Variations in fetch affect wave energy.
             var bearing=new float4(.18f,-.35f,.52f,-.69f);
             var normal=sqrt(1-bearing*bearing);
+            if (angle!=0)
+            {
+                sincos(angle,out float s,out float c);
+                float4 turned=bearing*c-normal*s;
+                normal=bearing*s+normal*c;
+                bearing=turned;
+            }
             var frequency=new float4(.87f,1.19f,1.58f,2.13f);
             float4 k=frequency/12.12f;
             var u=new float2(wind.x,wind.y);
@@ -29,7 +36,7 @@ namespace EarthSandbox
             {
                 Amplitude=height,Across=k*bearing,Along=k*normal,
                 Phase=frequency*seconds+.183f*new float4(seed.x,seed.y,-seed.x,-seed.y),
-                characteristic=height*(1+normal)
+                characteristic=height*(1+normal),sideways=height*bearing
             };
         }
 
@@ -59,5 +66,11 @@ namespace EarthSandbox
         // The normal discharge carried by the prescribed wave plus its free
         // surface, expressed in metres before multiplying by local wave speed.
         public float Incident(float x) => dot(characteristic,sin(Phase-Across*x));
+
+        public float Incident(float x,float z,float inwardX,float inwardZ)
+        {
+            var scale=Amplitude+inwardX*sideways+inwardZ*(characteristic-Amplitude);
+            return dot(scale,sin(Phase-Across*x-Along*z));
+        }
     }
 }

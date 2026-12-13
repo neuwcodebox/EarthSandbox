@@ -31,10 +31,14 @@ namespace EarthSandbox
         static void Bluff(Basin b, PieceStore pieces, ref Random rng)
         {
             // Outcrops share the slope's strike, with broader lateral joints flanking a deep overhang.
-            float z = b.Bluff.z - 13.2f; // anchor the central joint on the surveyed bluff
-            for (int j = 0; j < 7; ++j, z += 4.4f)
+            var layout=Geography.Stream(unchecked((uint)b.Shape.Options.Seed)^0x78852879u);
+            int first=b.Shape.ThroughRiver ? 3 : layout.NextInt(1,4);
+            int last=b.Shape.ThroughRiver ? 3 : layout.NextInt(1,4);
+            float spacing=b.Shape.ThroughRiver ? 4.4f : layout.NextFloat(4.35f,5.15f);
+            for (int j = -first; j <= last; ++j)
             {
-                bool main = j == 3;
+                bool main = j == 0;
+                float z = b.Bluff.z + j*spacing;
                 float station = z + (main ? 0 : rng.NextFloat(-.17f,.17f));
                 float shelf = b.Lake.y + (main ? 4.3f : rng.NextFloat(1.65f, 7.6f));
                 float x = b.Lake.x;

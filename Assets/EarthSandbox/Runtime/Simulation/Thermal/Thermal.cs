@@ -250,10 +250,10 @@ namespace EarthSandbox
                 // A broad sheet of already molten rock changes temperature
                 // slowly. Keep its downhill transport on the original clock.
                 // Water and fresh heat inputs still force immediate exchange.
-                if (Active>2500 && !rained && c.Skipped<2 && c.Liquid>.01f &&
+                if (Active>2500 && !rained && c.Skipped<(Active>7200 ? 4 : 2) && c.Liquid>.01f &&
                     c.Energy==0 && c.Heat.Temperature>1170 && c.Heat.Flame==0 &&
                     c.Steam==0 && c.Vapour==0 && basin.Water.Cells[id].Depth<=.019f &&
-                    (tick/Groups+id)%3!=0)
+                    (tick/Groups+id)%(Active>7200 ? 5 : 3)!=0)
                 {
                     c.Skipped++;
                     continue;

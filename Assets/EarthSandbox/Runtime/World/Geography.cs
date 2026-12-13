@@ -24,7 +24,8 @@ namespace EarthSandbox
         public const int Version = 4;
         // A graded through-river is just one possible drainage regime.
         public bool ThroughRiver;
-        float2 axis, stretch;
+        float2 axis, stretch, centre;
+        float frequencyScale, ledgeWidth, lakeWidth, basinWidth;
         float datum, bending, coastBias;
         int drainage;
         public Landform Form;
@@ -47,9 +48,12 @@ namespace EarthSandbox
             var random = Stream(unchecked((uint)options.Seed));
             Phase = random.NextFloat2(-436, 436);
             if (options.Seed == -1) Phase.x += 179.53f;
-            // Adjacent seeds sample different landforms. The remaining choices use
-            // independent draws so distant worlds of one type have different scales.
-            Form = (Landform)((unchecked((uint)options.Seed) % 7) * 3 % 7);
+            // Sample all seven geologies in a run of seeds, with a different
+            // starting point in neighbouring groups. Drainage has its own stream.
+            uint seed=unchecked((uint)options.Seed),group=seed/7;
+            var pattern=Stream(seed^0x5b35d26bu);
+            uint offset=group^(group>>1);
+            Form=(Landform)((seed%7*3+2*(offset%7))%7);
             float2 size = random.NextFloat2(0,1);
             Radius = Form switch
             {
@@ -80,19 +84,29 @@ namespace EarthSandbox
             if (Form==Landform.Islands || Form==Landform.Inlets) coastWidth *= 1.85f;
             uplift = random.NextFloat(.84f,1.28f);
             Mouth = coastZ + 26;
-            ThroughRiver = Form==Landform.Delta || Form==Landform.Highlands;
+            // A graded outlet remains common in highlands and deltas. Even
+            // two worlds with the same geology need not share a river system.
+            ThroughRiver = Form==Landform.Highlands || pattern.NextFloat()<(Form==Landform.Delta ? .37f : .041f);
             if (ThroughRiver) return;
 
             // Sample independent drainage, fault strike and sea coverage. A preview
             // and the world grid evaluate exactly the same continuous function.
             Level=0;
             axis=float2(cos(turn),sin(turn));
-            stretch=random.NextFloat2(.0017f,.0049f);
+            stretch=random.NextFloat2(.0013f,.0047f);
             bending=random.NextFloat(.17f,.61f);
-            drainage=random.NextInt(0,4);
-            if (Form==Landform.Islands) drainage=1;
+            drainage=random.NextInt(0,6);
+            centre=pattern.NextFloat2(-133,133);
+            frequencyScale=pattern.NextFloat(.64f,1.53f);
+            basinWidth=pattern.NextFloat(.68f,1.37f);
+            ledgeWidth=pattern.NextFloat(.92f,1.27f);
+            lakeWidth=pattern.NextFloat(.95f,1.28f);
+            if (Form==Landform.Islands) drainage=pattern.NextBool() ? 1 : 5;
+            if (Form==Landform.Delta && pattern.NextBool()) drainage=2;
             if (Form==Landform.Inlets) stretch.y*=.39f;
-            coastBias=random.NextFloat(.23f,.54f)+(options.Coast-.48f)*.46f;
+            coastBias=random.NextFloat(.14f,.52f)+(options.Coast-.48f)*.6f;
+            if (drainage==0) coastBias*=.63f;
+            if (drainage==4) coastBias*=.75f;
             if (Form==Landform.Islands) coastBias+=.19f;
             if (Form==Landform.Mesa) coastBias-=.12f;
             Survey();
@@ -115,6 +129,12 @@ namespace EarthSandbox
                     return .72f*baseRock+.59f*shelf+rough+.17f*noise.snoise(q*3.8f);
                 case 2: // a folded valley network
                     return 1.56f*abs(baseRock+.21f*shelf)+.28f*shelf+rough*.7f;
+                case 4: // a steep fault with a sinuous, flooded floor
+                    float trench=dot(float2(-axis.y,axis.x),p-centre)*.0078f;
+                    return abs(trench+.48f*baseRock+.21f*shelf)*basinWidth+.13f*shelf+rough;
+                case 5: // a partly drowned massif with fragmented flanks
+                    float2 peak=(p-centre)*float2(.0033f,.0023f)*basinWidth;
+                    return .61f*baseRock+.39f*shelf+rough-length(peak);
                 default: // a coast with a freely oriented regional gradient
                     return baseRock+.31f*shelf+rough+dot(axis,p)*.0038f;
             }
@@ -147,7 +167,7 @@ namespace EarthSandbox
                 Lake=p;
             }
             if (best==float.NegativeInfinity) Lake=axis*153;
-            Radius=float2(54,46);
+            Radius=float2(54*lakeWidth,46*ledgeWidth);
             Outlet=Lake.y-37;
             Mouth=Outlet-133;
         }
@@ -162,8 +182,8 @@ namespace EarthSandbox
             if (cmax(abs(rel))<128)
             {
                 float grit=noise.snoise(p*.045f+Phase)*3.6f;
-                float hollow=length((rel+float2(2,8))*float2(1.18f,.91f))-39+grit;
-                float ledge=length((rel+float2(66,4))*float2(1.34f,.78f))-32+grit;
+                float hollow=length((rel+float2(2,8))*float2(1.18f/lakeWidth,.91f/ledgeWidth))-39+grit;
+                float ledge=length((rel+float2(66*lakeWidth,4))*float2(1.34f,.78f/ledgeWidth))-32+grit;
                 float adjusted=-SmoothUnion(-SmoothUnion(d,hollow,9),ledge,10);
                 d=lerp(adjusted,d,smoothstep(90,127,cmax(abs(rel))));
             }
@@ -283,7 +303,7 @@ namespace EarthSandbox
         public float Elevation(float2 p)
         {
             float d = Distance(p);
-            float2 q = Phase + p * .012f;
+            float2 q = Phase + p * (ThroughRiver ? .012f : .012f*frequencyScale);
             float stage = Stage(p.y);
             float cliff = Cliff(p);
             float n = noise.snoise(q * 1.7f);
@@ -362,9 +382,11 @@ namespace EarthSandbox
             if (exposure>0)
             {
                 float strike=p.y+.34f*p.x+noise.snoise(q*7.2f)*.49f;
+                if (!ThroughRiver) strike+=2.39f*noise.snoise(q*2.2f)+.33f*noise.snoise(q*13.7f);
                 float joint=abs(frac(strike*.231f)-.5f);
                 float dip=.135f*p.y-.041f*p.x;
                 float layer=(earth+dip)*.641f;
+                if (!ThroughRiver) layer+=noise.snoise(q*2.1f+23)*1.38f;
                 float part=frac(layer);
                 float terrace=(smoothstep(.324f,.75f,part)-part)*1.53f;
                 float cleft=1-smoothstep(.02f,.117f,joint);

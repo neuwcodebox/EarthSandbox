@@ -238,9 +238,15 @@ namespace EarthSandbox
             };
         }
 
-        public void Flow(float dt,Swell incoming=default)
+        public void Flow(float dt,Swell incoming=default) => Water.Finish(ScheduleFlow(dt,incoming));
+
+        internal JobHandle ScheduleFlow(float dt,Swell incoming)
         {
-            if (!Shape.ThroughRiver) { Water.Step(dt); return; }
+            if (!Shape.ThroughRiver)
+            {
+                Water.ExchangeCoast(dt,incoming);
+                return Water.Schedule(dt,default);
+            }
             // A distributed spring feeds the lake. The outlet is free to close or move.
             int spring = Cell(Lake.x, Lake.z + Shape.Radius.y * .42f);
             float volume = 13 * dt;
@@ -253,7 +259,7 @@ namespace EarthSandbox
                 Water.Cells[i] = c;
             }
             SpringVolume += volume;
-            Water.Step(dt,incoming);
+            return Water.Schedule(dt,incoming);
         }
 
         public void Dispose()

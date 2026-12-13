@@ -206,6 +206,37 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void CoastalExchangeTracksAllFourSidesAndLeavesDryRimsAlone()
+        {
+            using var grid=new WaterGrid(37,29,1);
+            int w=grid.Width,h=grid.Height;
+            for (int i=0;i<w*h;i++) grid.Fill(i,1,0);
+            int[] mouths={ w/2,w*(h-1)+w/2,w*(h/2),w*(h/2)+w-1 };
+            foreach (int i in mouths)
+            {
+                grid.Fill(i,-2,1);
+                var c=grid.Cells[i];
+                c.Silt=.15f;
+                grid.Cells[i]=c;
+            }
+            double initial=grid.Volume();
+            grid.ExchangeCoast(Dt,default);
+            grid.Step(Dt);
+            double remaining=0;
+            foreach (int i in mouths)
+            {
+                var c=grid.Cells[i];
+                Assert.Less(c.Depth,3);
+                Assert.AreEqual(.05f*c.Depth,c.Silt,1e-6f);
+                remaining+=c.Silt;
+            }
+            Assert.AreEqual(initial+grid.BoundaryVolume,grid.Volume(),1e-5);
+            Assert.AreEqual(.6+grid.BoundarySediment,remaining,1e-5);
+            Assert.Zero(grid.Cells[0].Depth);
+            Assert.Zero(grid.Cells[w*h-1].Depth);
+        }
+
+        [Test]
         public void WindSetsWaveEnergyButOnlyAnOpenBoundaryCanDriveTheShore()
         {
             const int n = 120;
