@@ -393,13 +393,29 @@ namespace EarthSandbox
                 earth+=exposure*(terrace-.89f*cleft+.33f*noise.snoise(q*11.3f));
             }
 
-            // Long, broken ridgelines beyond the editable catchment. Keep the join continuous.
-            float far = smoothstep(Basin.Radius-30, 1210, cmax(abs(p)));
-            if (far > 0)
+            // Continue local ridges past the rim. Broad lowlands and isolated
+            // ranges depend on regional geology, not on distance from the map.
+            // Preserve generation-4 terrain, vegetation and support points in
+            // the last 30 metres. Fade this small seam correction offshore.
+            float margin=cmax(abs(p))-Basin.Radius;
+            if (margin>-30 && margin<84)
             {
-                float2 remote = Phase + p * .00078f;
-                float backbone = Ridged(remote) * .81f + .38f * noise.snoise(remote * .43f);
-                earth += far * max(0, 93 + 290 * backbone) * (.46f + relief);
+                float weight=smoothstep(Basin.Radius-30,1210,min(cmax(abs(p)),Basin.Radius));
+                float2 seam=Phase+p*.00078f;
+                float ridge=Ridged(seam)*.81f+.38f*noise.snoise(seam*.43f);
+                earth+=weight*max(0,93+290*ridge)*(.46f+relief)*(1-smoothstep(0,84,margin));
+            }
+            float outside = length(max(abs(p)-Basin.Radius,0));
+            if (outside>0)
+            {
+                float2 remote=Phase+p*.00083f;
+                float region=noise.snoise(remote*.57f+17);
+                float hills=smoothstep(-.46f,.63f,region);
+                float flank=smoothstep(6,126,d);
+                float rangeHeight=earth*lerp(.32f,1.03f,hills);
+                if (region>.19f)
+                    rangeHeight+=flank*Ridged(remote)*smoothstep(.19f,.8f,region)*relief*112;
+                earth=lerp(earth,rangeHeight,smoothstep(0,420,outside));
             }
             return stage + max(.05f * min(d, 1), earth);
         }

@@ -83,6 +83,28 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void DistantLandIncludesLowHorizonsEvenOnContinentalMaps()
+        {
+            var options=WorldOptions.Default;
+            for (int seed=1729;seed<1736;seed++)
+            {
+                options.Seed=seed;
+                var g=new Geography(options);
+                int land=0,low=0;
+                for(int i=0;i<96;i++)
+                {
+                    var a=i*(Unity.Mathematics.math.PI/48);
+                    var p=new Unity.Mathematics.float2(Unity.Mathematics.math.cos(a),Unity.Mathematics.math.sin(a))*1800;
+                    float h=g.Elevation(p);
+                    if(h<=0) continue;
+                    land++;
+                    if(h<100) low++;
+                }
+                Assert.GreaterOrEqual(low*2,land,"Repeated high rim on seed "+seed);
+            }
+        }
+
+        [Test]
         public void NextWorldExploresDifferentLandformsAndShorelines()
         {
             var options=WorldOptions.Default;
