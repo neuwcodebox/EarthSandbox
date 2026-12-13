@@ -136,10 +136,13 @@ namespace EarthSandbox
             if (Hud.LockedToRecord) Eye.Restore(History.RecordedEye);
             Eye.Constrain(World);
             Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
+            World.Costs?.Mark(Stage.Listener);
             World.Surface.Upload(World.Tick);
+            World.Costs?.Mark(Stage.Surface);
             World.Forest.Draw(Eye.Lens);
+            World.Costs?.Mark(Stage.Trees);
             View.Present(World, Eye.Position);
-            World.Costs?.Mark(Stage.Display);
+            World.Costs?.Mark(Stage.GroundCover);
             Hud.Update();
             World.Costs?.Mark(Stage.Hud);
         }

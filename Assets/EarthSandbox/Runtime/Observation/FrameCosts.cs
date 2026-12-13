@@ -7,7 +7,13 @@ namespace EarthSandbox
 {
     // Wall-clock time on the thread driving an instrumented Player. Includes waits
     // for jobs, never adds CPU and GPU time. One frame may contain several steps.
-    internal enum Stage { Input, Weather, Heat, Erosion, Waves, Tiles, Support, Buoyancy, PhysX, Contacts, Flow, Record, Display, Hud }
+    internal enum Stage
+    {
+        Input, Weather, Heat, Erosion, Waves, Tiles, Support, Buoyancy, PhysX, Contacts, Flow, Record,
+        Display, Hud,
+        // A breakdown of Display. These columns are already in its total.
+        Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover
+    }
 
     internal sealed class FrameCosts
     {
@@ -26,6 +32,7 @@ namespace EarthSandbox
         {
             long now=Stopwatch.GetTimestamp();
             ticks[(int)stage]+=now-then;
+            if (stage>=Stage.Listener) ticks[(int)Stage.Display]+=now-then;
             then=now;
         }
 

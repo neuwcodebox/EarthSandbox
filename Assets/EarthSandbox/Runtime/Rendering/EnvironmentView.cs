@@ -112,8 +112,11 @@ namespace EarthSandbox
                 lastMotion=world.Tick;
                 motionGeneration=world.Generation;
             }
+            world.Costs?.Mark(Stage.Atmosphere);
             fireball.Draw(world,prime);
+            world.Costs?.Mark(Stage.Bolide);
             traces.Render(world,Submerged,prime);
+            world.Costs?.Mark(Stage.Particles);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
