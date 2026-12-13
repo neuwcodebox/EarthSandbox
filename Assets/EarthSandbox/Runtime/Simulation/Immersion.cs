@@ -282,29 +282,27 @@ namespace EarthSandbox
                 {
                     var node=Nodes[i];
                     Vector3 p=state.Pose.MultiplyPoint3x4(node);
-                    if (!Basin.Contains(p.x,p.z)) continue;
-                    var c=Basin.ReadColumn(Ground,Bed,Water,p);
-                    if (!c.HasSurface) continue;
+                    if (!Basin.WetLevel(Ground,Bed,Water,p,out float level)) continue;
                     float span=state.Range.Grouped ? HeightSpan(Widths[i],state.Pose) : state.Span;
-                    if (c.Level<p.y-.5f*span) continue;
-                    float f=Immersion(c.Level,p.y,span);
+                    if (level<p.y-.5f*span) continue;
+                    float f=Immersion(level,p.y,span);
                     float v=state.Unit*node.w*f;
                     if (Measurement)
                     {
                         if (f<1)
                         {
                             float weight=f*(1-f)*node.w;
-                            sum.Cut+=new Vector3(p.x,c.Level,p.z)*weight;
+                            sum.Cut+=new Vector3(p.x,level,p.z)*weight;
                             sum.Weight+=weight;
                         }
                         sum.Volume+=v;
-                        Displace(p,c.Level,v,scale);
+                        Displace(p,level,v,scale);
                     }
                     else
                     {
                         p.y-=(1-f)*.5f*span;
                         Vector3 r=p-state.Centre;
-                        Vector3 velocity=state.Linear+Vector3.Cross(state.Angular,r)-c.Current;
+                        Vector3 velocity=state.Linear+Vector3.Cross(state.Angular,r)-Basin.CurrentAt(Water,Basin.Cell(p.x,p.z));
                         Vector3 drag=-velocity*(v*Drag(velocity,state.Inverse,state.Size,state.Material,Dt));
                         Vector3 df=drag+Vector3.up*Buoyancy(v);
                         sum.Force+=df;
@@ -320,11 +318,9 @@ namespace EarthSandbox
                     for (int i=state.Range.Hull;i<state.Range.End;i++)
                     {
                         Vector3 p=state.Pose.MultiplyPoint3x4(Nodes[i]);
-                        if (!Basin.Contains(p.x,p.z)) continue;
-                        var c=Basin.ReadColumn(Ground,Bed,Water,p);
-                        if (!c.HasSurface || p.y-c.Level>=sum.Gap) continue;
-                        sum.Gap=p.y-c.Level;
-                        sum.Point=new Vector3(p.x,c.Level,p.z);
+                        if (!Basin.WetLevel(Ground,Bed,Water,p,out float level) || p.y-level>=sum.Gap) continue;
+                        sum.Gap=p.y-level;
+                        sum.Point=new Vector3(p.x,level,p.z);
                     }
                 }
                 sum.Touched=Count;

@@ -131,6 +131,38 @@ namespace EarthSandbox
             return water.Depth>.032f && water.Level>p.y-.013f;
         }
 
+        // Hull integration asks only for a wet surface. Dry patches need no
+        // terrain read. Uniformly wet patches cannot contain a clipped corner.
+        // At a shoreline defer to the full mixed wet/dry interpolation below.
+        internal static bool WetLevel(NativeArray<float> ground,NativeArray<float> bed,
+            NativeArray<Column> water,Vector3 p,out float level)
+        {
+            level=0;
+            if (!Contains(p.x,p.z)) return false;
+            float gx=p.x+Radius,gz=p.z+Radius;
+            int ix=min((int)gx,Span-1),iz=min((int)gz,Span-1);
+            int i=ix+iz*Side;
+            float a=water[i].Depth,b=water[i+1].Depth,c=water[i+Side].Depth,d=water[i+Side+1].Depth;
+            if (min(min(a,b),min(c,d))<=Film)
+            {
+                if (max(max(a,b),max(c,d))<=Film) return false;
+                var sample=ReadColumn(ground,bed,water,p);
+                level=sample.Level;
+                return sample.HasSurface;
+            }
+            float u=gx-ix,v=gz-iz;
+            float l=(1-u)*(1-v),r=u*(1-v),m=(1-u)*v,n=u*v;
+            level=(l*(bed[i]+a)+r*(bed[i+1]+b)+m*(bed[i+Side]+c)+n*(bed[i+Side+1]+d))/(l+r+m+n);
+            return level-TerrainAt(ground,p.x,p.z)>Film;
+        }
+
+        internal static Vector3 CurrentAt(NativeArray<Column> water,int index)
+        {
+            var c=water[index];
+            return new Vector3(c.X+(index%Side==0 ? 0 : water[index-1].X),0,
+                c.Z+(index<Side ? 0 : water[index-Side].Z))*(.5f/max(.09f,c.Depth));
+        }
+
         internal static SurfaceSample ReadColumn(NativeArray<float> ground,NativeArray<float> bed,
             NativeArray<Column> water,Vector3 p)
         {
@@ -178,12 +210,10 @@ namespace EarthSandbox
             if (depth<=0) return new SurfaceSample { Level=floor };
             int index = Cell(p.x, p.z);
             Column c = water[index];
-            float scale = .5f / max(.09f, c.Depth);
             return new SurfaceSample
             {
                 Level = level, Depth = depth, Silt = c.Silt / max(.01f, c.Depth),
-                Current = new Vector3(c.X + (index%Side==0 ? 0 : water[index-1].X), 0,
-                    c.Z + (index<Side ? 0 : water[index-Side].Z)) * scale
+                Current = CurrentAt(water,index)
             };
         }
 
