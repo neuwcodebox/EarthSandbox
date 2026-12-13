@@ -67,6 +67,9 @@
 - [Génevaux 외 · 수계 기반 지형 생성](https://perso.liris.cnrs.fr/apeytavi/website/publication/hal-01339224/) — 하천망과 지형을 일관되게 만드는 접근.
 - [Chentanez·Müller · 넓은 수면과 소규모 디테일](https://matthias-research.github.io/pages/publications/hfFluid.pdf) — 높이 기반 유체와 고체의 상호작용, 물보라 입자 결합. [§2.4.2](https://matthias-research.github.io/pages/publications/hfFluid.pdf#page=6)는 파면의 기울기·상승률·곡률을 함께 써서 부서지는 마루를 찾는다. 국소 FLIP 도입은 별도 검증 대상이다.
 - [USGS · 지반 운동](https://earthquake.usgs.gov/research/eqproc/grdshaking.php) — 지질·지형·퇴적 분지에 따른 흔들림 차이.
+- [USGS · 단층 종류](https://www.usgs.gov/faqs/what-a-fault-and-what-are-different-types)와 [지진의 영향](https://www.usgs.gov/programs/earthquake-hazards/what-are-effects-earthquakes)에서 상반의 이동과 지진파의 도착 순서를 참고했다.
+- [USGS · 파열 지향성](https://earthquake.usgs.gov/data/rupture/directivity.php)과 [리지크레스트 지진 시뮬레이션](https://www.usgs.gov/media/videos/shakemovie-2019-m71-ridgecrest-sequence-earthquake)에서 단층을 따라 차례로 퍼지는 파동을 살폈다. [지진 때 들리는 소리](https://www.usgs.gov/programs/earthquake-hazards/cool-earthquake-facts)는 지표의 울림과 물체가 떨리는 소리를 구분하는 근거다.
+- [Hough · 강한 지반 운동과 나무 파손](https://pubs.usgs.gov/publication/70276936)과 [산안드레아스 단층 주변의 나무 손상 기록](https://pubs.usgs.gov/publication/70162501)을 참고해 진동에 따른 휨과 사면 붕괴·뿌리 지지 상실을 구분했다.
 - [NASA · 운석의 저속 낙하와 충돌 흔적 §5.1.4](https://ntrs.nasa.gov/api/citations/20200000049/downloads/20200000049.pdf#page=97) — 발광이 끝난 뒤 감속한 돌이 남기는 자국과 고속 충돌을 구분한다.
 - [USGS · 해변의 물 오름과 되흐름](https://www.usgs.gov/centers/spcmsc/science/lets-get-technical-water-levels) — 같은 물높이에서도 파동과 해변 경사에 따른 도달 거리의 차이를 본다.
 - [NASA · 대기 진입 시 파쇄와 에너지 전달](https://ntrs.nasa.gov/citations/20180003387) · [진입 플라즈마](https://ntrs.nasa.gov/citations/20190026772) — 고속 현상의 물리 과정과 근사 범위.
