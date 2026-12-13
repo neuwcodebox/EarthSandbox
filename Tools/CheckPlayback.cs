@@ -162,6 +162,59 @@ public static class CheckPlayback
         }
     }
 
+    // Re-apply only accepted tool commands in a fresh world while looking
+    // away. Gauges are observations, so recreate their initial positions.
+    public static async Task<string> Direct(int seed)
+    {
+        var result=new StringBuilder();
+        foreach (Example example in Enum.GetValues(typeof(Example)))
+        {
+            int end=example switch {
+                Example.Entry=>786, Example.Rockfall=>432, Example.Flood=>495, Example.Wildfire=>525,
+                Example.Storm=>380, Example.Immersion=>256, _=>288
+            };
+            var g=Reset(seed);
+            var w=g.World;
+            Examples.Begin(g,example);
+            var gauges=new List<(Vector3,Vector3)>();
+            for (int k=0;k<Instruments.Slots;k++)
+                if (w.Gauges[k] is Station m) gauges.Add((m.Anchor,m.Right));
+            var extra=new Intervention(Tool.Dig,w.Basin.Outlet+Vector3.right*3.73f,2.08f,1.08f);
+            var first=new Dictionary<int,State>();
+            int intervene=end/2;
+            for (int i=1;i<=end;i++)
+            {
+                if (i==intervene) Require(w.Actions.Submit(extra),"additional cut");
+                g.AdvanceOne();
+                if (i==1 || i==intervene-1 || i==intervene+2 || i==end) first.Add(i,new State(w));
+                if (i%63==0) await Task.Yield();
+            }
+            var commands=g.History.Commands.ToArray();
+            Require(commands.Length>=2 && commands[0].Tick==1 && commands[^1].Tick==intervene,"missing input");
+            int next=0;
+            g=Reset(seed);
+            w=g.World;
+            g.Eye.Visit(w,Lookout.Aerial);
+            foreach (var m in gauges) w.Gauges.Place(w,m.Item1,m.Item2);
+            for (int i=1;i<=end;i++)
+            {
+                while (next<commands.Length && commands[next].Tick==i)
+                    Require(w.Actions.Submit(commands[next++].Input),"manual input");
+                g.AdvanceOne();
+                if (first.TryGetValue(i,out var test))
+                {
+                    try { test.Check(w,true); }
+                    catch (Exception ex) { throw new Exception($"{seed} {example} at {i}: {ex.Message}"); }
+                }
+                if (i%59==0) await Task.Yield();
+            }
+            Require(next==commands.Length,"missing manual intervention");
+            result.AppendLine($"{seed} {example} 1..{end} {next} inputs, cut {intervene}, {w.Events.Count} events, {w.Pieces.Count} IDs, {first.Count} checks");
+            File.WriteAllText("Artifacts/Direct"+seed+".txt",result.ToString());
+        }
+        return result.ToString();
+    }
+
     public static async Task<string> Compare(string tag,int seed,int[] ticks,int fork)
     {
         var g=Reset(seed);
