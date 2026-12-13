@@ -59,7 +59,10 @@ Shader "EarthSandbox/Ground cover"
             float alive=(1-smoothstep(.065,.39,path))*altered;
             float height=a.blade.z;
             float size=smoothstep(-.08,.197,mass-a.tint.b*.91)*alive;
-            size*=1-smoothstep(.032,.9,charred);
+            // Leave short, irregular stalks in the old fuel bed. Preserve the
+            // low singed boundary where a patch stopped burning.
+            float stub=step(.57,a.tint.g+.18*(breakup-.5))*(1-step(.01,heat.w));
+            size*=lerp(1,stub*(.11+.24*a.tint.r),smoothstep(.032,.9,charred));
             float3 basePoint=float3(root.x,h,root.y);
             float distance=length(GetCameraRelativePositionWS(basePoint));
             float fade=a.tint.a>.5 ? 21 : 44;
@@ -76,6 +79,7 @@ Shader "EarthSandbox/Ground cover"
             float group=CloudNoise(root*.062,.12).x;
             float fringe=lerp(.61,1.36,smoothstep(.34,.81,group));
             d.y*=.56+lush*.72+reed*fringe;
+            d.y*=1-.45*charred;
             if (a.blade.w<1.5)
                 d.xz*=1+reed*(.18+fringe*.57);
             float weather=air.w*.22+air.z*.12;
@@ -102,7 +106,7 @@ Shader "EarthSandbox/Ground cover"
             float3 alb=lerp(green,gold,smoothstep(.04,.97,straw));
             alb*=.74+.78*a.tint.g;
             if (a.blade.w>1.5) alb*=float3(.71,.84,.68);
-            alb=lerp(alb,float3(.021,.014,.008),smoothstep(.012,.41,charred));
+            alb=lerp(alb,float3(.047,.034,.025)*(.26+1.67*a.tint.g),smoothstep(.034,.47,charred));
             o.colour=float4(alb,air.z);
             o.stem=float4(height,a.blade.w,a.blade.w>1.5 ? a.tint.r : a.tint.g,charred);
             return o;

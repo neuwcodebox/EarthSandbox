@@ -67,16 +67,17 @@ namespace EarthSandbox
                 var wind=w.Weather.WindAt(centre);
                 var r=Geography.Stream(unchecked((uint)(a.Id*42987+2187)));
                 float d=(centre-eye).magnitude;
-                int count=d<23 ? (tree ? 12 : 5) : d<75 ? (tree ? 6 : 3) : (tree ? 3 : 1);
+                int count=d<23 ? (tree ? 12 : 8) : d<75 ? (tree ? 6 : 3) : (tree ? 3 : 1);
                 if (Vector3.Dot(forward,centre-eye)<-size*3) continue;
                 for (int k=0;k<count;k++)
                 {
                     Vector3 contact=centre;
-                    float scale=size;
+                    float scale=size,flame=intensity;
                     if (tree)
                     {
                         Vector3 axis=a.Node.up;
-                        Vector3 radius=Direction(k*2.4f+a.Id*5);
+                        Vector3 d0=Direction(k*2.4f+a.Id*5);
+                        Vector3 radius=a.Node.right*d0.x+a.Node.forward*d0.z;
                         float spread=Clamp01(a.Char*3);
                         float reach=Min(a.Size.y*.38f,spread*size*2.41f);
                         float h=Vector3.Dot(centre-a.Position,axis)+r.NextFloat(-1,.46f)*reach;
@@ -87,13 +88,28 @@ namespace EarthSandbox
                     else
                     {
                         Vector3 local=a.ContactLocal;
-                        float width=Min(size*(.19f+a.Char*1.82f),1.24f);
-                        local.x=Clamp(local.x+width*r.NextFloat(-1,1)/a.Size.x,-.49f,.49f);
-                        local.z=Clamp(local.z+width*r.NextFloat(-1,1)/a.Size.z,-.49f,.49f);
+                        // Follow the grain even on a log lying on its side.
+                        // Spread from the hit point, and kink the individual
+                        // tongues instead of keeping one tall central flame.
+                        int axis=a.Size.y>Max(a.Size.x,a.Size.z) ? 1 : a.Size.x>a.Size.z ? 0 : 2;
+                        float half=Min(.49f,(.081f+1.23f*a.Char)*size/a.Size[axis]+.41f*a.Char);
+                        float left=Max(-.49f,local[axis]-half),right=Min(.49f,local[axis]+half);
+                        float lane=(k+r.NextFloat(.015f,.985f))/count;
+                        local[axis]=Lerp(left,right,lane);
+                        int other=(axis+2)%3;
+                        float cross=Min(.44f,size*(.19f+a.Char*.61f)/a.Size[other]);
+                        local[other]=Clamp(local[other]+cross*r.NextFloat(-1,1),-.47f,.47f);
                         contact=a.Node.TransformPoint(local);
                         if (a.Collider) contact=a.Collider.ClosestPoint(contact+Vector3.up*(size*.29f));
+                        float extent=Abs(lane*2-1);
+                        float pulse=.57f+.32f*Sin(a.Id+lane*10.7f+time*2.14f)+.22f*Cos(lane*39-time*4.38f);
+                        float spread=Clamp01(half*3);
+                        float spent=1-Clamp01(a.Fuel*4);
+                        float cluster=Clamp01(pulse+.23f-.34f*extent);
+                        flame*=Lerp(1,Clamp01(.19f+cluster*1.31f-.54f*spent),spread);
+                        scale*=Lerp(.92f,.44f+.85f*cluster,spread)*(k%3==1 ? .63f : 1);
                     }
-                    Flame(contact,wind,scale,intensity,ref r);
+                    Flame(contact,wind,scale,flame,ref r);
                 }
             }
             if (t.Burning>0 || t.Flowing>.001)

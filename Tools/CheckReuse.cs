@@ -1,5 +1,7 @@
 using System;
 using System.Text;
+using System.IO;
+using System.Threading.Tasks;
 using EarthSandbox;
 using UnityEngine;
 using Object=UnityEngine.Object;
@@ -26,12 +28,11 @@ public static class CheckReuse
     }
 
     // Find a clear patch without depending on either the initial camera or a particular seed.
-    public static string Dig(int seed)
+    static Vector3 Clearing(Experiment w,out float slope)
     {
-        var w=Start(seed);
         var b=w.Basin;
         Vector3 best=default;
-        float slope=float.MaxValue;
+        slope=float.MaxValue;
         var around=new Collider[64];
         for (int z=-73;z<=112;z+=4)
         for (int x=-135;x<=135;x+=4)
@@ -51,9 +52,87 @@ public static class CheckReuse
             best=p;
         }
         if (slope==float.MaxValue) throw new Exception("No clearing");
+        return best;
+    }
+
+    public static string Dig(int seed)
+    {
+        var w=Start(seed);
+        var best=Clearing(w,out float slope);
         Game.Eye.SetView(best+new Vector3(2.2f,3,-4.2f),best-Vector3.up*.95f,56);
         Submit(w,new Intervention(Tool.Dig,best,3.6f,1.76f));
         return $"seed {seed} ground {best:F4}, variation {slope:F4} m";
+    }
+
+    public static string Firewood(int seed,int mode)
+    {
+        var w=Start(seed);
+        var at=Clearing(w,out _);
+        var eye=at+new Vector3(1.3f,.89f,-2.2f);
+        Game.Eye.SetView(eye,at+Vector3.up*.43f,46);
+        Submit(w,new Intervention(Tool.Log,at+Vector3.up*.42f,.81f)
+            {Rotation=Quaternion.Euler(0,12,90)});
+        if (mode==1) Submit(w,new Intervention(Tool.Rain,at,29,1){Duration=4});
+        return $"ground={at:F4} camera={eye:F3}";
+    }
+
+    public static string Ignite()
+    {
+        var w=Game.World;
+        var p=w.Actions.LastPlacement;
+        var aim=p.Collider.ClosestPoint(p.Position+Vector3.up*.57f);
+        Submit(w,new Intervention(Tool.Heat,aim,.23f,1){Target=p.Id,Duration=3.5f});
+        return Residue();
+    }
+
+    public static string Douse()
+    {
+        var w=Game.World;
+        var p=w.Actions.LastPlacement;
+        Submit(w,new Intervention(Tool.Rain,p.Position,29,1){Duration=7});
+        return Residue();
+    }
+
+    public static string Residue()
+    {
+        var w=Game.World;
+        var p=w.Actions.LastPlacement;
+        return $"tick {w.Tick} #{p.Id} {p.Position:F4} {p.Temperature:F2}K wet={p.Moisture:F3} " +
+            $"burn={p.Heat.Flame:F3} char={p.Char:F4} fuel={p.Fuel:F5} neighbours={w.Thermal.Burning}/{w.Thermal.LitPieces}";
+    }
+
+    // Free logs have no supports to split. Observe fuel exhaustion separately
+    // from the attached members that fail and fall into the water.
+    public static async Task<string> Burn(int seed,int mode,int ticks)
+    {
+        var game=Game;
+        var setup=Firewood(seed,mode);
+        var w=game.World;
+        var csv=new StringBuilder();
+        csv.AppendLine("tick,kelvin,wet,flame,char,fuel,ground,other,submerged,smoke");
+        int start=0,end=0;
+        float peak=0,final=0,carbon=0;
+        for (int i=1;i<=ticks;i++)
+        {
+            if (i==241) Ignite();
+            if (mode==2 && i==481) Douse();
+            game.AdvanceOne();
+            var p=w.Actions.LastPlacement;
+            if (p==null || p.Removed) throw new Exception("Missing firewood at "+i);
+            if (i==240) setup+="; "+Residue();
+            if (!float.IsFinite(p.Temperature+p.Moisture+p.Heat.Flame+p.Char+p.Fuel) ||
+                p.Char+1e-6f<carbon || p.Fuel<0) throw new Exception(Residue());
+            if (p.Heat.Burning && start==0) start=i;
+            if (start>0 && !p.Heat.Burning && end==0) { end=i; final=p.Temperature; }
+            peak=Mathf.Max(peak,p.Temperature);
+            carbon=p.Char;
+            if (i%4==0)
+                csv.AppendLine(FormattableString.Invariant($"{i},{p.Temperature:F4},{p.Moisture:F5},{p.Heat.Flame:F4},{p.Char:F5},{p.Fuel:F6},{w.Thermal.Burning},{w.Thermal.LitPieces},{p.Submerged:F5},{w.Thermal.Smoke.Count}"));
+            if (i%60==0) await Task.Yield();
+        }
+        string path=Path.Combine("Artifacts",$"Firewood{seed}_{mode}.csv");
+        File.WriteAllText(path,csv.ToString());
+        return $"{setup}\n{path} first={start} out={end} peak={peak:F2} K outAt={final:F2} K {Residue()}";
     }
 
     public static string Drop()

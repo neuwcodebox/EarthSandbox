@@ -322,10 +322,16 @@ Shader "EarthSandbox/Jointed rock and wood"
             float ash=Noise(q*57)*.46+fine*.54;
             float edge=1-smoothstep(.08,.53,abs(front));
             float glow=smoothstep(541,1095,_ESSize.w);
-            float dark=burnt*smoothstep(.59,.79,ash+.31*_ESFinish.w);
-            col*=1-.43*burnt;
+            float coals=0;
             col *= lerp(1,.47,wet);
-            col = lerp(col,float3(.014,.011,.009)*(.52 + grains)+dark*.043,burnt);
+            [branch] if (burnt>.001 && (kind==1 || kind==2))
+            {
+                float3 relief;
+                float3 charColour=Charcoal(p,mainN,_ESFormation.xyz,.48*_ESDetail.w,variation,
+                    kind==1 ? 1 : 0,_ESFinish.w,wet,glow,length(i.rws),relief,coals);
+                col=lerp(col,charColour,burnt);
+                slope=lerp(slope,relief+.26*slope,burnt*.77);
+            }
             float3 normal = normalize(n + TransformObjectToWorldDir(slope,false) / max(.01,max(_ESSize.x,max(_ESSize.y,_ESSize.z))));
             float3 lit = SurfaceLight(col,normal,n,i.rws,i.pos.xy,ao,wet);
             if (_ESView.y<.5 && wet>.21 && kind<3 && world.y>water.x-.08)
@@ -359,8 +365,9 @@ Shader "EarthSandbox/Jointed rock and wood"
             {
                 float vein=CloudNoise(q*.89,.2).z;
                 float coal=pow(saturate(.53*vein+.62*fine+.04*grains),11);
-                float radiant=burnt*(.071+edge*.81)*(.031+coal);
-                lit+=glow*glow*float3(1.26,.072,.006)*radiant;
+                float breath=.68+.32*sin(_ESView.x*6.31+vein*9+q.y*37);
+                float radiant=burnt*((.071+edge*.81)*(.031+coal)+coals*breath*(.16+.35*edge+.39*_ESHotSpot.w));
+                lit+=glow*glow*float3(1.55,.061+.092*glow*glow,.008)*radiant;
             }
             else if (_ESSize.w>622)
             {

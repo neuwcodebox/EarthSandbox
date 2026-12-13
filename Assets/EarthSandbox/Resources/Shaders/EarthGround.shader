@@ -139,12 +139,37 @@ Shader "EarthSandbox/Coastal rock and soil"
                 float2 spot=thermalUV*.72;
                 float3 grain=CloudNoise(spot*.42,.37);
                 float edge=.54*gravel+.23*grain.x+.23*grain.z;
-                float charred=smoothstep(.017,.36,heat.y*(.52+1.06*edge)+heat.z*.08);
-                float grey=smoothstep(.48,.84,edge)*smoothstep(.58,.93,heat.y);
-                float3 ash=soil*float3(.071,.074,.081)+float3(.006,.004,.004);
-                colour=lerp(colour,ash+grey*.069,charred);
-                float fire=smoothstep(.152,.538,heat.x)*(heat.z+.032*charred);
-                glowing=float3(1.39,.094,.004)*fire*pow(saturate(grain.z+.14*grain.x),12);
+                [branch] if (heat.y+heat.z>.002)
+                {
+                    // The consumed litter still has a grain and a normal.
+                    // Keep mineral flecks between the blackened fibres, with
+                    // a narrow brown margin where only the tips have dried.
+                    float detail=max(.42,log2(.2+length(i.rws)*.32));
+                    float2 warped=thermalUV+.169*(grain.yx-.5)+.041*(litter.xy-.14);
+                    float2 turned=float2(.71*warped.x+.41*warped.y,-.63*warped.x+.53*warped.y);
+                    float3 coarse=CloudNoise(turned*.61,detail);
+                    float3 flake=CloudNoise(warped*2.52+coarse.xy*.31,detail+.47);
+                    float3 bits=CloudNoise(turned*8.91+flake.xy*.36,detail+1.16);
+                    float shred=.23*coarse.z+.23*flake.y+.26*bits.x+.17*gravel+.11*grain.y;
+                    float front=heat.y*(.62+.81*edge)+heat.z*.097;
+                    float charred=smoothstep(.029,.246,front+.46*(shred-.5)*saturate(front*12));
+                    float fringe=smoothstep(.006,.083,front)*(1-charred);
+                    colour=lerp(colour,colour*float3(1.24,.69,.38),fringe);
+                    float patch=.34*grain.x+.23*coarse.x+.23*shred+.2*flake.x;
+                    float powder=smoothstep(.52,.83,patch+.063*heat.y-.097*heat.z-.18*wet);
+                    float chips=smoothstep(.66,.98,.4*flake.x+.48*bits.x+.16*gravel);
+                    float crevices=saturate(.32*coarse.x+.28*flake.x+.41*gravel+.55*(litter.r-.13));
+                    float3 ash=float3(.028,.025,.024)*(.13+.68*crevices+.32*bits.x);
+                    ash+=float3(.128,.127,.125)*powder*powder*(.21+crevices*.97);
+                    ash+=float3(.092,.088,.082)*chips*chips;
+                    ash*=lerp(1,.42,wet)*(.33+.98*saturate(gravel+.59*(litter.r-.17)+.37*(bits.x-.5)));
+                    ash+=colour*float3(.11,.063,.048);
+                    colour=lerp(colour,ash,charred);
+                    normal=normalize(normal+charred*float3(bits.x-.5,0,bits.y-.5)*.32);
+                    float fire=smoothstep(.152,.538,heat.x)*(heat.z+.061*charred);
+                    float coals=smoothstep(.73,.981,.18*grain.x+.28*coarse.x+.32*bits.x+.35*flake.x);
+                    glowing=float3(1.42,.103,.006)*fire*(coals*coals+.12*chips+.028*charred);
+                }
                 if (heat.w>.01 || heat.x>.61)
                 {
                     float exposed=smoothstep(.51,.986,heat.w);

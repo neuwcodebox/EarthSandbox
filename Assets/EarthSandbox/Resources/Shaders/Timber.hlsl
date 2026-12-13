@@ -88,3 +88,80 @@ float3 Boards(float3 p,float3 n,float3 size,float treatment,float lot,float vari
     perturb=lerp(shortAxis,across,saturate(facing+cap))*texNormal.x+lerp(alongAxis,shortAxis,cap)*texNormal.y;
     return colour;
 }
+
+// The cross checks break ashy wood into dark facets. Use material-space
+// grain directions so the cracks stay on an ember after it falls or splits.
+float3 Charcoal(float3 p,float3 n,float3 dimensions,float radius,float seed,
+    float roundWood,float burn,float wet,float heat,float range,out float3 relief,out float ember)
+{
+    float2 plane;
+    float3 across,along;
+    if (roundWood>.5 && abs(n.y)<.81)
+    {
+        float turns=max(6,round(6.283185*radius*26));
+        float angle=atan2(p.z,p.x)*.159155;
+        plane=float2(angle*turns/26,p.y);
+        across=float3(-n.z,0,n.x);
+        along=float3(0,1,0);
+    }
+    else
+    {
+        float3 axis=dimensions.y>max(dimensions.x,dimensions.z) ? float3(0,1,0) :
+            dimensions.z>dimensions.x ? float3(0,0,1) : float3(1,0,0);
+        if (roundWood>.5) axis=float3(0,0,1);
+        if (abs(dot(axis,n))>.81) axis=abs(n.x)>.7 ? float3(0,0,1) : float3(1,0,0);
+        along=normalize(axis-n*dot(axis,n));
+        across=cross(n,along);
+        plane=float2(dot(across,p),dot(along,p));
+    }
+
+    float2 q=plane+float2(.67,.93)*seed;
+    float lod=max(.15,log2(.34+range*.36));
+    float3 grain=CloudNoise(q*float2(1.26,.48),lod);
+    float2 warp=float2(.69*q.x+.26*q.y,-.21*q.x+.64*q.y);
+    float3 scale=CloudNoise(warp,lod);
+    float3 fleck=CloudNoise(q*float2(9.7,4.8)+grain.xy*.37+scale.xy*.16,lod+.82);
+    float3 fine=CloudNoise(warp*26+fleck.xy*.19,lod+1.93);
+    // Nearest two distorted wood cells. Fissures meander along the fibres
+    // and are interrupted by unburnt slivers and detached ash.
+    float2 uv=plane*float2(36.5,17.3)+.81*(grain.xy-.5)+.26*(fleck.xz-.54)+.167*(fine.xy-.5);
+    uv.x+=1.79*(scale.y-.5);
+    float2 cell=floor(uv),jitter=frac(uv);
+    float2 best=4,centre=0;
+    float tint=0;
+    [unroll] for (int i=-1;i<=1;++i)
+    [unroll] for (int j=-1;j<=1;++j)
+    {
+        float2 offset=float2(j,i);
+        float2 at=cell+offset;
+        float2 random=float2(Hash21(at),Hash21(at+float2(76.1,86.31)));
+        float2 delta=offset+.061+.878*random-jitter;
+        float ds=dot(delta,delta);
+        if (ds<best.x)
+        {
+            best=float2(ds,best.x);
+            centre=delta;
+            tint=random.x;
+        }
+        else best.y=min(best.y,ds);
+    }
+    float clear=sqrt(best.y)-sqrt(best.x);
+    float contrast=1-smoothstep(2.2,8.7,range);
+    float rib=(1-smoothstep(.028,.19,clear))*contrast;
+    float gap=.021+.045*grain.x+.021*fleck.y;
+    float crack=(1-smoothstep(0,gap,clear))*contrast;
+    relief=-(across*centre.x+along*centre.y*.67)*(.92+1.12*rib)*contrast;
+    relief+=across*(fleck.x-.5)+along*(fleck.y-.5)*.82;
+    float dust=.21*scale.x+.28*fleck.x+.19*grain.x+.17*tint+.15*fine.x;
+    float ash=smoothstep(.51,.83,dust+.105*burn-.068*heat)*(.23+.77*burn);
+    float3 black=float3(.033,.029,.027)*(.14+.35*grain.z+.28*tint+.43*fleck.x+.29*fine.z);
+    float3 chalk=float3(.24,.223,.216)*(.21+.94*fine.x);
+    float3 col=lerp(black,chalk,ash*ash);
+    float slits=1-smoothstep(.01,.19,abs(fleck.z-.58));
+    float flakes=smoothstep(.58,.89,grain.x*.26+fleck.y*.31+tint*.19+fine.x*.34);
+    col+=float3(.091,.087,.081)*flakes*contrast;
+    col*=1-saturate(.77*crack+.27*rib+.31*slits);
+    float hotZone=smoothstep(.43,.781,.32*scale.x+.31*grain.y+.24*fleck.x+.18*fine.z);
+    ember=(.046*flakes+(.036+.82*hotZone)*crack+slits*hotZone*.087*contrast)*(1-.73*ash);
+    return col*lerp(1,.39,wet);
+}
