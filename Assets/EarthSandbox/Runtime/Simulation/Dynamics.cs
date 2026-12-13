@@ -157,9 +157,12 @@ namespace EarthSandbox
                     else
                     {
                         var water=world.Basin.Sample(p.Position);
-                        if ((water.Depth<=.03f || water.Current.sqrMagnitude<.25f) &&
+                        bool deep=p.RestVolume>.92f*p.Volume && p.Density>1100;
+                        // A level oscillation above an immersed rock does not
+                        // increase buoyancy. Watch its displacement and current.
+                        if ((water.Depth<=.03f || water.Current.sqrMagnitude<(deep ? .64f : .25f)) &&
                             Mathf.Abs(p.Submerged-p.RestVolume)<p.Volume*.039f &&
-                            Mathf.Abs(water.Level-p.WetReference)<.038f) continue;
+                            (deep || Mathf.Abs(water.Level-p.WetReference)<.038f)) continue;
                     }
                     p.Dormant=false;
                     p.Body.WakeUp();
@@ -261,11 +264,22 @@ namespace EarthSandbox
                 }
                 return;
             }
-            float speed=body.linearVelocity.sqrMagnitude+body.angularVelocity.sqrMagnitude*p.Size.sqrMagnitude*.25f;
-            bool gentle=speed<.021f;
-            if (!gentle)
+            var spin=body.angularVelocity;
+            float drift=body.linearVelocity.sqrMagnitude;
+            float speed=drift+spin.sqrMagnitude*p.Size.sqrMagnitude*.25f;
+            if (drift<.09f && speed>.0064f && p.Size.sqrMagnitude>2)
             {
-                p.RestTicks=0;
+                // Turning about the long axis of a beam barely moves its tips.
+                // Bound the three local velocity components at the box corners.
+                Vector3 v=Quaternion.Inverse(p.Rotation)*spin,d=p.Size;
+                float x=Mathf.Abs(v.y)*d.z+Mathf.Abs(v.z)*d.y;
+                float y=Mathf.Abs(v.z)*d.x+Mathf.Abs(v.x)*d.z;
+                float z=Mathf.Abs(v.x)*d.y+Mathf.Abs(v.y)*d.x;
+                speed=Mathf.Min(speed,drift+.25f*(x*x+y*y+z*z));
+            }
+            if (speed>=.021f)
+            {
+                p.RestTicks=(byte)(speed<.059f && p.RestTicks>4 ? p.RestTicks-4 : 0);
                 if (p.CoarseContact && speed>4)
                 {
                     p.CoarseContact=false;
@@ -279,10 +293,25 @@ namespace EarthSandbox
                 p.CoarseContact=true;
                 body.collisionDetectionMode=CollisionDetectionMode.Discrete;
             }
-            if (p.RestTicks<45 || speed>.0064f || p.Submerged>p.Volume*.11f && p.Density<1000) return;
+            if (p.RestTicks<(p.Density>1100 && p.Submerged>.8f*p.Volume ? 19 : 34) ||
+                speed>.0064f || p.Submerged>p.Volume*.11f && p.Density<1000) return;
             p.WetReference=world.Basin.Sample(p.Position).Level;
             p.RestVolume=p.Submerged;
             body.Sleep();
+        }
+
+        void Recover(Piece p,Vector3 centre)
+        {
+            if (Basin.Contains(centre.x,centre.z) && centre.y<world.Basin.Height(centre.x,centre.z)-.026f)
+            {
+                float lift=Supports.Clearance(p,p.Position,p.Rotation);
+                if (lift>0)
+                {
+                    p.Body.position+=Vector3.up*(lift+.001f);
+                    var v=p.Body.linearVelocity;
+                    if (v.y<0) p.Body.linearVelocity=new Vector3(v.x,0,v.z);
+                }
+            }
         }
 
         public void After()
@@ -309,16 +338,7 @@ namespace EarthSandbox
                     Remove(p);
                     continue;
                 }
-                if (Basin.Contains(centre.x,centre.z) && centre.y<world.Basin.Height(centre.x,centre.z)-.026f)
-                {
-                    float lift=Supports.Clearance(p,p.Position,p.Rotation);
-                    if (lift>0)
-                    {
-                        p.Body.position+=Vector3.up*(lift+.001f);
-                        var v=p.Body.linearVelocity;
-                        if (v.y<0) p.Body.linearVelocity=new Vector3(v.x,0,v.z);
-                    }
-                }
+                Recover(p,centre);
                 Water.Enqueue(p,true,advance:true);
             }
             world.Costs?.Mark(Stage.HullPose);
@@ -334,6 +354,13 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.Displacement);
             for (int i=0;i<impacts.Count;i++) Resolve(impacts[i]);
             impacts.Clear();
+            // Resolving a hit can free a previously embedded stump or create a
+            // new piece after the regular recovery pass has already ended.
+            for (int i=n;i<moving.Count;i++)
+            {
+                var p=moving[i];
+                if (p.Mobile) Recover(p,p.Body.worldCenterOfMass);
+            }
         }
     }
 }
