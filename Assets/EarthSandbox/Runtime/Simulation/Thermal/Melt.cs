@@ -80,9 +80,31 @@ namespace EarthSandbox
                 return;
             }
             float length=Pow(p.OriginalVolume,1f/3);
-            float amount=Min(p.Volume,p.OriginalVolume*Dt/(.24f+.28f*length));
-            if (p.Volume-amount<Max(.001f,p.OriginalVolume*.024f)) amount=p.Volume;
-            float spread=Clamp(Sqrt(p.OriginalVolume/3.91f),.93f,17);
+            // A brief excursion above the transition can melt only a
+            // fraction. Charge the phase change as material leaves the
+            // solid, keeping the remaining core and the liquid distinct.
+            float fusion=HeatTransfer.Fusion(p.Kind);
+            float latent=p.Kind==PieceKind.Metal ? 358 : p.Kind==PieceKind.Glass ? 240 : 570;
+            float possible=p.OriginalVolume*Max(0,p.Temperature-fusion)/latent;
+            float rate=p.OriginalVolume*Dt/(.24f+.28f*length);
+            float amount=Min(Min(p.Volume,rate),possible);
+            float last=Min(p.OriginalVolume,Max(.001f,p.OriginalVolume*.024f));
+            if (p.Volume-amount<last)
+                amount=possible>=p.Volume ? p.Volume : Max(0,p.Volume-last);
+            if (amount<1e-7f)
+            {
+                if (p.HeatChanged) world.Pieces.Redraw(p);
+                return;
+            }
+            float outlet=Max(fusion,p.Temperature-latent*amount/p.OriginalVolume);
+            // Pour from the heated face. An intense point source leaves
+            // a narrower tongue than a uniformly heated boulder.
+            var offset=p.Rotation*((Vector3)p.HotArea-p.TextureOffset);
+            float full=Clamp01(Sqrt(p.HotArea.w)/Max(.1f,length));
+            var face=Vector3.ClampMagnitude(offset,length*.57f)*(1-.76f*full);
+            at.x+=face.x;
+            at.z+=face.z;
+            float spread=Clamp(Sqrt(p.OriginalVolume/3.91f)*Lerp(.62f,1,full),.93f,17);
             int radius=CeilToInt(spread);
             int cx=RoundToInt(at.x)+Edge,cz=RoundToInt(at.z)+Edge;
             float weight=0;
@@ -109,7 +131,7 @@ namespace EarthSandbox
                 c.Exposed=Clamp01(c.Exposed+volume*7);
                 PouredRock+=volume;
                 Flowing+=volume;
-                float mixed=Lerp(c.Heat.Temperature,p.Temperature,Clamp01(volume/(.006f+c.Liquid)));
+                float mixed=Lerp(c.Heat.Temperature,outlet,Clamp01(volume/(.006f+c.Liquid)));
                 c.Heat.Temperature=Max(c.Heat.Temperature,mixed);
                 c.Heat.Fuel=0;
                 c.Heat.Moisture=0;
@@ -121,6 +143,7 @@ namespace EarthSandbox
             }
             if (p.OriginalVolume==p.Volume)
                 world.Events.Add(Occurrence.Melt,at,Vector3.down,spread,p.Temperature,p.Id,Vector3.up);
+            p.Temperature=outlet;
             p.Steam=0;
             if (amount>=p.Volume) world.Dynamics.Remove(p);
             else

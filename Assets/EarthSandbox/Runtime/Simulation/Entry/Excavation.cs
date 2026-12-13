@@ -16,7 +16,7 @@ namespace EarthSandbox
         struct Sample
         {
             public int X,Z;
-            public float Amount,Start,Duration;
+            public float Amount,Start,Duration,Heat;
         }
         struct Load
         {
@@ -25,7 +25,14 @@ namespace EarthSandbox
             public float Time;
         }
         readonly List<Load> lifted=new List<Load>();
+        struct Exposure
+        {
+            public int Cell;
+            public float Intensity;
+        }
+
         NativeList<Sample> floor,lip;
+        NativeList<Exposure> exposed;
         NativeReference<Change> delta;
         readonly Vector3 at,forward;
         readonly float radius,duration,hot;
@@ -129,6 +136,7 @@ namespace EarthSandbox
             int cols=Max(0,r-l+1), size=cols*Max(0,f-n+1);
             floor=new NativeList<Sample>(Min(size,(int)(16*radius*radius)+32),Allocator.Persistent);
             lip=new NativeList<Sample>(Min(size,(int)(50*radius*radius)+32),Allocator.Persistent);
+            exposed=new NativeList<Exposure>(256,Allocator.Persistent);
             delta=new NativeReference<Change>(Allocator.Persistent);
             if (size==0) return;
             using var field=new NativeArray<Footprint>(size,Allocator.TempJob);
@@ -143,7 +151,7 @@ namespace EarthSandbox
 
         struct Footprint
         {
-            public float U,Depth,Weight;
+            public float U,Depth,Weight,Heat;
         }
 
         [BurstCompile(CompileSynchronously=true)]
@@ -184,6 +192,17 @@ namespace EarthSandbox
                     float bed=Max(0,section.Rock-(height-depth));
                     depth-=Min(depth,firm)*.13f+Min(depth,bed)*.17f;
                     v.Depth=Max(0,depth+.47f*(height-At.y+Vector3.Dot(Normal,offset))*(1-u*u));
+                    if (((x|z)&1)==0)
+                    {
+                        // Vary the heated surface with the same broken strata
+                        // and obliquity as the excavation. Cold inclusions can
+                        // divide the molten part into several lobes.
+                        float ripple=noise.cnoise(uv*.109f+new float2(23.45f,-75.21f));
+                        float reach=.73f+.097f*downrange+.24f*(waviness-.5f)+.091f*ripple;
+                        float falloff=Clamp01(1-u*u/Max(.04f,reach*reach));
+                        float sectionHeat=1.04f+.22f*downrange+.46f*(grain-.5f)+.46f*ripple-.29f*(waviness-.5f);
+                        v.Heat=Clamp(falloff*(2-falloff)*sectionHeat,0,1.49f);
+                    }
                 }
                 if (u>.84f)
                 {
@@ -211,7 +230,8 @@ namespace EarthSandbox
                     int x=Left+i%Columns,z=Near+i/Columns;
                     float u=v.U;
                     if (v.Depth>0)
-                        Floor.Add(new Sample { X=x,Z=z,Amount=v.Depth,Start=.32f*u*u,Duration=.34f+.14f*u });
+                        Floor.Add(new Sample { X=x,Z=z,Amount=v.Depth,Start=.32f*u*u,Duration=.34f+.14f*u,
+                            Heat=v.Heat });
                     if (v.Weight>.0001f)
                         Lip.Add(new Sample { X=x,Z=z,Amount=v.Weight,Start=.26f+.38f*(u-1),Duration=.37f });
                 }
@@ -237,6 +257,7 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Sample> Samples;
             public float T,From;
             public double Deposit;
+            public NativeList<Exposure> Exposed;
             [WriteOnly] public NativeReference<Change> Result;
 
             public void Execute()
@@ -250,6 +271,8 @@ namespace EarthSandbox
                         if (T<=v.Start || From>=v.Start+v.Duration) continue;
                         float amount=v.Amount*(Ease((T-v.Start)/v.Duration)-Ease((From-v.Start)/v.Duration));
                         change.Volume-=.25*Surface.Modify(v.X,v.Z,-amount);
+                        if (v.Heat>.004f && T>=v.Start+v.Duration)
+                            Exposed.Add(new Exposure { Cell=(v.X>>1)+(v.Z>>1)*Basin.Side,Intensity=v.Heat });
                         change.Count++;
                     }
                 }
@@ -282,6 +305,7 @@ namespace EarthSandbox
         {
             if (floor.IsCreated) floor.Dispose();
             if (lip.IsCreated) lip.Dispose();
+            if (exposed.IsCreated) exposed.Dispose();
             if (delta.IsCreated) delta.Dispose();
         }
 
@@ -296,10 +320,19 @@ namespace EarthSandbox
             double prior=Loose;
             var terrain=w.Terrain;
             Lift(w,t);
+            exposed.Clear();
             var transfer=new Transfer {
-                Surface=terrain.Surface,Samples=floor.AsArray(),From=from,T=t,Deposit=-1,Result=delta
+                Surface=terrain.Surface,Samples=floor.AsArray(),From=from,T=t,Deposit=-1,Result=delta,Exposed=exposed
             };
             transfer.Run();
+            if (!submerged && hot>.01f)
+            {
+                for (int i=0;i<exposed.Length;i++)
+                {
+                    var patch=exposed[i];
+                    w.Thermal.Expose(patch.Cell,hot*1720*patch.Intensity);
+                }
+            }
             Displaced+=delta.Value.Volume;
             changed+=delta.Value.Count;
             while (emitted<count && t>=.07f+.55f*emitted/count && Loose>.032)
@@ -330,7 +363,7 @@ namespace EarthSandbox
             if (t>=1 && hot>.01f && !submerged)
             {
                 var centre=new Vector3(at.x,w.Basin.Height(at.x,at.z),at.z);
-                w.Thermal.Apply(centre,.81f*radius,hot*1760);
+                w.Thermal.Neighbours(centre,.81f*radius,hot*1760,null);
             }
             return t>=1;
         }
@@ -354,7 +387,8 @@ namespace EarthSandbox
                 Quaternion.Euler(random.NextFloat(-87,87),yaw*Rad2Deg,random.NextFloat(0,120)),
                 kick*speed,Vector3.Cross(kick,Vector3.up)*random.NextFloat(-18,18),variant);
             Ejected+=piece.Volume;
-            if (hot>.19f && random.NextFloat()<.38f) w.Thermal.Receive(piece,centre,1120*hot);
+            if (hot>.19f && random.NextFloat()<.38f)
+                w.Thermal.Receive(piece,centre,hot*(1280+315*Sin(yaw*5.13f)),length*1.41f);
         }
     }
 }

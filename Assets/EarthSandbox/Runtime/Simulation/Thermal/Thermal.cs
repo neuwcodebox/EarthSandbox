@@ -154,7 +154,13 @@ namespace EarthSandbox
             world.Costs?.Add(Stage.GroundFlux,start);
         }
 
-        void Neighbours(Vector3 at,float radius,float heat,Piece except,float source=0)
+        internal void Expose(int i,float input)
+        {
+            ref var cell=ref Wake(i);
+            cell.Energy+=input;
+        }
+
+        internal void Neighbours(Vector3 at,float radius,float heat,Piece except,float source=0)
         {
             long start=world.Costs?.Sample()??0;
             int n=world.Physics.OverlapSphere(at,radius,nearby,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);

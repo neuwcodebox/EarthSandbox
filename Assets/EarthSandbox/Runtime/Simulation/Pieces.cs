@@ -187,6 +187,11 @@ namespace EarthSandbox
             float scale=Mathf.Pow(1-volume/Volume,1f/3);
             Volume-=volume;
             Size*=scale;
+            if (HotArea.w>0)
+            {
+                Vector3 spot=Vector3.LerpUnclamped(TextureOffset,HotArea,scale);
+                HotArea=new Vector4(spot.x,spot.y,spot.z,HotArea.w);
+            }
             Node.localScale=Size;
             if (!Body) return;
             Body.mass=Mathf.Max(.005f,Mass);
