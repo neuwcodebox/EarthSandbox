@@ -133,11 +133,5 @@ namespace EarthSandbox
                 scattered++;
             }
         }
-
-        internal void Record(RecordBuffer r)
-        {
-            lastGust=r.Value(lastGust);
-            r.Parts(holes,world.Pieces);
-        }
     }
 }

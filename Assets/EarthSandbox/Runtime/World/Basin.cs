@@ -197,11 +197,5 @@ namespace EarthSandbox
             if (BankWetness.IsCreated) BankWetness.Dispose();
             Water.Dispose();
         }
-
-        internal void Record(RecordBuffer r)
-        {
-            SpringVolume=r.Value(SpringVolume);
-            Water.Record(r);
-        }
     }
 }

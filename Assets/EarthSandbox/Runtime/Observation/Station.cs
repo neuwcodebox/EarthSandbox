@@ -43,18 +43,6 @@ namespace EarthSandbox
             Initial=Latest;
         }
 
-        internal Station(long start,Vector3 at,Vector3 right,Reading initial)
-        {
-            Start=start; Anchor=at; Right=right; Initial=initial;
-        }
-
-        internal void Record(RecordBuffer r,long tick,bool full)
-        {
-            if (!r.Write) End=tick;
-            if (full) r.Data(records,Samples);
-            else r.Data(records,1,(int)(tick%Samples));
-        }
-
         internal void Capture(Experiment w)
         {
             End=w.Tick;
@@ -111,30 +99,6 @@ namespace EarthSandbox
         public void Capture(Experiment world)
         {
             foreach (var station in stations) station?.Capture(world);
-        }
-
-        internal void Record(RecordBuffer r,long tick)
-        {
-            int revision=r.Value(Revision);
-            int selected=r.Value(Selected);
-            if (r.Key || revision!=Revision) Selected=selected;
-            Next=r.Value(Next);
-            Revision=revision;
-            for (int i=0;i<Slots;i++)
-            {
-                var s=stations[i];
-                long start=r.Value(s?.Start??-1L);
-                if (start<0) { stations[i]=null; continue; }
-                bool full=r.Key || tick-start<=1;
-                if (full)
-                {
-                    var at=r.Value(s?.Anchor??default);
-                    var right=r.Value(s?.Right??default);
-                    var initial=r.Value(s?.Initial??default);
-                    if (!r.Write) s=stations[i]=new Station(start,at,right,initial);
-                }
-                s.Record(r,tick,full);
-            }
         }
     }
 }

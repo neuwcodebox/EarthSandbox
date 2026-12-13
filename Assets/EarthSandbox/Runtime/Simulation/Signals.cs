@@ -42,7 +42,7 @@ namespace EarthSandbox
         }
     }
 
-    /// <summary>Monotonic IDs let sound, particles, history and instruments consume the same physical facts.</summary>
+    /// <summary>Monotonic IDs let sound, particles and instruments consume the same physical facts.</summary>
     public sealed class Signals
     {
         const int Slots = 4096;
@@ -71,14 +71,6 @@ namespace EarthSandbox
             entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,
                 offset,axis,atmosphere.WindAt(at),atmosphere.TravelAt(at),wet,column,target);
             Count++;
-        }
-
-        internal void Record(RecordBuffer r)
-        {
-            int previous=r.Write ? r.Signals : Count;
-            Count=r.Value(Count);
-            r.Ring(entries,r.Key ? First : Mathf.Max(previous,First),Count);
-            if (r.Write) r.Signals=Count;
         }
     }
 }

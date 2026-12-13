@@ -11,7 +11,7 @@ namespace EarthSandbox
         internal void Drainage(Experiment w)
         {
             if (submerged || Limited) return;
-            var parts=w.ReadOnly ? w.Pieces.All : w.Dynamics.Bodies;
+            var parts=w.Dynamics.Bodies;
             int stop=Mathf.Min(Quads+1280,Capacity);
             for (int i=0;i<parts.Count && Quads<stop;i++)
             {
@@ -27,8 +27,8 @@ namespace EarthSandbox
                 var origin=p.DrawPosition(w.Motion.Back);
                 var delta=origin-eye;
                 if (delta.sqrMagnitude>35*35 || Vector3.Dot(delta,forward)<-reach) continue;
-                Vector3 speed=w.ReadOnly ? p.RecordedVelocity : p.Body.linearVelocity;
-                Vector3 angular=w.ReadOnly ? p.RecordedSpin : p.Body.angularVelocity;
+                Vector3 speed=p.Body.linearVelocity;
+                Vector3 angular=p.Body.angularVelocity;
                 float rise=speed.y+Mathf.Abs(Vector3.Cross(angular,half).y);
                 if (rise<.32f) continue;
                 // Project the support vertex onto a section normal to the long

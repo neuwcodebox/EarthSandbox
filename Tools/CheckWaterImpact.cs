@@ -82,7 +82,6 @@ public static class CheckWaterImpact
         options.Seed=seed;
         g.Generate(options);
         g.Clock.Pause(true);
-        g.SetRecording(false);
         var w=g.World;
         var b=w.Basin;
         g.Eye.Visit(w,Lookout.Village);
@@ -151,7 +150,6 @@ public static class CheckWaterImpact
                 log.AppendLine($"{w.Tick} film only, deepest sample {local:F5}, occupied {w.Dynamics.Water.Displacement:F6}, awake {w.Dynamics.Awake}");
             await Task.Yield();
         }
-        g.SetRecording(true);
         log.AppendLine($"{seed} {fields} pool samples, excess {mixed:F5} for {near:F5} m, {record}");
         log.AppendLine($"{seed} {samples} film samples, max {peak:F5}, excess {ghost:F5} at {location:F2} with {film:F5} m, thin centre flags {submerged}, events {mistakes}/{airborne} in film");
         if (samples==0 || ghost>.00001f || mistakes!=0) throw new Exception(log.ToString());

@@ -215,7 +215,6 @@ public static class CheckCanal
         o.Seed=seed;
         g.Generate(o);
         g.Clock.Pause(true);
-        g.SetRecording(false);
         var w=g.World;
         var b=w.Basin;
         var p=b.Outlet;
@@ -237,58 +236,51 @@ public static class CheckCanal
         string choice="uncut";
         double WaterError()=>water.Volume()+w.Thermal.HeldWater-initial-b.SpringVolume-water.BoundaryVolume-w.Actions.WaterAdded-w.Weather.RainVolume;
         float Delta(float z)=>s.LayerDepth[Basin.Cell(b.Shape.Channel(z),z)];
-        try
+        Bank(side,0);
+        for (int n=0;n<=ticks;n++)
         {
-            Bank(side,0);
-            for (int n=0;n<=ticks;n++)
+            if (n>0) g.AdvanceOne();
+            double branch=SlotQ(b,side);
+            double channel=SlotQ(b,0);
+            if (n>300 && n<=480) original+=Discharge(b,p.z-5)/180;
+            if (n>960 && n<=1200) blocked+=Discharge(b,p.z-5)/240;
+            if (n>1500 && n<=Math.Min(3600,ticks))
             {
-                if (n>0) g.AdvanceOne();
-                double branch=SlotQ(b,side);
-                double channel=SlotQ(b,0);
-                if (n>300 && n<=480) original+=Discharge(b,p.z-5)/180;
-                if (n>960 && n<=1200) blocked+=Discharge(b,p.z-5)/240;
-                if (n>1500 && n<=Math.Min(3600,ticks))
-                {
-                    sideFlow+=branch;
-                    oldFlow+=channel;
-                }
-                if (n>1200)
-                {
-                    peak=Math.Max(peak,branch);
-                    peakD=Mathf.Max(peakD,b.Sample(bank).Depth);
-                    peakS=Mathf.Max(peakS,b.Sample(bank).Silt);
-                }
-                if (n==480) head=b.Sample(upper).Level;
-                if (n>480 && n<=1200) high=Math.Max(high,b.Sample(upper).Level);
-                if (n%60==0 || (n>=1200 && n<=1380 && n%10==0))
-                {
-                    var h=b.Sample(bank);
-                    log.AppendLine(FormattableString.Invariant($"{n},{b.Sample(upper).Level:F4},{channel:F4},{branch:F4},{Discharge(b,p.z-13):F4},{Discharge(b,mid):F4},{Discharge(b,mouth.z):F4},{water.BoundaryVolume:F3},{b.Height(bank.x,bank.z):F3},{h.Depth:F3},{h.Silt:F6},{s.Lifted:F4},{s.Settled:F4},{s.Suspended():F4},{s.Exported:F6},{At(b,p.z-13).Silt:F6},{At(b,mid).Silt:F6},{At(b,mouth.z).Silt:F6},{Delta(p.z-13):F6},{Delta(mid):F6},{Delta(mouth.z):F6},{WaterError():F6}"));
-                }
-                if (n==480 && mode>0) Close();
-                if (n==1200 && mode==2) choice=Divert(side);
-                if (n%60==0) await Task.Yield();
+                sideFlow+=branch;
+                oldFlow+=channel;
             }
-            System.IO.File.WriteAllText(outPath,log.ToString());
-            double delta=w.Terrain.Excavated-w.Terrain.Imported;
-            for (int i=0;i<b.Ground.Length;i++) delta+=(b.Ground[i]-b.Original[i])*.25;
-            double residual=delta+s.FineBed()+s.Suspended()+s.Exported;
-            float min=1e5f,max=0;
-            foreach (var c in water.Cells)
+            if (n>1200)
             {
-                if (!float.IsFinite(c.Depth+c.X+c.Z+c.Silt) || c.Depth<0 || c.Silt<0) throw new Exception("Invalid column");
-                min=Mathf.Min(min,c.Depth);
-                max=Mathf.Max(max,c.Depth);
+                peak=Math.Max(peak,branch);
+                peakD=Mathf.Max(peakD,b.Sample(bank).Depth);
+                peakS=Mathf.Max(peakS,b.Sample(bank).Silt);
             }
-            int span=Math.Max(1,Math.Min(3600,ticks)-1500);
-            var summary=$"{seed} mode {mode} {w.Tick}t {choice} head {head:F3} to {high:F3} Q {original:F3} to {blocked:F3} old {oldFlow/span:F3} side {sideFlow/span:F3} peak {peak:F3} depth {peakD:F3} silt {peakS:P4} range {min:F2}..{max:F2} water err {WaterError():F5}\n";
-            summary+=$"eroded {s.Lifted:F5} settled {s.Settled:F5} carried {s.Suspended():F5} exported {s.Exported:F6} slid {s.Slid:F5} delta {delta:F5} fine {s.FineBed():F5} solid err {residual:F6} updates {s.Published} awake {w.Dynamics.Awake} runtime {timer.Elapsed.TotalSeconds:F2}s";
-            System.IO.File.WriteAllText("Artifacts/"+label+".txt",summary);
-            return summary;
+            if (n==480) head=b.Sample(upper).Level;
+            if (n>480 && n<=1200) high=Math.Max(high,b.Sample(upper).Level);
+            if (n%60==0 || (n>=1200 && n<=1380 && n%10==0))
+            {
+                var h=b.Sample(bank);
+                log.AppendLine(FormattableString.Invariant($"{n},{b.Sample(upper).Level:F4},{channel:F4},{branch:F4},{Discharge(b,p.z-13):F4},{Discharge(b,mid):F4},{Discharge(b,mouth.z):F4},{water.BoundaryVolume:F3},{b.Height(bank.x,bank.z):F3},{h.Depth:F3},{h.Silt:F6},{s.Lifted:F4},{s.Settled:F4},{s.Suspended():F4},{s.Exported:F6},{At(b,p.z-13).Silt:F6},{At(b,mid).Silt:F6},{At(b,mouth.z).Silt:F6},{Delta(p.z-13):F6},{Delta(mid):F6},{Delta(mouth.z):F6},{WaterError():F6}"));
+            }
+            if (n==480 && mode>0) Close();
+            if (n==1200 && mode==2) choice=Divert(side);
+            if (n%60==0) await Task.Yield();
         }
-        finally
+        System.IO.File.WriteAllText(outPath,log.ToString());
+        double delta=w.Terrain.Excavated-w.Terrain.Imported;
+        for (int i=0;i<b.Ground.Length;i++) delta+=(b.Ground[i]-b.Original[i])*.25;
+        double residual=delta+s.FineBed()+s.Suspended()+s.Exported;
+        float min=1e5f,max=0;
+        foreach (var c in water.Cells)
         {
-            g.SetRecording(true);
+            if (!float.IsFinite(c.Depth+c.X+c.Z+c.Silt) || c.Depth<0 || c.Silt<0) throw new Exception("Invalid column");
+            min=Mathf.Min(min,c.Depth);
+            max=Mathf.Max(max,c.Depth);
         }
+        int span=Math.Max(1,Math.Min(3600,ticks)-1500);
+        var summary=$"{seed} mode {mode} {w.Tick}t {choice} head {head:F3} to {high:F3} Q {original:F3} to {blocked:F3} old {oldFlow/span:F3} side {sideFlow/span:F3} peak {peak:F3} depth {peakD:F3} silt {peakS:P4} range {min:F2}..{max:F2} water err {WaterError():F5}\n";
+        summary+=$"eroded {s.Lifted:F5} settled {s.Settled:F5} carried {s.Suspended():F5} exported {s.Exported:F6} slid {s.Slid:F5} delta {delta:F5} fine {s.FineBed():F5} solid err {residual:F6} updates {s.Published} awake {w.Dynamics.Awake} runtime {timer.Elapsed.TotalSeconds:F2}s";
+        System.IO.File.WriteAllText("Artifacts/"+label+".txt",summary);
+        return summary;
     }
 }

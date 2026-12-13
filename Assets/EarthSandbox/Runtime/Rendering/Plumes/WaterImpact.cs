@@ -101,7 +101,7 @@ namespace EarthSandbox
 
         // Each piece of a rising crest follows the fitted peak between cells.
         // The leading lip folds back through the height field. The optical mass
-        // is the foam already carried by Aeration, so replay needs no emitter state.
+        // is the foam already carried by Aeration.
         void Spill(Vector3 p,Vector3 current,Vector3 drop,float bend,float rise,
             float depth,float strength,float distance,float now,Vector3 wind,int seed,int end)
         {

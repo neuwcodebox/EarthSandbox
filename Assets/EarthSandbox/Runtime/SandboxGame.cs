@@ -5,14 +5,13 @@ using UnityEngine.InputSystem;
 namespace EarthSandbox
 {
     [DisallowMultipleComponent, RequireComponent(typeof(Camera))]
-    public sealed partial class SandboxGame : MonoBehaviour
+    public sealed class SandboxGame : MonoBehaviour
     {
-        public SimulationClock Clock { get; private set; } = new SimulationClock();
+        public SimulationClock Clock { get; } = new SimulationClock();
         public Experiment World { get; private set; }
         public Observer Eye { get; private set; }
         public Manipulator Input { get; private set; }
         public Soundscape Sounds { get; private set; }
-        public FrameExport Export { get; private set; }
         public Hud Hud { get; private set; }
 
         public EnvironmentView View { get; private set; }
@@ -33,7 +32,6 @@ namespace EarthSandbox
             View = new EnvironmentView(Eye.Lens);
             Input = new Manipulator(this);
             Sounds = Soundscape.Create(transform);
-            Export = new FrameExport(this);
             Restart();
             Hud = new Hud(this);
             PlayerCheck.Begin(this);
@@ -46,8 +44,6 @@ namespace EarthSandbox
 
         public void Generate(WorldOptions options)
         {
-            Export?.Cancel();
-            if (Reviewing) ReturnToLive();
             var next = new Experiment(++generation, options, View);
             // Dismiss the old world's UI before accepting input for the new one.
             // A reset can run after Update, even while the HUD is hidden.
@@ -56,20 +52,17 @@ namespace EarthSandbox
             Hud?.ShowMeters(false);
             Input.Reset();
             Sounds.Field.Reset();
-            History?.Dispose();
             World?.Dispose();
             World = next;
             simulate = Progress;
             Clock.Reset();
             Eye.Visit(World,Lookout.Overview);
-            StartHistory(options);
             View.Present(World, Eye.Position);
             previousFrame = Time.realtimeSinceStartupAsDouble;
         }
 
         public void Plant(float density)
         {
-            if (Reviewing) return;
             Input.Cancel();
             World.Forest.SetCover(density);
             var options=Options;
@@ -79,11 +72,17 @@ namespace EarthSandbox
             previousFrame=Time.realtimeSinceStartupAsDouble;
         }
 
-        public void AdvanceOne()
+        public void AdvanceOne() => Clock.SingleStep(simulate);
+
+        public void TogglePause() => Clock.Pause(!Clock.Paused);
+
+        void Progress(long tick)
         {
-            if (Reviewing && World.Tick>=History.Last) return;
-            Clock.SingleStep(simulate);
-            if (Reviewing && PlaybackError!=null) ReturnToLive();
+            if (!Clock.Paused && Clock.Speed<1) World.Motion.Capture(World);
+            else World.Motion.Reset();
+            World.Step(tick);
+            Eye.Constrain(World);
+            World.Costs?.Mark(Stage.Camera);
         }
 
         void Update()
@@ -93,37 +92,27 @@ namespace EarthSandbox
             double elapsed = now - previousFrame;
             previousFrame = now;
             var k = Keyboard.current;
-            bool exporting=Export.Active;
-            if (exporting)
-            {
-                if (k!=null && k.escapeKey.wasPressedThisFrame) Export.Cancel();
-                else Export.Prepare();
-            }
-            bool modal = exporting || Hud.Keys(k);
-            if (!modal && Hud.LockedToRecord && k!=null &&
-                (k.wKey.isPressed || k.sKey.isPressed || k.aKey.isPressed || k.dKey.isPressed ||
-                k.qKey.isPressed || k.eKey.isPressed || k.fKey.wasPressedThisFrame || k.gKey.wasPressedThisFrame ||
-                k.f11Key.wasPressedThisFrame || Mouse.current?.rightButton.isPressed==true)) Hud.ReleaseLens();
-            if (!modal && !Hud.LockedToRecord) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
+            bool modal = Hud.Keys(k);
+            if (!modal) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
             if (k != null && !modal)
             {
                 for (int i=0; i<= (int)Lookout.Village; ++i)
-                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) { Hud.ReleaseLens(); Eye.Visit(World,(Lookout)i); }
+                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
                 if (k.f11Key.wasPressedThisFrame) Eye.ToggleEntry();
                 if (k.gKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Walk ? CameraMode.Free : CameraMode.Walk);
                 if (k.fKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Fixed ? CameraMode.Free : CameraMode.Fixed);
                 if (k.leftBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Max(1f/32,Clock.Speed*.5f);
                 if (k.rightBracketKey.wasPressedThisFrame) Clock.Speed = Mathf.Min(4,Clock.Speed*2);
                 if (k.backslashKey.wasPressedThisFrame) Clock.Speed = 1;
-                if (!Reviewing && k.rKey.wasPressedThisFrame) { Restart(); return; }
-                if (!Reviewing && k.nKey.wasPressedThisFrame)
+                if (k.rKey.wasPressedThisFrame) { Restart(); return; }
+                if (k.nKey.wasPressedThisFrame)
                 {
                     var next = Options;
                     next.Seed = unchecked(next.Seed + 1);
                     Generate(next);
                     return;
                 }
-                if (!Reviewing && k.vKey.wasPressedThisFrame)
+                if (k.vKey.wasPressedThisFrame)
                 {
                     if (World.Weather.State.TargetRain > 0) World.Weather.Set(new Vector2(2.7f,1.5f),.29f,0);
                     else World.Weather.Set(new Vector2(-12,5),.94f,.91f);
@@ -135,9 +124,7 @@ namespace EarthSandbox
             else if (Input.Dragging) Input.Cancel();
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
-            if (Reviewing && PlaybackError!=null) ReturnToLive();
             World.Motion.Show(World,Clock.DisplayBack);
-            if (Hud.LockedToRecord) Eye.Restore(World.Motion.View(History.RecordedEye));
             Eye.Constrain(World,true);
             World.Surface.Upload(World.Tick,World.Motion.Back);
             World.Costs?.Mark(Stage.Surface);
@@ -154,7 +141,6 @@ namespace EarthSandbox
         internal Action VerifyFrame;
         void LateUpdate()
         {
-            if (Export.Active) Export.WriteFrame();
             VerifyFrame?.Invoke();
         }
 
@@ -162,8 +148,6 @@ namespace EarthSandbox
         void OnDestroy()
         {
             Sounds?.Field?.Reset();
-            Export?.Dispose();
-            EndHistory();
             World?.Close(quitting);
             Hud?.Dispose();
             Input?.Dispose();

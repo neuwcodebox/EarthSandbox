@@ -6,7 +6,7 @@ namespace EarthSandbox
     {
         Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry,
         World, Compass, Weather, Lab, Down, Pause, Play, Step, Prev, Next, Reset, Close, Back,
-        Help, Settings, Eye, Dot, Pin, Wave, Clock, Line, Camera, Shuffle, Return, Record, Check, More
+        Help, Settings, Eye, Dot, Pin, Wave, Camera, Shuffle, Check, More
     }
 
     /// <summary>Resolution-independent interface marks on a common 24-unit grid.</summary>
@@ -174,16 +174,11 @@ namespace EarthSandbox
                 case Mark.Wave:
                     for (int y=7;y<=17;y+=5) Path(2,y,6,y-2,10,y,14,y-2,18,y,22,y-2);
                     break;
-                case Mark.Clock:
-                    Oval(12,12,9.7f,9.7f);Path(12,6,12,12,16,15);break;
-                case Mark.Line: Path(3,12,21,12);break;
                 case Mark.Camera:
                     Path(3,7,7,7,9,4,15,4,17,7,21,7,21,20,3,20,3,7);Oval(12,13,4,4);break;
                 case Mark.Shuffle:
                     Path(3,6,7,6,17,18,21,18);Path(3,18,7,18,17,6,21,6);
                     Path(18,3,21,6,18,9);Path(18,15,21,18,18,21);break;
-                case Mark.Return: Path(19,5,19,15,4,15,9,10);Path(4,15,9,20);break;
-                case Mark.Record: Oval(12,12,9.5f,9.5f); Dot(Point(12,12),4);break;
                 case Mark.Check: Lines(2.3f,4,12,10,18,21,6);break;
                 case Mark.More:
                     for (int i=5;i<=19;i+=7) Dot(Point(i,12),1.85f);

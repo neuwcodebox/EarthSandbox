@@ -94,9 +94,9 @@ public static class CheckPointer
         var goal=input.Proposed.Direction;
         input.Handle(finish,false,false,true);
         if (w.Actions.Pending!=1) throw new Exception("Lost release");
-        g.AdvanceOne();
         Intervention force=default;
-        foreach (var record in g.History.Commands) force=record.Input;
+        foreach (var command in w.Actions.Queued) force=command;
+        g.AdvanceOne();
         float error=Vector3.Distance(force.Point,expected);
         var at=new Ray(log.Position+Vector3.up*5,Vector3.down);
         input.Handle(at,false,true,false);

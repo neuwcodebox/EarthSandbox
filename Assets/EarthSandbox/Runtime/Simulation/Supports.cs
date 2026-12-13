@@ -250,7 +250,5 @@ namespace EarthSandbox
             }
             loaded=again;
         }
-
-        internal void Record(RecordBuffer r) => loaded=r.Value(loaded);
     }
 }

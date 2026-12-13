@@ -95,7 +95,7 @@ namespace EarthSandbox
             var water = Swell.Observe(world,eye);
             Submerged = water.HasSurface && eye.y < water.Level;
             // Prime the actual HDRP vertex layouts, blend states and targets
-            // during startup. Empty quads never cover a pixel or enter history.
+            // during startup. Empty quads never cover a pixel.
             bool prime=Time.frameCount==firstFrame;
             sky.Update(world.Weather,eye,prime);
             world.Thermal.Upload();

@@ -21,8 +21,6 @@ public static class CheckCoast
     static SandboxGame Start(int seed,int wind)
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();
-        g.ReturnToLive();
-        g.ReturnToOriginal();
         var options=WorldOptions.Default;
         options.Seed=seed;
         g.Generate(options);
@@ -239,7 +237,7 @@ public static class CheckCoast
             }
             log.AppendLine(FormattableString.Invariant($"{i},{off:F5},{shelf:F5},{near.Depth:F5},{near.Current.magnitude:F4},{edge:F2},{foam:F4},{error:F5}"));
         }
-        var summary=FormattableString.Invariant($"seed={seed} wind={wind} shore={p:F3} first={significant} offshore={low:F3}..{high:F3} shelf={lowest:F3}..{highest:F3} run={bankMin:F2}..{bankMax:F2} speed={speed:F3} foam={froth:F3} error={error:F4} boundary={sea.BoundaryVolume:F3} history={g.History.First}..{g.History.Last} bytes={g.History.Bytes}");
+        var summary=FormattableString.Invariant($"seed={seed} wind={wind} shore={p:F3} first={significant} offshore={low:F3}..{high:F3} shelf={lowest:F3}..{highest:F3} run={bankMin:F2}..{bankMax:F2} speed={speed:F3} foam={froth:F3} error={error:F4} boundary={sea.BoundaryVolume:F3}");
         File.WriteAllText(Path.Combine("Artifacts",Path.GetFileName(file)+".csv"),log.ToString());
         File.AppendAllText(Path.Combine("Artifacts","Coast.txt"),file+" "+summary+Environment.NewLine);
         return summary;

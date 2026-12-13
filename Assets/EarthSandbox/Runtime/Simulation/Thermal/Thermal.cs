@@ -313,45 +313,5 @@ namespace EarthSandbox
             }
             Shader.SetGlobalTexture("_ESHeat",state);
         }
-
-        internal void Record(RecordBuffer r)
-        {
-            // Only touched cells own persistent heat. Rewinding past ignition
-            // must also clear the pixels and cells that belonged to the future.
-            if (!r.Write && r.Key)
-            {
-                var pixels=state.GetRawTextureData<Color32>();
-                foreach (int id in marked) { ground[id]=default; pixels[id]=default; }
-            }
-            r.Items(marked);
-            var cells=r.Scratch<Cell>(marked.Count);
-            if (r.Write)
-                for (int i=0;i<marked.Count;i++) cells[i]=ground[marked[i]];
-            r.Data(cells,marked.Count);
-            if (!r.Write)
-            {
-                for (int i=0;i<marked.Count;i++) ground[marked[i]]=cells[i];
-                changed=true;
-            }
-            for (int j=0;j<Groups;j++) r.Items(stripes[j]);
-            r.Parts(pieces,world.Pieces);
-            r.Items(embers);
-            r.Items(smoke);
-            r.Items(mist);
-            Active=r.Value(Active);
-            Burning=r.Value(Burning);
-            LitPieces=r.Value(LitPieces);
-            Landed=r.Value(Landed);
-            lastRain=r.Value(lastRain);
-            PouredRock=r.Value(PouredRock);
-            FusedBed=r.Value(FusedBed);
-            Flowing=r.Value(Flowing);
-            Hardened=r.Value(Hardened);
-            Evaporated=r.Value(Evaporated);
-            Condensed=r.Value(Condensed);
-            Frozen=r.Value(Frozen);
-            Melted=r.Value(Melted);
-            Floes=r.Value(Floes);
-        }
     }
 }

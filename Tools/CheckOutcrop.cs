@@ -15,8 +15,6 @@ public static class CheckOutcrop
     static Experiment World(int seed)
     {
         var g=Game;
-        g.ReturnToLive();
-        g.ReturnToOriginal();
         var options=WorldOptions.Default;
         options.Seed=seed;
         g.Generate(options);

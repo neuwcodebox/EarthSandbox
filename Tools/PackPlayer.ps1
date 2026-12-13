@@ -43,4 +43,4 @@ $sha = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$zip.sha256" -Encoding ascii -Value "$sha  $(Split-Path -Leaf $zip)"
 "Checked $($files.Count) files in $check"
 "$zip, $((Get-Item -LiteralPath $zip).Length) bytes, SHA-256 $sha"
-"Player check: .\Tools\CheckPlayer.ps1 -Build $(Split-Path -Leaf $check) -Test archive -Isolated"
+"Player check: .\Tools\CheckPlayer.ps1 -Build $(Split-Path -Leaf $check) -Test live -Isolated"

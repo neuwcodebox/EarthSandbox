@@ -221,7 +221,6 @@ namespace EarthSandbox
         {
             Vector3 local=Quaternion.Inverse(p.Rotation)*(hit-p.Position)+p.TextureOffset;
             p.PaneCrack=new Vector3(local.x,local.y,Mathf.Clamp01(severity));
-            p.FrameDirty=true;
         }
 
         public bool Impact(Piece p,Vector3 hit,Vector3 velocity,Vector3 normal,float energy)
@@ -253,7 +252,5 @@ namespace EarthSandbox
             if (p.Kind==PieceKind.Glass) dir=p.Rotation*new Vector3(1,.41f+(p.Id%5)*.2f,0);
             return Split(p,hit,dir.normalized,velocity,energy);
         }
-
-        internal void Record(RecordBuffer r) => Actions.RecordQueue(r,cuts);
     }
 }

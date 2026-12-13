@@ -32,7 +32,7 @@ namespace EarthSandbox
 
         // Resolve references while still on the main thread. Only the
         // visible contacts and the data needed to expand them cross into
-        // the job. Order stays newest-first, including on a replay seek.
+        // the job. Show the newest interactions first.
         struct Source
         {
             public Signal Event;

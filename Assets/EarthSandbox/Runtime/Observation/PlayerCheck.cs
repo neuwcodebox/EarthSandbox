@@ -118,11 +118,6 @@ namespace EarthSandbox
                 game.Hud.SetVisible(false);
                 scenario=scenario.Substring(0,scenario.Length-6);
             }
-            if (scenario.EndsWith("Bare",StringComparison.Ordinal))
-            {
-                game.SetRecording(false);
-                scenario=scenario.Substring(0,scenario.Length-4);
-            }
             switch (scenario)
             {
                 case "basin":
@@ -135,7 +130,7 @@ namespace EarthSandbox
                 case "cycles":
                 case "climate":
                 case "rapid":
-                case "archive":
+                case "live":
                 case "display":
                 case "window":
                     yield return Interact();
@@ -195,9 +190,6 @@ namespace EarthSandbox
                     yield return LargeEntry(scenario); break;
                 case "quake":
                     yield return Measure(240,780,()=>Examples.Begin(game,Example.Quake)); break;
-                case "replay":
-                    yield return Review();
-                    break;
                 case "mixed":
                     yield return Measure(240,1200,()=>
                     {
@@ -220,8 +212,7 @@ namespace EarthSandbox
                 Note($"water={world.Basin.Water.Volume():F4} input={added:F4} phase={stored:F4} residual={world.Basin.Water.Volume()+stored-initial-added:F4} m3");
                 Note($"events={world.Events.Count} terrain={world.Terrain.Revision} active={world.Dynamics.Awake} pieces={world.Pieces.Count}");
             }
-            Note($"history={game.Recording} range={game.History.First}..{game.History.Last} retainedMiB={game.History.Bytes/1048576f:F2} audioBlocks={game.Sounds.Blocks} direct={game.Sounds.Field.Direct} echoes={game.Sounds.Field.Echoes}");
-            if (game.History.Error!=null) Debug.LogError(game.History.Error);
+            Note($"audioBlocks={game.Sounds.Blocks} direct={game.Sounds.Field.Direct} echoes={game.Sounds.Field.Echoes}");
             game.VerifyFrame = null;
             if (buffer)
             {
@@ -295,8 +286,7 @@ namespace EarthSandbox
             yield return Shot("Storm");
         }
 
-        // Keep one process alive as the user moves between generation,
-        // replay and branches. Report the same quiescent point on each lap.
+        // Alternate active worlds in one process. Compare the same quiet point on each lap.
         IEnumerator Cycles()
         {
             var view=game.Eye;
@@ -321,21 +311,17 @@ namespace EarthSandbox
                 int count=live.Events.Count;
                 double volume=live.Basin.Water.Volume();
                 var point=live.Pieces.Headstone.Position;
-                Require(game.Review() && game.Seek(75),"initial review");
                 view.Visit(game.World,Lookout.Below);
                 yield return null;
-                Require(game.Seek(216) && game.Branch(),"replay and branch");
+                Require(game.World==live && live.Tick==372 && live.Events.Count==count &&
+                    volume==live.Basin.Water.Volume() && point==live.Pieces.Headstone.Position,"movement on pause");
                 Examples.Begin(game,Example.Pier);
                 for (int i=0;i<96;i++)
                 {
                     game.AdvanceOne();
                     if (i%6==0) yield return null;
                 }
-                Require(game.Review() && game.Seek(260),"child review");
-                yield return null;
-                game.ReturnToOriginal();
-                Require(game.World==live && live.Tick==372 && live.Events.Count==count &&
-                    volume==live.Basin.Water.Volume() && point==live.Pieces.Headstone.Position,"restore");
+                Require(live.Tick==468 && live.Events.Count>count,"No new contacts");
                 game.Generate(root);
                 game.Clock.Pause(true);
                 live=null;
@@ -343,7 +329,6 @@ namespace EarthSandbox
                 while (UnityEngine.SceneManagement.SceneManager.sceneCount>baseline) yield return null;
                 yield return new WaitForEndOfFrame();
                 Require(game.World.Tick==0 && game.World.Pieces.Count==initial && game.World.Events.Count==0 &&
-                    !game.Reviewing && !game.InBranch && game.History.First==0 && game.History.Last==0 &&
                     game.Sounds.Field.Pending==0,"stale state");
                 int meshes=Resources.FindObjectsOfTypeAll<Mesh>().Length;
                 int materials=Resources.FindObjectsOfTypeAll<Material>().Length;
@@ -352,47 +337,6 @@ namespace EarthSandbox
                 Note($"cycle={round+1} seed={options.Seed} events={count} volume={volume:F4} head={point:F4} scenes={baseline} meshes={meshes} materials={materials} textures={textures} objects={objects} allocatedMiB={Profiler.GetTotalAllocatedMemoryLong()/1048576f:F1} managedMiB={GC.GetTotalMemory(false)/1048576f:F1}");
             }
             yield return Shot("Restarted");
-        }
-
-        IEnumerator Review()
-        {
-            var original=game.World;
-            while (original.Tick<180) yield return null;
-            Examples.Begin(game,Example.Rockfall);
-            long start=original.Tick;
-            while (original.Tick<start+660) yield return null;
-            game.Clock.Pause(true);
-            long last=original.Tick;
-            var head=original.Pieces.Headstone.Position;
-            double volume=original.Basin.Water.Volume();
-            double time=Time.realtimeSinceStartupAsDouble;
-            if (!game.Review() || !game.Seek(start))
-            {
-                Debug.LogError("Player review failed");
-                yield break;
-            }
-            Note($"reviewOpenMs={(Time.realtimeSinceStartupAsDouble-time)*1000:F1} first={game.History.First} last={last}");
-            game.Eye.Visit(game.World,Lookout.Below);
-            game.Clock.Speed=1;
-            game.Clock.Pause(false);
-            yield return Measure(0,624);
-            game.Clock.Pause(true);
-            if (!game.Seek(start+174) || !game.Branch())
-            {
-                Debug.LogError("Player branch failed");
-                yield break;
-            }
-            var site=game.World.Basin.Pier+Vector3.right*33;
-            float level=game.World.Basin.Height(site.x,site.z);
-            game.World.Actions.Submit(new Intervention(Tool.Dig,site,3,1.5f));
-            game.AdvanceOne();
-            float cut=level-game.World.Basin.Height(site.x,site.z);
-            var point=game.BranchPoint;
-            game.ReturnToOriginal();
-            if (cut<1 || game.World!=original || game.Clock.Tick!=last ||
-                original.Pieces.Headstone.Position!=head || volume!=original.Basin.Water.Volume())
-                Debug.LogError("Original changed after branch");
-            Note($"branch={point} depth={cut:F3}m restored={game.Clock.Tick} at={head:F3}");
         }
 
         // The default example is a small body above deep water. Measure dry ground,

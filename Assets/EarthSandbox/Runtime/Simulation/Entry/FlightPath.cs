@@ -219,24 +219,5 @@ namespace EarthSandbox
             wake[WakeCount++%Length]=new Condensation { A=left,B=right,Body=b.Number };
             b.LastWake=WakeCount;
         }
-
-        internal void Record(RecordBuffer r)
-        {
-            id=r.Value(id);
-            Launched=r.Value(Launched);
-            Heads=r.Value(Heads);
-            Initial=r.Value(Initial);
-            Entrained=r.Value(Entrained);
-            Landed=r.Value(Landed);
-            Departed=r.Value(Departed);
-            AirWork=r.Value(AirWork);
-            WaterWork=r.Value(WaterWork);
-            r.Items(active);
-            r.Items(changes);
-            int previous=r.Write ? r.Wake : WakeCount;
-            WakeCount=r.Value(WakeCount);
-            r.Ring(wake,r.Key ? First : Max(First,previous),WakeCount);
-            if (r.Write) r.Wake=WakeCount;
-        }
     }
 }

@@ -18,7 +18,6 @@ namespace EarthSandbox
                 int index=j;
                 var b=ui.Press(panel,sites[j],10,65+j*35,313,34,()=>
                 {
-                    ReleaseLens();
                     game.Eye.Visit(game.World,(Lookout)index);
                     Close();
                 });
@@ -31,7 +30,6 @@ namespace EarthSandbox
             ui.Button(panel,"고정",220,399,94,33,()=>Mode(CameraMode.Fixed));
             var restore=ui.Button(panel,"저장한 곳으로",170,440,145,35,()=>
             {
-                ReleaseLens();
                 if (saved.HasValue) game.Eye.Restore(saved.Value);
                 Close();
             });
@@ -46,7 +44,6 @@ namespace EarthSandbox
 
         void Mode(CameraMode mode)
         {
-            ReleaseLens();
             game.Eye.SetMode(mode);
             Close();
         }
@@ -107,10 +104,10 @@ namespace EarthSandbox
         {
             var box=Panel(Page.Help,"관찰과 조작",0,0,618,563,true);
             string[] commands={"오른쪽 버튼 드래그","W A S D   /   Q E","Shift   /   Ctrl","왼쪽 버튼","휠   /   Shift + 휠","Alt + 휠   /   Alt + 클릭",
-                "Space   /   마침표","[   ]   /   \\","F2 – F10   /   T   /   F11","G   /   F","P   /   I","L   /   C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
+                "Space   /   마침표","[   ]   /   \\","F2 – F10   /   T   /   F11","G   /   F","P   /   I","C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
             string[] actions={"주변 둘러보기","이동   /   하강·상승","빠르게   /   정밀하게 이동","관찰점 선택 또는 드래그 후 놓아 적용",
                 "도구 크기   /   높이 또는 세기","화각   /   물속의 대상 선택","정지·재개   /   한 단계 진행","시간 감속·가속   /   1배속",
-                "관측점 이동   /   물체 추적   /   천체 추적","지상 걷기   /   카메라 고정","계측점 고정   /   파동과 지층 단면","기록 보기·복귀   /   기록 속 사건에 접근","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
+                "관측점 이동   /   물체 추적   /   천체 추적","지상 걷기   /   카메라 고정","계측점 고정   /   파동과 지층 단면","선택한 곳에 접근   /   수면 위아래 전환","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
             for (int i=0;i<commands.Length;i++)
             {
                 ui.Label(box,commands[i],25,68+i*29,210,28,15,Sea,true);

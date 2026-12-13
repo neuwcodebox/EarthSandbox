@@ -262,18 +262,5 @@ namespace EarthSandbox
             if (dust.IsCreated) dust.Dispose();
             if (tally.IsCreated) tally.Dispose();
         }
-
-        internal void Record(RecordBuffer r,long tick)
-        {
-            currentTick=tick;
-            State=r.Value(State);
-            RainVolume=r.Value(RainVolume);
-            Revision=r.Value(Revision);
-            if (!r.Key && tick%Stride!=0) return;
-            r.Native(Air);
-            r.Native(WaterWind);
-            if (r.Key) r.Native(dust);
-            else if (!r.Write) AdvanceDust(false);
-        }
     }
 }

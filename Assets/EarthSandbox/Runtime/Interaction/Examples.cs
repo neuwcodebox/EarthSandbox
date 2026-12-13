@@ -12,7 +12,6 @@ namespace EarthSandbox
 
         public static void Begin(SandboxGame game,Example example)
         {
-            if (game.Reviewing) return;
             var w=game.World;
             var b=w.Basin;
             var input=w.Actions;

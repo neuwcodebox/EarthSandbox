@@ -46,8 +46,7 @@ namespace EarthSandbox
             Upload(world.Tick);
         }
 
-        // Both generations in a replay sample their own water field on these
-        // immutable meshes. Allocate them once for the lifetime of the view.
+        // Every new world reuses the immutable display grid.
         internal static Mesh Inland()
         {
             const int width=Basin.GroundSide;
@@ -88,8 +87,8 @@ namespace EarthSandbox
             return mesh;
         }
 
-        // The contact log is shared by replay, the vertical sheet and these
-        // short waves. The wave grid continues to carry the main displacement.
+        // Entry sheets and short waves share the same contact. The wave
+        // grid continues to carry the main displacement.
         const int RippleLimit=6;
         readonly Signals contacts;
         readonly Vector4[] wakes=new Vector4[RippleLimit], sections=new Vector4[RippleLimit];
@@ -136,8 +135,7 @@ namespace EarthSandbox
             Shader.SetGlobalVectorArray("_ESCuts",sections);
         }
 
-        // Capture only for slow motion. The live water and recorded fields
-        // are never modified by the additional display samples.
+        // Keep one prior time level only during slow motion.
         internal void SaveLevel()
         {
             if (!before.IsCreated)

@@ -226,54 +226,5 @@ namespace EarthSandbox
             Ejected+=piece.Volume;
             if (hot>.19f && random.NextFloat()<.38f) w.Thermal.Receive(piece,centre,1120*hot);
         }
-
-        // Restore a moving excavation front without surveying a partially
-        // excavated bed or applying its initial impact a second time.
-        internal Excavation(RecordBuffer r,PieceStore parts)
-        {
-            at=r.Value(at);
-            forward=r.Value(forward);
-            radius=r.Value(radius);
-            duration=r.Value(duration);
-            hot=r.Value(hot);
-            submerged=r.Value(submerged);
-            count=r.Value(count);
-            Progress(r,parts);
-        }
-
-        internal void Save(RecordBuffer r)
-        {
-            r.Value(at);
-            r.Value(forward);
-            r.Value(radius);
-            r.Value(duration);
-            r.Value(hot);
-            r.Value(submerged);
-            r.Value(count);
-            Progress(r,null);
-        }
-
-        void Progress(RecordBuffer r,PieceStore parts)
-        {
-            emitted=r.Value(emitted);
-            random=r.Value(random);
-            time=r.Value(time);
-            reserve=r.Value(reserve);
-            Displaced=r.Value(Displaced);
-            Ejected=r.Value(Ejected);
-            Returned=r.Value(Returned);
-            r.Items(floor);
-            r.Items(lip);
-            int n=r.Value(lifted.Count);
-            for (int i=0;i<n;i++)
-            {
-                var a=r.Write ? lifted[i] : default;
-                int id=r.Value(a.Piece?.Id??-1);
-                a.Drive=r.Value(a.Drive);
-                a.Spin=r.Value(a.Spin);
-                a.Time=r.Value(a.Time);
-                if (!r.Write) { a.Piece=parts[id]; lifted.Add(a); }
-            }
-        }
     }
 }

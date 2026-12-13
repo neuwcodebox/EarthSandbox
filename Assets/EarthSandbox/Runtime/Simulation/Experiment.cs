@@ -34,7 +34,6 @@ namespace EarthSandbox
         bool disposed;
         internal FrameCosts Costs;
         public long Tick { get; internal set; }
-        public bool ReadOnly { get; internal set; }
         public float Seconds => Tick * SimulationClock.StepSeconds;
         internal readonly DisplayMotion Motion=new();
         internal float ScreenTime => Seconds-Motion.Back*SimulationClock.StepSeconds;
@@ -80,7 +79,6 @@ namespace EarthSandbox
 
         public void Step(long tick)
         {
-            if (ReadOnly) throw new InvalidOperationException("Recorded states cannot be simulated");
             const float dt = SimulationClock.StepSeconds;
             Tick = Events.Tick = tick;
             int start=Events.Count;

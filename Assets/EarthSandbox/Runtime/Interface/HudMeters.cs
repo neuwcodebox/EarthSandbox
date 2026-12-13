@@ -38,8 +38,8 @@ namespace EarthSandbox
             ui.Icon(scope,Mark.Wave,19,18,23,Sea);
             ui.Label(scope,"현장 계측",51,10,156,38,19,Paper,true);
             ui.Symbol(scope,Mark.Close,350,10,36,()=>ShowMeters(false),out _);
-            clearGauges=ui.Button(scope,"모두 지우기",224,14,114,30,()=>game.World.Gauges.Clear(),false,14);
-            measureHint=ui.Label(scope,"관찰 도구로 지점을 선택한 뒤 P 키로 추가하세요.\n고정한 지점은 화면 밖에서도 계속 기록합니다.",
+            ui.Button(scope,"모두 지우기",224,14,114,30,()=>game.World.Gauges.Clear(),false,14);
+            measureHint=ui.Label(scope,"관찰 도구로 지점을 선택한 뒤 P 키로 추가하세요.\n고정한 지점은 화면 밖에서도 계속 측정합니다.",
                 21,54,364,62,15,Subtle);
             scopeData=Box(scope,"Measurements",0,0,PaneWidth,523);
             for (int i=0;i<stations.Length;i++)
@@ -106,7 +106,6 @@ namespace EarthSandbox
 
         void AddGauge()
         {
-            if (game.Reviewing) return;
             var m=game.Input;
             if (!m.Selection.Valid) { ShowMeters(true); return; }
             var w=game.World;

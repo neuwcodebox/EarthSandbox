@@ -264,19 +264,5 @@ namespace EarthSandbox
             if (patch.IsCreated) patch.Dispose();
             if (totals.IsCreated) totals.Dispose();
         }
-
-        internal void Record(RecordBuffer r)
-        {
-            Lifted=r.Value(Lifted);
-            Settled=r.Value(Settled);
-            Applied=r.Value(Applied);
-            Slid=r.Value(Slid);
-            Carried=r.Value(Carried);
-            Published=r.Value(Published);
-            if (!r.Key) return;
-            r.Native(Pending);
-            r.Native(patch);
-            next=r.Value(next);
-        }
     }
 }

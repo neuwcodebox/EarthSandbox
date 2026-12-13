@@ -19,8 +19,6 @@ public static class CheckWeather
     public static string Setup(int seed,int view)
     {
         var g=Game;
-        g.ReturnToLive();
-        g.ReturnToOriginal();
         var options=WorldOptions.Default;
         options.Seed=seed;
         g.Generate(options);

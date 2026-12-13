@@ -63,29 +63,6 @@ namespace EarthSandbox
             }
         }
 
-        internal System.Action Bookmark()
-        {
-            var pose=Pose;
-            var rotation=Lens.transform.rotation;
-            var previous=(Observer)MemberwiseClone();
-            return ()=>
-            {
-                Lens.transform.SetPositionAndRotation(pose.Eye,rotation);
-                Lens.fieldOfView=pose.Fov;
-                yaw=previous.yaw;
-                pitch=previous.pitch;
-                velocity=previous.velocity;
-                previousTarget=previous.previousTarget;
-                Following=previous.Following;
-                Mode=previous.Mode;
-                departure=previous.departure;
-                orbit=previous.orbit;
-                flightScale=previous.flightScale;
-                approach=previous.approach;
-                aligned=previous.aligned;
-            };
-        }
-
         public void ToggleEntry()
         {
             if (Mode==CameraMode.Entry) Restore(departure);
@@ -137,34 +114,22 @@ namespace EarthSandbox
         public void SetView(Vector3 eye, Vector3 target, float fov = 55)
             => Restore(new LensPose(eye,target-eye,fov));
 
-        // Start from the operator's azimuth. Search sideways for a clear line
-        // of sight, so a point beneath a pier or at the bank still works.
-        public void AtEvent(Experiment world,in Signal mark,System.Collections.Generic.IReadOnlyList<Signal> incidents,bool orbit)
+        // Look at a selected material point in the current world. Prefer a
+        // clear approach on this side of a structure or steep shoreline.
+        public void Approach(Experiment world,in AimPoint point)
         {
             var b=world.Basin;
-            var centre=mark.At;
-            float radius=Mathf.Clamp(mark.Radius,.7f,20);
-            if (mark.Kind==Occurrence.Entry)
-            {
-                var group=new Bounds(centre,Vector3.zero);
-                float span=Mathf.Max(6,mark.Radius*4);
-                for (int k=0;k<incidents.Count;k++)
-                {
-                    var e=incidents[k];
-                    if (e.Kind==mark.Kind && System.Math.Abs(e.Tick-mark.Tick)<=12 && (e.At-mark.At).sqrMagnitude<span*span)
-                        group.Encapsulate(e.At);
-                }
-                centre=group.center;
-                radius=Mathf.Max(radius,group.extents.magnitude);
-            }
+            var item=point.Part is { Removed:false } ? point.Part : null;
+            var centre=item?.DrawPosition(world.Motion.Back) ?? point.Point;
+            float radius=item==null ? .95f : Mathf.Clamp(item.Size.magnitude*.45f,.7f,20);
             var water=b.Sample(centre);
-            bool wet=mark.Kind==Occurrence.Entry || mark.Kind==Occurrence.BedHit || mark.Kind==Occurrence.Slip;
+            bool wet=water.HasSurface && (point.Water || centre.y<=water.Level+.06f);
+            if (item==null) centre.y=wet && point.Water ? water.Level : b.Height(centre.x,centre.z);
             float distance=Mathf.Clamp(4.5f+radius*(wet ? 3.25f : 3.8f),5,78);
             var look=Vector3.ProjectOnPlane(Position-centre,Vector3.up);
             look=look.sqrMagnitude<.001f ? Vector3.back : look.normalized;
             bool deep=wet && water.Depth>.6f;
             bool below=deep && b.Sample(Position).Level<=Position.y;
-            if (!deep && orbit) look=Quaternion.Euler(0,103,0)*look;
             Vector3 best=centre+look*distance+Vector3.up*(distance*.6f);
             Vector3 target=centre;
             float score=float.PositiveInfinity;
@@ -192,7 +157,7 @@ namespace EarthSandbox
                     var dir=aim-p;
                     float cost=Mathf.Abs(rotation)*.15f+Mathf.Abs(dir.normalized.y)*.7f;
                     if (world.Physics.Raycast(p,dir.normalized,out var hit,dir.magnitude*.88f) &&
-                        world.Pieces.Find(hit.collider)?.Id!=mark.Source) cost+=5;
+                        (item==null || world.Pieces.Find(hit.collider)!=item)) cost+=5;
                     if (cost>=score) continue;
                     score=cost;
                     best=p;

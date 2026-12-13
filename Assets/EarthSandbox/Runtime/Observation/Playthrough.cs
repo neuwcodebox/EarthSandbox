@@ -30,7 +30,7 @@ namespace EarthSandbox
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(), "slow"=>SlowTrial(),
-                "cycles"=>Cycles(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
+                "cycles"=>Cycles(), "live"=>LiveTrial(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
             {
@@ -133,7 +133,7 @@ namespace EarthSandbox
             {
                 // These paired physics runs use the ordinary single step
                 // independent of presentation speed. The separate window,
-                // weather and replay trials use the real-time pause controls.
+                // weather and input trials use the real-time pause controls.
                 Require(game.Clock.Paused,"Unexpected start of paired trial");
                 var view=game.Eye.Pose;
                 if (mode=="away") game.Eye.Visit(game.World,Lookout.Pines);
@@ -254,11 +254,9 @@ namespace EarthSandbox
             yield return Tap(Key.P);
             Require(game.World.Gauges[0]!=null,"Meter placement");
             yield return RunFor(205);
-            yield return Tap(Key.L);
-            Require(game.World.Gauges[0]!=null,"Recorded gauge");
-            Fit("Instruments","Timeline");
-            yield return Shot("Timeline");
-            yield return Tap(Key.L);
+            Require(game.World.Gauges[0].End==game.World.Tick,"Gauge did not advance");
+            Fit("Instruments","Tools");
+            yield return Shot("Instruments");
             yield return Press("Preferences/Settings");
             yield return Shot("Preferences");
             Require(game.Hud.Modal,"No preferences");
@@ -434,65 +432,50 @@ namespace EarthSandbox
             while (w.Tick<54) game.AdvanceOne();
             var lake=w.Basin.Lake;
             game.Eye.SetView(lake+new Vector3(-2,1.63f,-5),lake+new Vector3(-2,.88f,0),38);
-            for (int pass=0;pass<2;pass++)
+            const string name="Live";
+            var rock=w.Pieces[id];
+            Require(rock.Kind==PieceKind.Rock,"Missing test body");
+            var text=new System.Text.StringBuilder("step,screenTime,back,bodyY,drawY,eyeY,contactCount,quads\n");
+            game.Clock.Speed=1f/32;
+            game.Clock.Pause(false);
+            float y=rock.Position.y,exactY=y;
+            long tick=w.Tick;
+            int edge=0;
+            float prior=w.Seconds;
+            int frames=0,mid=0,events=w.Events.Count;
+            float worst=0;
+            int shot=0;
+            while (w.Tick<68)
             {
-                bool replay=pass!=0;
-                if (replay)
-                {
-                    Require(game.Review() && game.Seek(54),"Rewind slow passage");
-                    w=game.World;
-                }
-                string name=replay ? "Watch" : "Live";
-                var rock=w.Pieces[id];
-                Require(rock.Kind==PieceKind.Rock,"Missing test body");
-                var text=new System.Text.StringBuilder("step,screenTime,back,bodyY,drawY,eyeY,contactCount,quads\n");
-                game.Clock.Speed=1f/32;
-                game.Clock.Pause(false);
-                float y=rock.Position.y,exactY=y;
-                long tick=w.Tick;
-                int edge=0;
-                float prior=w.Seconds;
-                int frames=0,mid=0,events=w.Events.Count;
-                float worst=0;
-                int shot=0;
-                while (w.Tick<68)
-                {
-                    yield return null;
-                    float now=w.ScreenTime;
-                    float back=w.Motion.Back;
-                    float shown=rock.DrawPosition(back).y;
-                    if (w.Tick==tick && now>prior && back>0) mid++;
-                    if (w.Tick!=tick)
-                    {
-                        y=w.Tick==tick+1 ? exactY : rock.Position.y+rock.BackShift.y;
-                        exactY=rock.Position.y;
-                        tick=w.Tick;
-                    }
-                    Require(game.Clock.Paused==false && now>=prior-.000001f && now<=w.Seconds+.000001f,
-                        "Unordered slow motion");
-                    if (tick==56 && back>.5f) edge+=CheckEdge(rock,back);
-                    worst=Mathf.Max(worst,Mathf.Abs(shown-Mathf.Lerp(rock.Position.y,y,back)));
-                    prior=now;
-                    frames++;
-                    text.AppendLine(FormattableString.Invariant($"{tick},{now:F7},{back:F6},{rock.Position.y:F6},{shown:F6},{game.Eye.Position.y:F6},{w.Events.Count},{game.View.Quads}"));
-                    if (!replay && (tick==57 || tick==64) && shot<8)
-                        yield return Shot(name+tick+"-"+shot++);
-                }
-                game.Clock.Pause(true);
                 yield return null;
-                Require(w.Motion.Back==0 && w.ScreenTime==w.Seconds && rock.DrawPosition(0)==rock.Position,
-                    "Pause did not return the completed state");
-                Require(worst<.00001f && w.Events.Count>events,"Bad sample or no water contact");
-                Note($"{name} tick={tick} frames={frames} intermediate={mid} edges={edge} positionError={worst:F7} events={w.Events.Count-events} y={rock.Position.y:F5} volume={w.Basin.Water.Volume():F4}");
-                System.IO.File.WriteAllText(System.IO.Path.Combine(path,name+".csv"),text.ToString());
-                yield return Shot(name+"Exact");
-                if (!replay)
+                float now=w.ScreenTime;
+                float back=w.Motion.Back;
+                float shown=rock.DrawPosition(back).y;
+                if (w.Tick==tick && now>prior && back>0) mid++;
+                if (w.Tick!=tick)
                 {
-                    while (w.Tick<85) game.AdvanceOne();
-                    yield return null;
+                    y=w.Tick==tick+1 ? exactY : rock.Position.y+rock.BackShift.y;
+                    exactY=rock.Position.y;
+                    tick=w.Tick;
                 }
-                else game.ReturnToLive();
+                Require(game.Clock.Paused==false && now>=prior-.000001f && now<=w.Seconds+.000001f,
+                    "Unordered slow motion");
+                if (tick==56 && back>.5f) edge+=CheckEdge(rock,back);
+                worst=Mathf.Max(worst,Mathf.Abs(shown-Mathf.Lerp(rock.Position.y,y,back)));
+                prior=now;
+                frames++;
+                text.AppendLine(FormattableString.Invariant($"{tick},{now:F7},{back:F6},{rock.Position.y:F6},{shown:F6},{game.Eye.Position.y:F6},{w.Events.Count},{game.View.Quads}"));
+                if ((tick==57 || tick==64) && shot<8)
+                    yield return Shot(name+tick+"-"+shot++);
             }
+            game.Clock.Pause(true);
+            yield return null;
+            Require(w.Motion.Back==0 && w.ScreenTime==w.Seconds && rock.DrawPosition(0)==rock.Position,
+                "Pause did not return the completed state");
+            Require(worst<.00001f && w.Events.Count>events,"Bad sample or no water contact");
+            Note($"{name} tick={tick} frames={frames} intermediate={mid} edges={edge} positionError={worst:F7} events={w.Events.Count-events} y={rock.Position.y:F5} volume={w.Basin.Water.Volume():F4}");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(path,name+".csv"),text.ToString());
+            yield return Shot(name+"Exact");
             // Start the entry at tick zero even if a frame takes more
             // than one step between pressing R and the next space bar.
             game.Restart();
@@ -561,9 +544,10 @@ namespace EarthSandbox
             InputSystem.QueueStateEvent(pointer,new MouseState { position=b });
             yield return null;
             Require(!m.Dragging && w.Actions.Pending==1,"Release did not submit once");
-            yield return Tap(Key.Period);
             Intervention hand=default;
-            foreach (var row in game.History.Commands) hand=row.Input;
+            foreach (var action in w.Actions.Queued) hand=action;
+            yield return Tap(Key.Period);
+            Require(w.Actions.Active>0 && log.Mobile,"Release did not start pulling");
             error=Mathf.Max(error,Vector3.Distance(expected,hand.Point));
             Note($"grip tick={w.Tick} log={log.Id} travel={Vector3.Distance(start,expected):F5} m maxError={error:F6} m depth={depth:F3}..{nextDepth:F3} m");
             Require(hand.Tool==Tool.Hand && hand.Target==log.Id && hand.Direction==goal && error<.001f,
@@ -822,7 +806,7 @@ namespace EarthSandbox
             Require(e.Split>0 && e.Crossed>0 && e.Struck>0 && e.Solid.Time>e.Wet.Time && game.Eye.Mode==CameraMode.Free,"Entry sequence");
         }
 
-        IEnumerator Archive()
+        IEnumerator LiveTrial()
         {
             yield return RunFor(65);
             yield return ExampleKey(Example.Immersion);
@@ -835,54 +819,25 @@ namespace EarthSandbox
             yield return Press("Time/Normal speed");
             yield return RunFor(171);
             var original=game.World;
-            var end=original.Tick;
-            var volume=original.Basin.Water.Volume();
-            yield return Press("Explore/기록");
-            Require(game.Reviewing && game.Clock.Paused && game.World.Tick==end-180,"Timeline");
-            yield return Press("Timeline/사건 근접   C");
-            var eye=game.Eye.Position;
-            Require(game.View.Submerged && Vector3.Distance(game.World.Basin.Lake,eye)<14,"Missed the water contact");
-            yield return Shot("Dive");
-            yield return RunFor(16);
-            yield return Shot("Pierce");
-            yield return RunFor(23);
-            yield return Shot("Bubbles");
+            long end=original.Tick;
+            var lake=original.Basin.Lake;
+            game.Eye.SetView(lake+new Vector3(0,8,-12),lake);
+            yield return Point(Tool.Inspect,lake);
+            Require(game.Input.Selection.Water,"Surface observation");
             yield return Tap(Key.C);
-            Require(!game.View.Submerged,"No surface angle");
-            yield return Shot("Surface");
-            yield return Press("Timeline/Recorded lens");
-            yield return Shot("Follow");
-            yield return Press("Timeline/프레임 출력");
-            Control("Frames/In").GetComponent<UnityEngine.UI.Slider>().value=start+56-game.History.First;
-            Control("Frames/Out").GetComponent<UnityEngine.UI.Slider>().value=start+74-game.History.First;
-            game.Export.OutputDirectory=path;
-            long cursor=game.World.Tick;
-            yield return Shot("Output");
-            yield return Press("Frames/PNG 저장");
-            while (game.Export.Active) yield return null;
-            Require(game.Export.Written==10 && game.Export.Saved!=null && cursor==game.World.Tick,"PNG capture "+game.Export.Message);
-            Note($"export={game.Export.Saved} frames={game.Export.Written}");
-            yield return Press("Result/Close");
-            yield return Press("Timeline/여기서 분기");
-            Require(game.InBranch && !game.Reviewing,"No branch");
-            var b=game.World.Basin;
-            game.Eye.SetView(b.Outlet+new Vector3(0,19,5),b.Outlet);
-            yield return Point(Tool.Dig,b.Outlet);
-            yield return Tap(Key.Period);
-            yield return Shot("Cut");
-            yield return Press("Branch/분기 종료 · 원본");
-            Require(!game.InBranch && !game.Reviewing && game.World==original && game.World.Tick==end
-                && game.World.Basin.Water.Volume()==volume,"Original changed");
-            yield return Tap(Key.L);
-            yield return Tap(Key.L);
-            Require(game.World==original && game.Clock.Tick==end,"L toggle");
+            Require(game.View.Submerged && original.Tick==end,"Select and dive while paused");
+            yield return Shot("Below");
+            yield return Tap(Key.C);
+            Require(!game.View.Submerged && original.Tick==end,"Back above the selection");
+            yield return RunFor(54);
+            Require(original.Tick>end && game.World==original && game.Clock.Speed==1,"Resume in place");
             yield return Tap(Key.F7);
             yield return Point(Tool.Dig,game.World.Basin.Outlet);
             yield return Tap(Key.Period);
-            Require(Count(Occurrence.Excavate)>0,"Cannot edit after returning");
+            Require(Count(Occurrence.Excavate)>0,"Cannot edit at current time");
             yield return Press("Time/Reset");
             Require(game.World!=original && game.World.Actions.Pending==0 && game.World.Events.Count==0,"Reset");
-            Note($"first={start} end={end} cursor={cursor} now={game.World.Tick}");
+            Note($"first={start} dive={end} end={original.Tick} now={game.World.Tick}");
             yield return Shot("Reset");
         }
     }

@@ -19,8 +19,8 @@ namespace EarthSandbox
             back>0 ? Quaternion.LerpUnclamped(Quaternion.identity,BackTurn,back)*Rotation : Rotation;
     }
 
-    // Only slow playback keeps a pair of consecutive samples. Collision shapes,
-    // commands and records always refer to the last completed step.
+    // Interpolate only the last step during slow motion. Picking always
+    // maps a visible point to the corresponding physical material.
     internal sealed class DisplayMotion
     {
         readonly List<(Piece part,Vector3 position,Quaternion rotation)> poses=new();
@@ -30,7 +30,6 @@ namespace EarthSandbox
         long from=-1;
         int count;
         bool ready;
-        LensPose eye;
         public float Back { get; private set; }
 
         public void Reset()
@@ -50,13 +49,12 @@ namespace EarthSandbox
             flights.Clear();
         }
 
-        public void Capture(Experiment w,LensPose oldEye)
+        public void Capture(Experiment w)
         {
             Reset();
             from=w.Tick;
             count=w.Pieces.Count;
-            eye=oldEye;
-            var parts=w.ReadOnly ? w.Pieces.All : w.Dynamics.Bodies;
+            var parts=w.Dynamics.Bodies;
             for (int i=0;i<parts.Count;i++)
             {
                 var p=parts[i];
@@ -139,16 +137,6 @@ namespace EarthSandbox
                     if (flights[i].Number==f.Number)
                         return Vector3.LerpUnclamped(f.Position,flights[i].Position,Back);
             return f.Position;
-        }
-
-        public LensPose View(LensPose next)
-        {
-            // Preserve camera cuts. A tracked flight can cover hundreds of
-            // metres per step, while an ordinary free camera cannot.
-            if (Back<=0 || Vector3.Dot(eye.Forward,next.Forward)<.92f ||
-                flights.Count==0 && (next.Eye-eye.Eye).sqrMagnitude>16) return next;
-            return new LensPose(Vector3.Lerp(next.Eye,eye.Eye,Back),
-                Vector3.Slerp(next.Forward,eye.Forward,Back),Mathf.Lerp(next.Fov,eye.Fov,Back));
         }
     }
 }

@@ -25,7 +25,7 @@ namespace EarthSandbox
         // A folded roof sheet and hollow steel sections do not fill their outer box.
         public float Density => Finish==Finishing.Seam ? 128 : (Finish==Finishing.Steel || Finish==Finishing.Stove) ? 1380 : density;
         public readonly Vector3 Origin;
-        internal readonly Vector3 BornSize;
+        public bool Removed { get; internal set; }
         public readonly bool Fragment;
         public int ParentId=-1;
         public int GrainId;
@@ -113,7 +113,7 @@ namespace EarthSandbox
             Id = id;
             Kind = kind;
             Variant = variant;
-            BornSize = Size = size;
+            Size = size;
             Support = support;
             Origin = position;
             Basis = rotation;
@@ -213,7 +213,7 @@ namespace EarthSandbox
         }
     }
 
-    public sealed partial class PieceStore : IDisposable
+    public sealed class PieceStore : IDisposable
     {
         readonly Experiment world;
         readonly ShapeLibrary shapes;
@@ -251,11 +251,8 @@ namespace EarthSandbox
             return piece;
         }
 
-        public void Redraw(Piece piece)
-        {
-            piece.FrameDirty=true;
-            piece.Paint(block);
-        }
+        public void Redraw(Piece piece) => piece.Paint(block);
+
         public void Dispose()
         {
             foreach (var mesh in owned) if (mesh) ShapeLibrary.Recycle(mesh);

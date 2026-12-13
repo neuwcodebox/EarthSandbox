@@ -61,8 +61,6 @@ public static class CheckSurface
     public static string Pour(int seed)
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();
-        g.ReturnToLive();
-        g.ReturnToOriginal();
         var options=WorldOptions.Default;
         options.Seed=seed;
         g.Generate(options);
@@ -157,8 +155,6 @@ public static class CheckSurface
     public static async Task<string> Wave(int seed)
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();
-        g.ReturnToLive();
-        g.ReturnToOriginal();
         var opts=WorldOptions.Default;
         opts.Seed=seed;
         g.Generate(opts);

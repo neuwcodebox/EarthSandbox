@@ -56,10 +56,10 @@ namespace EarthSandbox
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
         int placements,scheduled,launches;
-        internal System.Action<Intervention> Applied;
         public bool SkyFull => world.Entry.Path.Active.Count+world.Entry.Working+launches>=FlightPath.Capacity;
         public int NextVariant => 4+(int)((unchecked((uint)world.Basin.Shape.Options.Seed)+
             (uint)(placements+scheduled))%12);
+        public IReadOnlyCollection<Intervention> Queued => waiting;
         public int Pending => waiting.Count + world.Fracture.Pending;
         public int Active => running.Count;
         public Piece LastPlacement { get; private set; }
@@ -69,7 +69,7 @@ namespace EarthSandbox
 
         public bool Submit(Intervention action)
         {
-            if (world.ReadOnly || !action.Valid) return false;
+            if (!action.Valid) return false;
             if (action.Tool==Tool.Entry)
             {
                 if (SkyFull) return false;
@@ -87,14 +87,12 @@ namespace EarthSandbox
 
         public void CancelPending()
         {
-            if (world.ReadOnly) return;
             waiting.Clear();
             scheduled=launches=0;
             world.Fracture.Cancel();
         }
         public void StopSources()
         {
-            if (world.ReadOnly) return;
             running.Clear();
             world.Weather.State.GustTime=0;
             world.Weather.State.ShowerTime=0;
@@ -125,7 +123,6 @@ namespace EarthSandbox
 
         void Apply(Intervention a)
         {
-            Applied?.Invoke(a);
             Vector3 at=a.Point;
             var target=world.Pieces[a.Target];
             switch (a.Tool)
@@ -223,52 +220,6 @@ namespace EarthSandbox
                 water.Cells[i]=c;
                 WaterAdded+=c.Depth-before;
             }
-        }
-
-        internal void Record(RecordBuffer r)
-        {
-            WaterAdded=r.Value(WaterAdded);
-            LastPlacement=world.Pieces[r.Value(LastPlacement?.Id??-1)];
-            if (!r.Key) return;
-            placements=r.Value(placements);
-            scheduled=r.Value(scheduled);
-            launches=r.Value(launches);
-            RecordQueue(r,waiting);
-            int n=r.Value(running.Count);
-            if (!r.Write) running.Clear();
-            for (int i=0;i<n;i++)
-            {
-                if (r.Write) Input(r,running[i]);
-                else running.Add(Input(r,default));
-            }
-        }
-
-        internal static void RecordQueue(RecordBuffer r,Queue<Intervention> requests)
-        {
-            int n=r.Value(requests.Count);
-            if (r.Write) foreach (var a in requests) Input(r,a);
-            else
-            {
-                requests.Clear();
-                for (int i=0;i<n;i++) requests.Enqueue(Input(r,default));
-            }
-        }
-
-        internal static Intervention Input(RecordBuffer r,Intervention a)
-        {
-            a.Tool=r.Value(a.Tool);
-            a.Variant=r.Value(a.Variant);
-            a.Point=r.Value(a.Point);
-            a.Direction=r.Value(a.Direction);
-            a.Rotation=r.Value(a.Rotation);
-            a.Radius=r.Value(a.Radius);
-            a.Strength=r.Value(a.Strength);
-            a.Duration=r.Value(a.Duration);
-            a.Target=r.Value(a.Target);
-            int length=r.Value(a.Path?.Length??-1);
-            if (!r.Write) a.Path=length<0 ? null : new Vector3[length];
-            if (length>0) r.Data(a.Path,length);
-            return a;
         }
     }
 }
