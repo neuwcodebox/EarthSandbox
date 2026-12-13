@@ -236,8 +236,13 @@ namespace EarthSandbox
             yield return Tap(Key.H);
             yield return Shot("Free");
             Require(!game.Hud.Visible,"Hide");
-            yield return Tap(Key.H);
+            // A hidden HUD cannot discover the new world in Update. Opening a
+            // menu on its first visible frame must leave that menu open.
             yield return RestartPaused();
+            yield return Tap(Key.B);
+            Require(game.Hud.Visible && Control("Examples/Example "+(int)Example.Entry).activeInHierarchy,
+                "First menu after restart");
+            yield return Tap(Key.Escape);
             yield return Shot("Restart");
             Require(game.Hud.Visible,"Restore HUD");
             yield return Tap(Key.F5);

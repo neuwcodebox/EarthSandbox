@@ -49,6 +49,9 @@ namespace EarthSandbox
             Export?.Cancel();
             if (Reviewing) ReturnToLive();
             var next = new Experiment(++generation, options, View);
+            // Dismiss the old world's UI before accepting input for the new one.
+            // A reset can run after Update, even while the HUD is hidden.
+            Hud?.Close();
             Options = options;
             Hud?.ShowMeters(false);
             Input.Reset();

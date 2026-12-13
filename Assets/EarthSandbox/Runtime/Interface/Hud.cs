@@ -244,7 +244,6 @@ namespace EarthSandbox
             if (!Visible) return;
             if (generation!=game.World.Generation)
             {
-                Close();
                 generation=game.World.Generation;
                 selected=(Tool)(-1);
                 // Switching between a recording, a branch and the original must
