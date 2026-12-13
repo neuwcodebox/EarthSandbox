@@ -53,6 +53,9 @@ namespace EarthSandbox
         internal bool Heated;
         internal float Flux,Steam,Latent;
         internal Vector3 ContactLocal;
+        internal float HeatReach;
+        internal Vector4 HotArea;
+        internal float HeatHeight => Mathf.Clamp01(.5f+HotArea.y/InitialSize.y);
         public Vector3 HotFace => Node.TransformPoint(ContactLocal);
         public float SupportedFraction = 1;
         public float Submerged, LastImpact, Deflection;
@@ -192,37 +195,52 @@ namespace EarthSandbox
             Body.WakeUp();
         }
 
-        Vector4 paintedHeat;
+        static readonly int AnchoredProp=Shader.PropertyToID("_ESAnchored");
+        static readonly int RecentProp=Shader.PropertyToID("_ESRecent");
+        static readonly int DeepestProp=Shader.PropertyToID("_ESDeepest");
+        static readonly int DippedProp=Shader.PropertyToID("_ESDipped");
+        static readonly int FormationProp=Shader.PropertyToID("_ESFormation");
+        static readonly int CrackProp=Shader.PropertyToID("_ESCrack");
+        static readonly int FinishProp=Shader.PropertyToID("_ESFinish");
+        static readonly int SizeProp=Shader.PropertyToID("_ESSize");
+        static readonly int HotSpotProp=Shader.PropertyToID("_ESHotSpot");
+        static readonly int LocalProp=Shader.PropertyToID("_ESLocal");
+        static readonly int DetailProp=Shader.PropertyToID("_ESDetail");
+        static readonly int HotAreaProp=Shader.PropertyToID("_ESHotArea");
+        Vector4 paintedHeat,paintedArea;
         Vector3 paintedContact;
         internal bool HeatChanged =>
             Renderer && (Mathf.Abs(paintedHeat.x-Moisture)>.009f ||
                 Mathf.Abs(paintedHeat.y-Char)>.007f || Mathf.Abs(paintedHeat.z-Heat.Flame)>.025f ||
                 Mathf.Abs(paintedHeat.w-Temperature)>8 ||
-                (Temperature>480 && (ContactLocal-paintedContact).sqrMagnitude>.001f));
+                Temperature>480 && ((ContactLocal-paintedContact).sqrMagnitude>.001f ||
+                    (paintedArea-HotArea).sqrMagnitude>.0144f));
 
         public void Paint(MaterialPropertyBlock block)
         {
             if (!Renderer) return;
             paintedHeat=new Vector4(Moisture,Char,Heat.Flame,Temperature);
             paintedContact=ContactLocal;
+            paintedArea=HotArea;
             int finish = Kind switch
             {
                 PieceKind.Log or PieceKind.Post or PieceKind.Stump or PieceKind.Tree => 1,
                 PieceKind.Beam or PieceKind.Board => 2, PieceKind.Metal => 3, PieceKind.Glass => 4,
                 PieceKind.Concrete => 5, PieceKind.Ice => 6, PieceKind.Clod => 7, _ => 0
             };
-            block.SetFloat("_ESAnchored",Attached ? 1 : 0);
-            block.SetVector("_ESRecent",Damp.Recent);
-            block.SetVector("_ESDeepest",Damp.Deepest);
-            block.SetVector("_ESDipped",Damp.State);
-            if (finish<=3) block.SetVector("_ESFormation",Formation);
-            if (finish==4) block.SetVector("_ESCrack",PaneCrack);
-            block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
-            block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
+            block.SetFloat(AnchoredProp,Attached ? 1 : 0);
+            block.SetVector(RecentProp,Damp.Recent);
+            block.SetVector(DeepestProp,Damp.Deepest);
+            block.SetVector(DippedProp,Damp.State);
+            if (finish<=3) block.SetVector(FormationProp,Formation);
+            if (finish==4) block.SetVector(CrackProp,PaneCrack);
+            block.SetVector(FinishProp, new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
+            block.SetVector(SizeProp, new Vector4(Size.x, Size.y, Size.z, Temperature));
             var hot=Vector3.Scale(ContactLocal,Size)+TextureOffset;
-            block.SetVector("_ESHotSpot",new Vector4(hot.x,hot.y,hot.z,Heat.Flame));
-            block.SetVector("_ESLocal",new Vector4(TextureOffset.x,TextureOffset.y,TextureOffset.z,InitialSize.y));
-            block.SetVector("_ESDetail",new Vector4((int)Finish,Variant,Damage,InitialSize.x));
+            block.SetVector(HotSpotProp,new Vector4(hot.x,hot.y,hot.z,Heat.Flame));
+            block.SetVector(HotAreaProp,HotArea);
+            block.SetVector(LocalProp,new Vector4(TextureOffset.x,TextureOffset.y,TextureOffset.z,InitialSize.y));
+            block.SetVector(DetailProp,new Vector4((int)Finish,Variant,Damage,InitialSize.x));
             Renderer.SetPropertyBlock(block);
         }
     }

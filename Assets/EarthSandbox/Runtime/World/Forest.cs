@@ -266,7 +266,7 @@ namespace EarthSandbox
             if (distance>=34*34) return;
             if (tree.Kind==PieceKind.Stump && tree.Size.y<.32f) return;
             var source=world.Pieces[tree.GrainId].Origin;
-            var pattern=new Vector4(source.x,source.z,0,1);
+            var pattern=new Vector4(source.x,source.z,0,1+tree.HeatHeight);
             float scale=tree.InitialSize.x;
             float remaining=tree.Kind==PieceKind.Stump ? saturate((tree.Size.y-.27f)/(scale*2.18f)) : 1;
             scale*=remaining*(1-smoothstep(25,34,sqrt(distance)));
@@ -294,7 +294,7 @@ namespace EarthSandbox
                 if (tree.GrainId!=tree.Id) origin=world.Pieces[tree.GrainId].Origin;
                 else if (tree.Bough && tree.ParentId>=0) origin=world.Pieces[tree.ParentId].Origin;
                 if (standing && range<39*39 && !tree.Fragment) Collar(tree,eye);
-                var pattern=new Vector4(origin.x,origin.z,0,0);
+                var pattern=new Vector4(origin.x,origin.z,0,-tree.HeatHeight);
                 var r = standing ? tree.Basis : tree.DrawRotation(world.Motion.Back);
                 if (tree.Bough)
                 {

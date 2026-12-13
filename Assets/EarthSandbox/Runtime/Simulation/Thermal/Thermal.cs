@@ -130,7 +130,7 @@ namespace EarthSandbox
         public void Apply(Vector3 point,float radius,float amount,Piece target=null)
         {
             if (amount==0 || !(radius>0) || !float.IsFinite(amount)) return;
-            if (target!=null && !target.Removed) Receive(target,point,amount);
+            if (target!=null && !target.Removed) Receive(target,point,amount,radius);
             Neighbours(point,radius,amount,target);
             Surface(point,radius,amount);
         }
@@ -167,16 +167,19 @@ namespace EarthSandbox
                 float f=DistanceWeight((near-at).sqrMagnitude,radius);
                 if (f<=.005f) continue;
                 float delta=source>0 ? HeatTransfer.Incident(heat*f,source,p.Temperature,p.Flux) : heat*f;
-                if (Abs(delta)>.001f) Receive(p,near,delta);
+                if (Abs(delta)>.001f) Receive(p,near,delta,radius*f);
             }
             world.Costs?.Add(Stage.NearHeat,start);
         }
 
-        public void Receive(Piece p,Vector3 point,float amount)
+        public void Receive(Piece p,Vector3 point,float amount,float reach=.29f)
         {
             if (p.Removed) return;
             if (!p.Heated || !p.Heat.Burning && (Abs(amount)>Abs(p.Flux)*.5f || p.Flux==0))
+            {
                 p.ContactLocal=p.Node.InverseTransformPoint(point);
+                if (amount>0) p.HeatReach=reach;
+            }
             if (!p.Heated)
             {
                 pieces.Add(p);
@@ -191,7 +194,8 @@ namespace EarthSandbox
         {
             child.Steam=source.Steam;
             child.Latent=source.Latent;
-            Receive(child,child.Collider.ClosestPoint(source.HotFace),source.Flux);
+            child.HotArea=source.HotArea;
+            Receive(child,child.Collider.ClosestPoint(source.HotFace),source.Flux,source.HeatReach);
         }
 
         public void Step(long tick)

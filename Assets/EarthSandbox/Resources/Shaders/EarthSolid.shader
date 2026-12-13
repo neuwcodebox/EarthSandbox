@@ -13,6 +13,7 @@ Shader "EarthSandbox/Jointed rock and wood"
         _ESSize("Scale", Vector) = (1,1,1,288)
         _ESDetail("Treatment", Vector) = (0,0,0,0)
         _ESHotSpot("Heat origin", Vector) = (0,0,0,0)
+        _ESHotArea("Heated material", Vector) = (0,0,0,0)
         _ESLocal("Original frame", Vector) = (0,0,0,1)
     }
     SubShader
@@ -26,7 +27,7 @@ Shader "EarthSandbox/Jointed rock and wood"
             float _ESAnchored;
             float4 _ESFinish, _ESFormation;
             float4 _ESRecent, _ESDeepest, _ESDipped;
-            float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
+            float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot, _ESHotArea;
             float4 _ESBackShift, _ESBackTurn;
         CBUFFER_END
         #include "DisplayMotion.hlsl"
@@ -372,7 +373,10 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float coal=pow(saturate(.53*vein+.62*fine+.04*grains),11);
                 float breath=.68+.32*sin(_ESView.x*6.31+vein*9+q.y*37);
                 float radiant=burnt*((.071+edge*.81)*(.031+coal)+coals*breath*(.16+.35*edge+.39*_ESHotSpot.w));
+                float3 diff=p-_ESHotArea.xyz;
+                float warmthAt=exp2(-dot(diff,diff)/max(.03,_ESHotArea.w));
                 float charHeat=_ESSize.w+(vein-.52)*126+(ash-.57)*74;
+                charHeat-=197*(1-warmthAt)*(1-burnt);
                 float warmth=saturate(1.24-range*1.16);
                 float core=burnt*(.029+.11*coal)+.14*warmth*warmth;
                 lit+=ThermalGlow(charHeat)*(core+radiant*1.84);
@@ -382,12 +386,12 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float plates=CloudNoise(q*.26,.29).z;
                 float skin=smoothstep(.37,.85,.69*plates+.43*ash);
                 float metal=kind==4 ? 1 : 0;
-                // Spread further through thin metal. Keep the hot face and
-                // mineral grain in the original local frame through cuts.
+                float3 offset=p-_ESHotArea.xyz;
+                float spread=exp2(-dot(offset,offset)/max(.03,_ESHotArea.w));
                 float intensity=saturate((_ESSize.w-580)*.0011);
-                float distanceLoss=lerp(445,183,metal)*saturate(range-.16);
+                float distanceLoss=(_ESSize.w-321)*(1-spread)*.89;
                 float mottling=lerp(312,126,metal)*(.52*ash+.48*mottled-.46);
-                float localK=_ESSize.w+intensity*(mottling-distanceLoss+(skin-.5)*141);
+                float localK=_ESSize.w-distanceLoss+intensity*(mottling+(skin-.5)*141);
                 float emissivity=lerp(.28+.84*skin,.74+.24*skin,metal);
                 lit*=1-.35*smoothstep(680,1180,localK);
                 lit+=ThermalGlow(localK)*emissivity;

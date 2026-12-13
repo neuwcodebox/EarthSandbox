@@ -74,6 +74,28 @@ namespace EarthSandbox
             return p.Char>=Max(.51f,1.46f-.76f*load);
         }
 
+        // Approximate a moving hot patch by its centre and second moment in
+        // the original material frame. No extra thermal mesh or local lights.
+        // Quenching lowers the temperature without moving the hot centre.
+        static void Conduct(Piece p,float amount)
+        {
+            if (p.Temperature<341 && amount<=0 && !p.Wood) { p.HotArea=default; return; }
+            var patch=p.HotArea;
+            float width=patch.w;
+            Vector3 centre=patch;
+            if (amount>0 && !p.Heat.Burning || width<=0)
+            {
+                Vector3 face=Vector3.Scale(p.ContactLocal,p.Size)+p.TextureOffset;
+                float incoming=width<=0 ? 1 : Clamp01(amount/Max(22,p.Temperature-303));
+                float source=Max(.052f,p.HeatReach*p.HeatReach*.71f);
+                width=Lerp(width,source,incoming)+(face-centre).sqrMagnitude*incoming*(1-incoming);
+                centre=Vector3.Lerp(centre,face,incoming);
+            }
+            float conduction=p.Kind==PieceKind.Metal ? 1.74f : p.Wood ? .19f : .62f;
+            width+=Dt*conduction*Clamp01((p.Temperature-407)*.002f);
+            p.HotArea=new Vector4(centre.x,centre.y,centre.z,Min(width,p.InitialSize.sqrMagnitude*2+.12f));
+        }
+
         bool UpdatePiece(Piece p)
         {
             float amount=p.Flux;
@@ -96,6 +118,7 @@ namespace EarthSandbox
             float coefficient=p.Wood ? 1 : p.Kind==PieceKind.Metal ? .91f : .78f;
             float steam=HeatTransfer.Advance(ref p.Heat,amount,Dt,ambient,weather.State.Humidity,
                 wind.magnitude,air.w,immersed,HeatTransfer.BurnTime(p),coefficient);
+            Conduct(p,amount);
             p.Steam=Clamp01(p.Steam+steam*12-Dt*1.64f);
             if (p.Temperature>=HeatTransfer.Fusion(p.Kind))
             {

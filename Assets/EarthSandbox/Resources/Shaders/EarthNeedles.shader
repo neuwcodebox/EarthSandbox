@@ -35,7 +35,7 @@ Shader "EarthSandbox/Conifers"
             float2 uv : TEXCOORD2;
             float4 leaf : TEXCOORD3;
             nointerpolation float4 state : TEXCOORD4;
-            nointerpolation float2 variation : TEXCOORD5;
+            nointerpolation float3 variation : TEXCOORD5;
             nointerpolation float4 segment : TEXCOORD6;
         };
 
@@ -48,7 +48,7 @@ Shader "EarthSandbox/Conifers"
             o.segment = UNITY_ACCESS_INSTANCED_PROP(Forest, _ESCut);
             float4 stand=UNITY_ACCESS_INSTANCED_PROP(Forest, _ESStand);
             float shade=Hash21(stand.xy*.264);
-            o.variation=float2(shade,stand.z);
+            o.variation=float3(shade,stand.z,stand.w>.5 ? stand.w-1 : -stand.w);
             float3 p=a.position;
             // Apply asymmetry in the original stem frame, even after fracture.
             if (a.tint.x>.5)
@@ -111,7 +111,8 @@ Shader "EarthSandbox/Conifers"
                 }
                 float cutoff = lerp(.38,.26,saturate(length(i.rws)/140));
                 float charred=smoothstep(.2,.88,i.state.x);
-                float loss=smoothstep(.035,.69,i.leaf.w-i.state.x);
+                float distanceToHeat=abs(i.leaf.w-i.variation.z);
+                float loss=smoothstep(.025,.51,distanceToHeat-1.36*i.state.x);
                 float shed=charred*(.19+.92*Hash21(floor(i.uv*14)+i.variation.x+floor(i.leaf.w*13)))*(1-loss);
                 clip(c.a-cutoff-max(shed,(1-saturate(i.state.w*2))*.77));
             }
@@ -147,19 +148,22 @@ Shader "EarthSandbox/Conifers"
             float3 world=GetAbsolutePositionWS(i.rws);
             float2 projected=world.xz*.61+world.y*float2(.48,.88);
             float irregular=CloudNoise(projected*.057,.8).x;
-            float charring=i.state.x*2.43-i.leaf.w+.52*(irregular-.5);
-            float burnt=smoothstep(-.12,.22,charring)*saturate(i.state.x*16);
+            float dy=i.leaf.w-i.variation.z;
+            float charring=.044+i.state.x*1.93-abs(dy)*(dy>0 ? .81 : 1.21)
+                +.23*(irregular-.5);
+            float burnt=smoothstep(-.09,.093,charring)*saturate(i.state.x*16);
             col=lerp(col, col*.078+float3(.019,.016,.014),burnt*.92);
             float3 c = SurfaceLight(col,nn,n,i.rws,i.pos.xy,ao,wet*.44);
             c += col*float3(1.31,1.03,.49)*trans;
             if (i.state.z>660)
             {
-                float coal=CloudNoise(projected*.53,.25).z;
-                float rim=1-smoothstep(.018,.31,abs(charring-.095));
-                float glow=burnt*rim*pow(saturate(coal+.28*irregular),5);
-                float fuel=i.leaf.x>.5 ? .37 : 1;
-                float heat=i.state.z+(coal-.44)*149;
-                c+=ThermalGlow(heat)*fuel*(glow*1.36+burnt*(.027+.053*coal));
+                float3 pores=CloudNoise(float2(i.uv.x*.38,i.leaf.w*2.3)+irregular*.24,.25);
+                float coal=saturate(.64*pores.y+.41*pores.z+.11*irregular);
+                float rim=1-smoothstep(.01,.27,abs(charring-.062));
+                float glow=burnt*(.16+.99*rim)*pow(coal,7);
+                float fuel=i.leaf.x>.5 ? .39 : 1;
+                float heat=i.state.z+(pores.x-.55)*199;
+                c+=ThermalGlow(heat)*fuel*(glow*1.91+burnt*(.015+.063*coal));
             }
             c=AerialClouds(c,i.rws,i.pos.xy);
             return float4(c,1);
