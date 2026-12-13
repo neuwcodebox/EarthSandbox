@@ -38,13 +38,15 @@ public static class CheckBodies
         if (!w.Actions.Submit(new Intervention(Tool.Entry,p,entry.Max,entry.PowerMax)
             { Direction=Flight.Direction(Vector3.right,entry.Tilt) })) throw new System.Exception("Entry");
         var log=new StringBuilder("kind : awake / swept / slow / thin / wet / underground / mass kg\n");
-        foreach (int tick in new[]{475,510,600,810,1260})
+        foreach (int tick in new[]{475,510,600,810,1260,1680})
         {
             await Step(g,tick-(int)w.Tick);
             log.AppendLine($"t={tick} awake={w.Dynamics.Awake} depth={w.Basin.Water.MaxDepth:F2}");
             foreach (PieceKind kind in System.Enum.GetValues(typeof(PieceKind)))
             {
                 int awake=0,swept=0,slow=0,thin=0,wet=0,buried=0;
+                int tall=0,standing=0,fast=0,spinning=0;
+                float peak=0,tilt=0;
                 double mass=0;
                 foreach(var b in w.Dynamics.Bodies)
                 {
@@ -52,6 +54,20 @@ public static class CheckBodies
                     var c=b.Body.worldCenterOfMass;
                     if(!float.IsFinite(c.x+c.y+c.z)) throw new System.Exception("Invalid body "+b.Id);
                     if(Basin.Contains(c.x,c.z) && c.y<w.Basin.Height(c.x,c.z)-.15f) buried++;
+                    if(kind==PieceKind.Tree && b.Size.y>3)
+                    {
+                        tall++;
+                        Vector3 axis=b.Node.up;
+                        float spin=Mathf.Abs(Vector3.Dot(b.Body.angularVelocity,axis));
+                        peak=Mathf.Max(peak,spin);
+                        tilt=Mathf.Max(tilt,Vector3.Cross(b.Body.angularVelocity,axis).magnitude);
+                        if (spin>6.28f) fast++;
+                        if (axis.y>.85f)
+                        {
+                            standing++;
+                            if (spin>6.28f) spinning++;
+                        }
+                    }
                     if(b.Body.IsSleeping()) continue;
                     awake++;
                     mass+=b.Mass;
@@ -60,6 +76,7 @@ public static class CheckBodies
                     if(Mathf.Min(b.Size.x,Mathf.Min(b.Size.y,b.Size.z))<.15f) thin++;
                     if(b.InWater) wet++;
                 }
+                if(tall>0) log.AppendLine($"spin={peak:F2} tilt={tilt:F2} tall={tall} upright={standing} fast={fast} uprightFast={spinning}");
                 if(awake+buried>0)log.AppendLine($"{kind} {awake}/{swept}/{slow}/{thin}/{wet}/{buried}/{mass:F0}");
             }
         }

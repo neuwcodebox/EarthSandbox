@@ -85,6 +85,14 @@ namespace EarthSandbox
                 body.linearDamping=Damping;
                 body.angularDamping=.126f;
                 body.maxAngularVelocity=45;
+                if (piece.Kind==PieceKind.Tree)
+                {
+                    // The collider is a narrow stem. Include the rotational
+                    // inertia of wood and foliage away from the centre line.
+                    float height=piece.Size.y;
+                    body.inertiaTensor+=Vector3.one*(body.mass*.00145f*height*height);
+                    body.maxAngularVelocity=Mathf.Clamp(54/height,4,12);
+                }
                 body.maxDepenetrationVelocity=4.1f;
                 bool many=Load>136;
                 piece.Reduced=many;
@@ -347,6 +355,7 @@ namespace EarthSandbox
                     Remove(p);
                     continue;
                 }
+                if (p.Kind==PieceKind.Tree) TreeLoads.ResistSpin(p);
                 Recover(p,centre);
                 Water.Enqueue(p,true,advance:true);
             }

@@ -78,6 +78,23 @@ namespace EarthSandbox
             holes.Clear();
         }
 
+        // Drag at the crown centre cannot oppose twisting around the trunk.
+        // Apply implicit drag to that component only, after branch/contact
+        // impulses. Leave the transverse motion that topples the tree intact.
+        internal static void ResistSpin(Piece tree)
+        {
+            var body=tree.Body;
+            Vector3 omega=body.angularVelocity;
+            if (omega.sqrMagnitude<.01f) return;
+            Vector3 axis=tree.Node.up;
+            float spin=Vector3.Dot(omega,axis);
+            if (Mathf.Abs(spin)<.08f) return;
+            float drag=(tree.InWater ? 6f : 1.35f)+.68f*Mathf.Abs(spin);
+            float limit=Mathf.Clamp(34/tree.Size.y,2.4f,6);
+            float next=Mathf.Clamp(spin/(1+SimulationClock.StepSeconds*drag),-limit,limit);
+            body.angularVelocity=omega+axis*(next-spin);
+        }
+
         // Gather each moving pose once. The resultant force and torque are
         // applied to the original rigid body before the same PhysX step.
         struct Crown
