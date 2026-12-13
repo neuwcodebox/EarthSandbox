@@ -237,14 +237,14 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 wake=0;
                 [branch] if (_ESWakeCount>0 && !i.outer) wake=EntryRipples(p,waterNoise,column.y);
                 float agitation = max(surface.r,wake.z)+rolling*.38;
-                float dirt = surface.g*surface.g*saturate(4.7/(.84+column.y));
+                float dirt = SuspendedMineral(surface.g,column.y);
                 float speed=length(column.zw);
                 float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
                 float3 swirls=.5;
                 [branch] if (spilling+agitation+dirt>.004)
                 {
                     swirls=FoamPattern(p.xz+.56*waterNoise,column.zw,t);
-                    dirt*=max(.17,.16+swirls.y+.57*swirls.x+.43*(turbulence.z-.5));
+                    dirt*=lerp(.71,1.29,saturate(swirls.y+.54*swirls.x+.56*turbulence.z-.54));
                     agitation=max(agitation,.72*spilling);
                 }
                 float2 ripple = Slopes(p.xz, t, column.zw, wind);
@@ -292,7 +292,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y);
                 float3 deep = lerp(float3(.011,.109,.119),float3(.004,.061,.085),saturate(column.y / 13));
                 deep *= lerp(.53,1.27,shadow);
-                float3 sediment=lerp(float3(.086,.073,.045),float3(.24,.138,.054),saturate(.31*swirls.z+.92*dirt));
+                float dense=saturate(.16*swirls.z+.98*dirt);
+                float3 sediment=lerp(float3(.128,.151,.119),float3(.227,.139,.067),dense);
                 deep = lerp(deep,sediment*(.45+.8*shadow),1-exp(-2.61*dirt));
                 float3 transmittance = exp(-(float3(.72,.37,.31)+4.2*dirt)*path);
                 float3 result = lerp(deep,through,transmittance);

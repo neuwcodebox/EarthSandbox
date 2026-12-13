@@ -221,8 +221,15 @@ namespace EarthSandbox
                     }
                     else if (c.Silt>0)
                     {
-                        float settle=c.Depth<.024f ? 1 : saturate(dt*(.37f+.15f*rock)/h);
-                        move=-min(max(0,185-top),max(0,c.Silt-capacity)*settle);
+                        // Two settling times in one conserved load. Coarse material
+                        // drops out quickly. The last dilute fraction can travel
+                        // beyond the bar without allocating a second flow grid.
+                        float excess=max(0,c.Silt-capacity);
+                        float fine=min(excess,h*.00056f);
+                        float coarseFall=saturate(dt*(.37f+.15f*rock)/h);
+                        float fineFall=saturate(dt*.0037f/(h*(1+1.8f*v2)));
+                        float fall=c.Depth<.024f ? excess : (excess-fine)*coarseFall+fine*fineFall;
+                        move=-min(max(0,185-top),fall);
                         settled-=move;
                     }
                     c.Silt+=move;

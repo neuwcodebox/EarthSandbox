@@ -13,6 +13,7 @@
 
 | 사례와 자료 | 화면에서 대조할 것 | 설계에 반영할 규칙 |
 |---|---|---|
+| [USGS 엘와강 하구 항공 기록](https://www.usgs.gov/media/videos/elwha-river-mouth-timelapse) · [탁수 경계 사진](https://www.usgs.gov/media/images/turbid-coastal-plume-elwha-river-washington-0) · [부유 토사](https://www.usgs.gov/water-science-school/science/sediment-and-suspended-sediment) | 25 fps, 130.64초 자료 중 5~115초에 담긴 여러 날짜의 사주 변화와 하구 양쪽의 물색. 별도 사진에서 갈색 띠가 해안선을 지나며 넓어지는 모양 | 다른 날짜의 사진을 합성한 기록이다. 가장자리의 항공 촬영 경계를 탁수 전선으로 보거나 재생 시간에서 유속을 추정하지 않는다. 퇴적된 바닥, 옮겨가는 부유물, 외해 경계에서 빠져나간 양을 나누어 비교한다. |
 | [미국물리학회 입수 실험](https://gfm.aps.org/meetings/dfd-2015/55f5266469702d060d400300) · [고속 촬영](https://www.youtube.com/watch?v=SFQsFkON2Zo) | 물체와 수면이 만나는 순간, 비말·수중 공동과 되솟는 물줄기의 순서 | 단순한 구로 운동을 먼저 대조한다. 크기·표면 특성과 촬영 배율을 기록하고 자연 암괴의 절대 시간에 그대로 대입하지 않는다. |
 | [홋카이도대 저장소 · 저밀도 구의 입수 연속 사진, 그림 4](https://eprints.lib.hokudai.ac.jp/repo/huscap/all/47348/JV13-4_289-292.pdf#page=5) | 지름 12.7 mm, 밀도 851 kg/m³의 발수성 구가 160 mm 높이에서 떨어질 때의 8~48 ms 구간 | 공동이 늘어나고 목이 좁아져 끊기는 순서만 대조한다. 큰 암괴의 닫힘 시각은 속도와 크기에 따라 달라진다. |
 | [Marston 등, JFM 보충 영상 1·2](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/abs/crown-sealing-and-buckling-instability-during-water-entry-of-spheres/585780EDEE5FF3988F5AEABBEE2D4AEE) | 10 mm 강구가 잔잔한 수면에 10 m/s로 진입한다. 측면 영상 재생 4~6초에 퍼진 막의 가장자리부터 방울이 떨어지고, 7~9초에 목이 좁아진다. 두 번째 영상은 위에서 본 주름과 닫힘이다. | 두 영상의 파일 표시는 25 fps다. 재생 시간을 실제 실험 시간으로 환산하지 않는다. 작은 대칭 물체에서 보이는 순서와 윤곽을 비교하고 비스듬한 대형 충돌의 수치에는 사용하지 않는다. |

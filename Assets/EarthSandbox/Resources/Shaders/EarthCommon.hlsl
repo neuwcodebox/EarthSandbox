@@ -120,6 +120,16 @@ float4 SurfaceAt(float2 p)
     return _ESOptics.SampleLevel(sampler_ESWater,BasinUV(p),0);
 }
 
+// The thin end of a sediment plume is still optically important. Steepen
+// the response of dilute water without making the dense core fully opaque.
+float SuspendedMineral(float packed, float height)
+{
+    float load=packed*packed;
+    float fine=.46*(1-exp2(-34*load));
+    float coarse=.63*load*saturate(4.7/(.84+max(height,0)));
+    return saturate(fine+coarse);
+}
+
 // Water scattering is in the same exposure space as these surfaces. The horizon
 // tends to the same colour from either side of the submerged, grazing sightline.
 float3 InWater(float3 light,float3 rws,float dirt)
@@ -236,7 +246,7 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
         float columns = CloudNoise(shaft*float2(.071,.033)+_ESView.x*.0048,1.74).x;
         c *= (.58+sunlight*float3(.79,1.18,1.21))*(1+shadow*ripple);
         c += columns*columns*float3(.018,.05,.044)*shadow;
-        c = InWater(c,relativeWS,opt.g*opt.g);
+        c = InWater(c,relativeWS,SuspendedMineral(opt.g,column.y));
     }
     else
     {

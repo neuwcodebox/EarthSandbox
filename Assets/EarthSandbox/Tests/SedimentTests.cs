@@ -63,6 +63,27 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void DiluteWaterStaysCloudyAfterHeavierGrainsHaveSettled()
+        {
+            using var b=new Basin(WorldOptions.Default);
+            using var sediment=new Sediment(b,new Earthworks(b));
+            int a=Basin.Cell(b.Lake.x,b.Lake.z),c=a+7;
+            b.Water.Cells[a]=new Column { Depth=1, Silt=.00039f };
+            b.Water.Cells[c]=new Column { Depth=1, Silt=.035f };
+            double initial=sediment.Suspended();
+            for (int j=1;j<=100;j++) sediment.Step(6*j);
+            float dilute=b.Water.Cells[a].Silt;
+            Assert.That(dilute,Is.InRange(.00031f,.00039f));
+            Assert.Less(b.Water.Cells[c].Silt,.004f);
+            var shallows=b.Water.Cells[a];
+            shallows.Depth=.01f;
+            b.Water.Cells[a]=shallows;
+            sediment.Step(606);
+            Assert.AreEqual(0,b.Water.Cells[a].Silt,1e-8f);
+            Assert.AreEqual(initial,sediment.Suspended()+Change(b)+sediment.FineBed(),2e-5);
+        }
+
+        [Test]
         public void UnconfinedFillSpreadsWithoutCreatingMaterial()
         {
             using var b=new Basin(WorldOptions.Default);
