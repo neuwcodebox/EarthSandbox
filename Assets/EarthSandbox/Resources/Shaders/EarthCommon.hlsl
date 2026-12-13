@@ -148,6 +148,23 @@ float SuspendedMineral(float packed, float height)
     return saturate(fine+coarse);
 }
 
+// A distant cloud must be seen through the clearer water in front of
+// it. Sample a few points on the near ray instead of extruding the end
+// column's colour all the way to the eye. Only used by submerged views.
+float WaterPath(float3 rws,float endLoad)
+{
+    float d=length(rws);
+    float3 run=rws*min(1,21/max(d,.01));
+    float2 eye=_WorldSpaceCameraPos.xz;
+    float3 eddy=CloudNoise((eye+.62*run.xz)*.135+run.y*.076+_ESView.x*.005,1.21)-.5;
+    float a=SurfaceAt(eye+run.xz*.16+eddy.xy*.71).g;
+    float b=SurfaceAt(eye+run.xz*.41+eddy.yz*1.22).g;
+    float c=SurfaceAt(eye+run.xz*.72+eddy.zx*1.68).g;
+    float local=dot(saturate(float3(a*a,b*b,c*c)*11),float3(.43,.34,.23));
+    float particle=local*(.59+.22*eddy.y+.24*eddy.z);
+    return particle+.58*endLoad*exp(-d*.116);
+}
+
 // Water scattering is in the same exposure space as these surfaces. The horizon
 // tends to the same colour from either side of the submerged, grazing sightline.
 float3 InWater(float3 light,float3 rws,float dirt)
@@ -264,7 +281,7 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
         float columns = CloudNoise(shaft*float2(.071,.033)+_ESView.x*.0048,1.74).x;
         c *= (.58+sunlight*float3(.79,1.18,1.21))*(1+shadow*ripple);
         c += columns*columns*float3(.018,.05,.044)*shadow;
-        c = InWater(c,relativeWS,SuspendedMineral(opt.g,column.y));
+        c = InWater(c,relativeWS,WaterPath(relativeWS,SuspendedMineral(opt.g,column.y)));
     }
     else
     {

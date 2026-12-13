@@ -115,7 +115,7 @@ namespace EarthSandbox
             w.Waves.Mist.Begin(w,centre,footprint,pressure,1);
             // Keep intense heating in the incandescent core. The short
             // optical flash, pressure front and spray travel much farther.
-            w.Thermal.Apply(centre,span*.84f,480+1460*power);
+            w.Thermal.Apply(centre,span*(.9f-.23f*level*level),480+1460*power);
 
             // The top-down wave field takes over only after the pulse reaches
             // the surface. A distant flash leaves no fictitious pit in the ground.

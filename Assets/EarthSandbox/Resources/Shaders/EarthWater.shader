@@ -324,7 +324,10 @@ Shader "EarthSandbox/Inland and coastal water"
                     float3 sky = through*float3(.64,.845,.92)+float3(.022,.073,.087);
                     float3 water = lerp(underside, sky, window);
                     water = lerp(water,float3(.288,.452,.453),saturate(agitation*(.29+turbulence.x)));
-                    return float4(InWater(water,i.rws,dirt),1);
+                    // Dilute the silt towards the aerated underside, retaining
+                    // the motion of a breaking lip even above a dense plume.
+                    float suspended=WaterPath(i.rws,dirt*(.72-.32*saturate(agitation)));
+                    return float4(InWater(water,i.rws,suspended),1);
                 }
 
                 float3 r = reflect(-v, n);

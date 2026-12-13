@@ -152,6 +152,7 @@ namespace EarthSandbox
                 case "burstLoad":
                 case "burstTrain":
                     yield return Checked(BurstLoad(scenario=="burstTrain")); break;
+                case "waterViews": yield return Checked(WaterViews()); break;
                 case "atlas": yield return Checked(Atlas()); break;
                 case "tour": yield return Tour(); break;
                 case "storm":

@@ -209,7 +209,9 @@ namespace EarthSandbox
             if (cavity)
             {
                 float depth=Mathf.Min(f.Depth+.21f*r,f.Speed*time/(1+time*.76f/Mathf.Sqrt(r)));
-                var drift=f.Drive*(time*.53f);
+                // The hollow follows the submerged path only until it hits
+                // the bed. Momentum after that point belongs to the spray.
+                var drift=f.Drive*Mathf.Min(time*.53f,depth/Mathf.Max(f.Speed,.55f));
                 float pinch=Ease((progress-.28f)*1.33f);
                 for (int j=0;j<=rows;j++)
                 {
@@ -342,7 +344,11 @@ namespace EarthSandbox
             var f=new WaterEntry(e,t);
             float r=f.Radius;
             if (f.Kick<.4f) return;
-            Film(f,t,rng.NextFloat(0,5),detail,t/(f.Seal*1.26f),true);
+            // Violent entries aerate and tear the sheet before a long,
+            // coherent cavity can follow the object across the basin.
+            float collapse=Mathf.Lerp(f.Seal*1.26f,
+                Mathf.Min(f.Seal,1.64f*f.Depth/Mathf.Max(f.Speed,.55f)+.11f),f.Tear);
+            Film(f,t,rng.NextFloat(0,5),detail,t/Mathf.Max(.04f,collapse),true);
             int n=(int)(Mathf.Min(1050,195+522*r)*detail*Mathf.Clamp01(f.Kick*.32f));
             for (int i=0;i<n && !Limited;i++)
             {
@@ -361,7 +367,8 @@ namespace EarthSandbox
                 h+=.095f*r+Mathf.Min(.7f,f.Kick*.08f)*age/(1+age*2);
                 h-=age*(buoyancy+.14f)+.04f*Mathf.Sin(14*age+angle);
                 if (h<0) continue;
-                var p=f.Centre+f.Half*lane+f.Drive*(.62f*spawn)
+                float driftTime=Mathf.Min(.62f*spawn,h/Mathf.Max(f.Speed,.55f));
+                var p=f.Centre+f.Half*lane+f.Drive*driftTime
                     +side*(r*w+age*drift+.055f*Mathf.Sin(6*age+lane*2))-Vector3.up*h;
                 float alpha=Ease(age*17)*Ease(h*7)*Ease((7-t)*.48f);
                 if (s<.24f)

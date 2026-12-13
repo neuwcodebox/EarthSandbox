@@ -160,8 +160,11 @@ namespace EarthSandbox
             {
                 float island=34*noise.snoise(q*.45f)+13*noise.snoise(q*.91f)+shoreNoise-8;
                 // New islets must not dam the estuary or seal the open sea boundary.
-                float fringe=min(abs(offset)-27,p.y+Basin.Radius-28);
-                sea=max(sea,min(fringe,island));
+                float edge=shoreNoise+7*noise.snoise(q*.53f+31);
+                float fringe=min(abs(offset)-31+edge,p.y+Basin.Radius-34-edge);
+                // Fade the connected shelf at the river instead of clipping
+                // every island against a straight channel wall.
+                sea=max(sea,SmoothUnion(fringe,island,12));
             }
             // A narrow guaranteed path connects a skewed lake to the channel.
             float throat=max(abs(p.x-Lake.x)-6,max(Outlet-2-p.y,p.y-Lake.y));
@@ -221,8 +224,16 @@ namespace EarthSandbox
                     range=smoothstep(6,62,d);
                     break;
                 case Landform.Caldera:
-                    float rim=1-smoothstep(.09f,.62f,abs(length((p-Lake)/Radius)-1.62f));
-                    plateau=plateau*1.18f+rim*(49+36*ridges)*(.38f+relief);
+                    // Eroded sections break the circular wall and leave
+                    // separate buttresses above the same central lake.
+                    float2 radial=(p-Lake)/Radius;
+                    float2 bearing=radial*rsqrt(max(.004f,lengthsq(radial)));
+                    float breach=noise.snoise(Phase+bearing*1.76f);
+                    float flutes=abs(noise.snoise(Phase+bearing*5.7f+warp));
+                    float crest=length(radial)+.16f*breach+.116f*n;
+                    float rim=1-smoothstep(.04f,.64f,abs(crest-1.62f));
+                    float intact=.44f+.63f*smoothstep(-.61f,.35f,breach);
+                    plateau=plateau*1.18f+rim*(38+34*ridges+18*flutes)*intact*(.38f+relief);
                     range=smoothstep(7,39,d);
                     break;
                 case Landform.Delta:

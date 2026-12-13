@@ -258,6 +258,17 @@ namespace EarthSandbox
                     c.Skipped++;
                     continue;
                 }
+                // Mature, dry flames on broad sheets change over seconds.
+                // Keep edges, first ignition, incoming heat and wetting at
+                // full cadence. Offset neighbours in both dimensions.
+                if (Burning>=1350 && !rained && c.Skipped<2 && c.Liquid==0 &&
+                    c.Heat.Flame>.71f && c.Heat.Fuel>.12f && c.Heat.Temperature>650 &&
+                    c.Energy==0 && c.Steam==0 && c.Vapour==0 &&
+                    basin.Water.Cells[id].Depth<=.019f && (tick/Groups+id+id/N)%3!=0)
+                {
+                    c.Skipped++;
+                    continue;
+                }
                 if (UpdateCell(id)) continue;
                 active[j]=active[^1];
                 active.RemoveAt(active.Count-1);

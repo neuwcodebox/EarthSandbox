@@ -185,7 +185,7 @@ namespace EarthSandbox
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
             // Integrate spread less often inside a large continuous fire.
             // Individual temperatures, rain and extinction are still local.
-            int cadence=Burning>=1600 && c.Liquid<=.01f ? 3 : Burning>=800 && c.Liquid<=.01f ? 2 : 1;
+            int cadence=Burning>=800 && c.Liquid<=.01f && elapsed<=Dt ? 2 : 1;
             float energy=rate*elapsed;
             if (cadence==1 || SpreadKey(i,world.Tick,cadence)==0)
                 Spread(i,p,in c,wind,speed,energy*cadence);

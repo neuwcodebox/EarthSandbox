@@ -208,7 +208,7 @@ namespace EarthSandbox
                     if (speed<2 && sink<length*.36f || speed+sink*2<2.3f*tree.Factor) continue;
                     if (!Crowded && Severed.Length>=5) continue;
                     tree.Lost|=1<<k;
-                    if (Crowded && Severed.Length>=8) continue;
+                    if (Crowded && Severed.Length>=6) continue;
                     Severed.Add(new Tip { Id=tree.Id,Contact=new Vector3(tip.x,y,tip.z),Normal=n,
                         Base=origin,Axis=dir,Length=length,Sink=sink,Speed=speed,Velocity=v });
                 }
