@@ -79,6 +79,10 @@ public static class CheckSound
             for (int i=0;i<length;i++)
             {
                 g.AdvanceOne();
+                // Follow the first real breakup at a known offset. The observer
+                // at ground level can be minutes away from hearing this cue.
+                if (tag=="Breakup" && w.Entry.Blooms.Count>0)
+                    ear=w.Entry.Blooms[0].At+new Vector3(0,0,240);
                 field.Listen(w,ear,right,1);
                 bus.Render(block,2,Rate);
                 foreach (var v in block)
@@ -170,15 +174,17 @@ public static class CheckSound
     public static async Task<string> Transients()
     {
         var log=new StringBuilder();
-        foreach (var probe in new[]{("Sky",Example.Entry,970),("Burst",Example.Blast,602)})
+        foreach (var probe in new[]{("Sky",Example.Entry,970),("Breakup",Example.Entry,770),("Burst",Example.Blast,602)})
         {
             log.AppendLine(await Record(probe.Item1,probe.Item2,probe.Item3));
-            int onsets=0;
+            int onsets=0,air=0;
             foreach(var line in File.ReadLines("Artifacts/Field"+probe.Item1+".csv"))
             {
                 if (line.Contains(",Passage,")) throw new Exception("Flight sample generated a clap");
+                if (line.Contains(",Flash,Clap,")) air++;
                 if (line.Contains(",Clap,")) { onsets++; log.AppendLine(line); }
             }
+            if (probe.Item1=="Breakup" && air==0) throw new Exception("Missing breakup report");
             if (onsets==0 || probe.Item2==Example.Blast && onsets!=1)
                 throw new Exception("Unexpected number of primary reports "+onsets);
         }

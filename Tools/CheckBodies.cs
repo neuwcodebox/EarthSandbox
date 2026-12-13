@@ -23,6 +23,49 @@ public static class CheckBodies
         }
     }
 
+    // Use the very same settlement, heading and controls as PlayerCheck.maximum.
+    // Count the surviving contacts rather than the number of particle billboards.
+    public static async Task<string> Crowd()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        await Step(g,180);
+        var p=w.Settlement.Plots[0];
+        p.y=w.Basin.Sample(p).Level;
+        var entry=g.Input.For(Tool.Entry);
+        if (!w.Actions.Submit(new Intervention(Tool.Entry,p,entry.Max,entry.PowerMax)
+            { Direction=Flight.Direction(Vector3.right,entry.Tilt) })) throw new System.Exception("Entry");
+        var log=new StringBuilder("kind : awake / swept / slow / thin / wet / underground / mass kg\n");
+        foreach (int tick in new[]{475,510,600,810,1260})
+        {
+            await Step(g,tick-(int)w.Tick);
+            log.AppendLine($"t={tick} awake={w.Dynamics.Awake} depth={w.Basin.Water.MaxDepth:F2}");
+            foreach (PieceKind kind in System.Enum.GetValues(typeof(PieceKind)))
+            {
+                int awake=0,swept=0,slow=0,thin=0,wet=0,buried=0;
+                double mass=0;
+                foreach(var b in w.Dynamics.Bodies)
+                {
+                    if(!b.Mobile || b.Kind!=kind) continue;
+                    var c=b.Body.worldCenterOfMass;
+                    if(!float.IsFinite(c.x+c.y+c.z)) throw new System.Exception("Invalid body "+b.Id);
+                    if(Basin.Contains(c.x,c.z) && c.y<w.Basin.Height(c.x,c.z)-.15f) buried++;
+                    if(b.Body.IsSleeping()) continue;
+                    awake++;
+                    mass+=b.Mass;
+                    if(b.Body.collisionDetectionMode!=CollisionDetectionMode.Discrete) swept++;
+                    if(b.Body.linearVelocity.sqrMagnitude<1) slow++;
+                    if(Mathf.Min(b.Size.x,Mathf.Min(b.Size.y,b.Size.z))<.15f) thin++;
+                    if(b.InWater) wet++;
+                }
+                if(awake+buried>0)log.AppendLine($"{kind} {awake}/{swept}/{slow}/{thin}/{wet}/{buried}/{mass:F0}");
+            }
+        }
+        return log.ToString();
+    }
+
     static void Events(Experiment w,StringBuilder s)
     {
         s.AppendLine($"tick {w.Tick} dynamic {w.Dynamics.Bodies.Count}, awake {w.Dynamics.Awake} signals {w.Events.Count}");
