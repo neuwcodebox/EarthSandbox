@@ -77,6 +77,7 @@ namespace EarthSandbox
         public Intervention Proposed { get; private set; }
         public Vector3 Focus => Selection.Part is { Removed:false } part ? part.Position : Selection.Point;
         AimPoint anchor;
+        Vector3 localGrip;
         float depth;
 
         public Manipulator(SandboxGame game)
@@ -217,6 +218,8 @@ namespace EarthSandbox
             if (down && Hover.Valid)
             {
                 anchor=Hover;
+                if (Current==Tool.Hand && anchor.Part!=null)
+                    localGrip=anchor.Part.Node.InverseTransformPoint(anchor.Point);
                 Dragging=true;
                 depth=Vector3.Distance(ray.origin,anchor.Point);
                 path.Clear();
@@ -232,7 +235,15 @@ namespace EarthSandbox
                     Hover=new AimPoint(ray.GetPoint(t),anchor.Normal,anchor.Part,false);
             }
             if (Dragging && Current==Tool.Hand && anchor.Part!=null)
-                Hover=new AimPoint(ray.GetPoint(depth),Vector3.up,anchor.Part,false);
+            {
+                // The pointer stays at the chosen depth while the material under
+                // the grip can translate and rotate before release.
+                var part=anchor.Part;
+                if (part.Removed || !part.Node) { Cancel(); return; }
+                anchor=new AimPoint(part.Node.TransformPoint(localGrip),anchor.Normal,part,false);
+                if (!anchor.Valid) { Cancel(); return; }
+                Hover=new AimPoint(ray.GetPoint(depth),Vector3.up,part,false);
+            }
             if (!Hover.Valid)
             {
                 if (up) Cancel();
@@ -252,6 +263,9 @@ namespace EarthSandbox
                 preview.Show(game.World,Proposed,guide,Dragging,path);
             }
             if (!up || !Dragging) return;
+            // A tap on an attached piece must not pull it out of its supports.
+            if (Current==Tool.Hand && anchor.Part is { Mobile:false } &&
+                (Hover.Point-anchor.Point).sqrMagnitude<.0005f*.0005f) { Cancel(); return; }
             if (Current==Tool.Inspect) Selection=Hover;
             else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0 || Current==Tool.Cut && Proposed.Path!=null))
             {
