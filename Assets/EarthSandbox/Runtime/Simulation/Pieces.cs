@@ -24,7 +24,19 @@ namespace EarthSandbox
         public Finishing Finish;
         // A folded roof sheet and hollow steel sections do not fill their outer box.
         public float Density => Finish==Finishing.Seam ? 128 : (Finish==Finishing.Steel || Finish==Finishing.Stove) ? 1380 : density;
-        public readonly Vector3 Origin;
+        public Vector3 Origin { get; private set; }
+
+        // The stand caches its transform. Its rooting point, unlike a
+        // structural support's reference pose, follows permanent bed slip.
+        internal void LiftBase(float shift)
+        {
+            if (Support==Fixing.Rooted)
+            {
+                Origin+=Vector3.up*shift;
+                Node.position=Origin;
+            }
+            else Node.position+=Vector3.up*shift;
+        }
         public bool Removed { get; internal set; }
         public readonly bool Fragment;
         public int ParentId=-1;

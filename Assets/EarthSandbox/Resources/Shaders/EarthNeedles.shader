@@ -73,7 +73,9 @@ Shader "EarthSandbox/Conifers"
             float sway = .48 + .23 * sin(gust*.53) + .14 * sin(gust * 1.37 + shade*3);
             float4 response=MotionAt(centre.xz);
             if (o.segment.z==0) o.rws+=response.xyz;
-            float2 wind = AirAt(centre.xz).xy*.081+response.xz*4.9+response.w*float2(cos(gust),sin(gust))*.21;
+            // The crown lags the moving foot. Vary compliance across trees.
+            float2 bend = -response.xz*(6.5+3.5*shade);
+            float2 wind = AirAt(centre.xz).xy*.081+bend+response.w*float2(cos(gust),sin(gust))*.21;
             wind /= max(1,length(wind)*.70);
             o.rws.xz += wind * h*h * sway * (o.segment.z==0 ? 1 : .052);
             float flutter=sin(8*_ESView.x+stand.x+46*h)*.084+sway*.064;

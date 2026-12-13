@@ -13,7 +13,7 @@ namespace EarthSandbox
     public sealed class Waves : IDisposable
     {
         readonly Experiment world;
-        internal const float MinPressure=16, MinShock=.045f;
+        internal const float MinPressure=16, MinShock=.045f, RootPressure=650;
         public readonly WaveField Air=new WaveField(WaveField.Medium.Air);
         public readonly WaveField Ground=new WaveField(WaveField.Medium.Ground);
         public readonly WaveField Shear=new WaveField(WaveField.Medium.Shear);
@@ -150,6 +150,20 @@ namespace EarthSandbox
                 float pa=signal.Pressure,wave=signal.Wave;
                 var lateral=new Vector3(signal.Gradient.x,0,signal.Gradient.y);
                 var drag=new Vector3(signal.Push.x,0,signal.Push.y);
+                if (p.Support==Fixing.Rooted)
+                {
+                    // A trunk moving with its roots does not accumulate wind
+                    // damage. Only relative air load acts here. A torn bed,
+                    // crown collision or failed roots have their own paths.
+                    float load=Abs(pa)/RootPressure*(1+p.Char)*(.34f+Clamp01(p.Size.y/15)*.79f);
+                    if (load>1.35f) p.WindLoad+=(load-1.35f)*dt*3;
+                    if (p.WindLoad>=1)
+                    {
+                        var push=Vector3.ClampMagnitude(drag*.003f,4);
+                        world.Dynamics.Release(p,push,Vector3.Cross(Vector3.up,push)*.19f);
+                    }
+                    continue;
+                }
                 float sizeW=Max(p.Size.x,p.Size.z);
                 float area=Max(sizeW*p.Size.y,p.Size.x*p.Size.z);
                 float shake=Sqrt(wave*wave+signal.Shear*signal.Shear)+.74f*signal.Gradient.magnitude;
@@ -183,14 +197,6 @@ namespace EarthSandbox
                     }
                     continue;
                 }
-                if (p.Support==Fixing.Rooted)
-                {
-                    float load=shake*(1+p.Char)*(.34f+Clamp01(p.Size.y/15)*.79f)+Abs(pa)*.00052f;
-                    if (load>1.35f) p.WindLoad+=(load-1.35f)*dt*.92f;
-                    if (p.WindLoad>=1) world.Dynamics.Release(p,reaction,Vector3.Cross(Vector3.up,lateral)*.19f);
-                    continue;
-                }
-
                 // Foundation motion weakens fasteners according to the span's
                 // remaining bearing and material. A fractured piece is mobile on
                 // the next evaluation, so it cannot fail the same joint twice.

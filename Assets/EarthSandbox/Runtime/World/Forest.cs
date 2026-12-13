@@ -224,8 +224,7 @@ namespace EarthSandbox
             foreach (var group in distant) group.Seal();
         }
 
-        // Only the rigid transform is immutable while a tree remains rooted.
-        // Health, broken limbs and wind still come from the current world.
+        // Cache scale and orientation. The root height can change during fault slip.
         void AddStem(Piece tree)
         {
             stems.Add(tree);
@@ -337,6 +336,7 @@ namespace EarthSandbox
                 var cut=new Vector4(tree.Crown.x,tree.Crown.y,tree.Fragment ? 1 : standing ? 0 : -1,tree.BrokenBoughs);
                 int index=tree.Variant+lod*Conifer.Varieties;
                 var pose=standing && !tree.Fragment ? planted[i] : Matrix4x4.TRS(p,r,Vector3.one*tree.InitialSize.y);
+                if (standing && !tree.Fragment) pose.m13=p.y;
                 if (lod==0 && range>55*55 || lod==1 && range>152*152)
                 {
                     float blend=lod==0 ? (61-sqrt(range))/6 : (166-sqrt(range))/14;

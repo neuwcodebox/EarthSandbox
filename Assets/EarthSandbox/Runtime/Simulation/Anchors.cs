@@ -16,6 +16,7 @@ namespace EarthSandbox
             public Vector3 Position;
             public float Radius;
             public int Air,Ground;
+            public bool Rooted;
         }
 
         readonly PieceStore pieces;
@@ -53,7 +54,7 @@ namespace EarthSandbox
                 }
                 float span=max(p.Size.x,p.Size.z)*.77f+1.2f;
                 if (p.Kind==PieceKind.Tree) span+=1.6f;
-                sites.Add(new Site { Position=p.Origin,Radius=span,
+                sites.Add(new Site { Position=p.Origin,Radius=span,Rooted=p.Support==Fixing.Rooted,
                     Air=waves.Air.Readout.Index(p.Origin),Ground=waves.Ground.Readout.Index(p.Origin) });
             }
         }
@@ -106,6 +107,9 @@ namespace EarthSandbox
                     int a=s.Air==Moving ? Air.Index(p) : s.Air;
                     int g=s.Air==Moving ? Ground.Index(p) : s.Ground;
                     float pressure=Air.Value[a],wave=Ground.Value[g],shear=Shear.Value[g];
+                    // Rooted stems bend with their substrate in the shader.
+                    // Bed support is checked independently by AboveBed.
+                    if (s.Rooted && abs(pressure)<Waves.RootPressure) continue;
                     var transverse=Shear.Gradient(g);
                     if (abs(pressure)<Waves.MinPressure && abs(wave)+abs(shear)<Waves.MinShock && transverse.sqrMagnitude<.002f) continue;
                     Hits.Add(new Signal { Id=i,Pressure=pressure,Wave=wave,Shear=shear,

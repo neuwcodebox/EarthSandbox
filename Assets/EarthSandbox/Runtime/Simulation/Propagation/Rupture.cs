@@ -149,7 +149,7 @@ namespace EarthSandbox
                         var velocity=new Vector3(Across.x*.13f,1,Across.y*.13f)*Min(shift/dt,3.5f);
                         w.Dynamics.Release(p,velocity);
                     }
-                    else if (shift!=0) p.Node.position+=Vector3.up*shift;
+                    else if (shift!=0) p.LiftBase(shift);
                 }
             }
             previous=Elapsed;
