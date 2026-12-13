@@ -5,6 +5,62 @@ namespace EarthSandbox
 {
     internal sealed partial class PlayerCheck
     {
+        // Watch a thin advancing front near a dry slope, then compare it
+        // from above. The input follows the same queue as the pour tool.
+        IEnumerator Runoff()
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            var at=w.Settlement.Plots[0]+Vector3.left*9;
+            at.y=b.Height(at.x,at.z);
+            game.Eye.SetView(at+new Vector3(4,10,-10),at,58);
+            Require(w.Actions.Submit(new Intervention(Tool.Pour,at,2.7f,27) { Duration=4 }),"pour accepted");
+            foreach (int t in new[] {12,42,98,180,265,355})
+            {
+                yield return Until(t,12);
+                yield return Shot($"Run{t}");
+            }
+            game.Eye.SetView(at+new Vector3(0,33,-4),at,63);
+            yield return Shot("Spread");
+            Note($"runoff source={at:F2} volume={w.Actions.WaterAdded:F3}");
+            Require(w.Actions.WaterAdded>100,"Runoff delivered");
+        }
+
+        IEnumerator HotLake()
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            var p=b.Lake;
+            var thermal=w.Thermal;
+            game.Eye.SetView(p+new Vector3(22,14,-35),p,66);
+            for(int i=0;i<3;i++)
+                Require(w.Actions.Submit(new Intervention(Tool.Heat,p,29,4){Duration=4}),"Lake heating");
+            var water=b.Water;
+            int centre=Basin.Cell(p.x,p.z);
+            float peak=0;
+            foreach(int tick in new[]{60,210,260,310,372,420,480,540,660,840})
+            {
+                yield return Until(tick,12);
+                float crest=0;
+                for(int z=-36;z<=36;z++)
+                for(int x=-36;x<=36;x++)
+                {
+                    int i=centre+x+z*Basin.Side;
+                    if(water.Cells[i].Depth<2) continue;
+                    float neighbours=.25f*(water.Surface(i+1)+water.Surface(i-1)+
+                        water.Surface(i+Basin.Side)+water.Surface(i-Basin.Side));
+                    crest=Mathf.Max(crest,water.Surface(i)-neighbours);
+                }
+                peak=Mathf.Max(crest,peak);
+                Note($"hotLake tick={tick} vapour={thermal.Evaporated:F3}/{thermal.Condensed:F3} crest={crest:F4}");
+                yield return Shot($"Boil{tick}");
+            }
+            Require(thermal.Evaporated>100 && thermal.Condensed>.98*thermal.Evaporated,"Condensation returned");
+            Require(peak<.15f,"Localized spike after boiling");
+        }
+
         // Use fixed views relative to the generated lake. Both sides of the
         // interface see the same completed tick, without replaying the run.
         IEnumerator WaterViews()

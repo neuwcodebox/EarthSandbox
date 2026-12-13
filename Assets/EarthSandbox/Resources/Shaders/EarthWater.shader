@@ -18,6 +18,7 @@ Shader "EarthSandbox/Inland and coastal water"
             #include "EarthCommon.hlsl"
             #include "Orbit.hlsl"
 
+            float _ESFineRadius;
             struct Varyings
             {
                 float4 pos : SV_POSITION;
@@ -25,6 +26,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float outer : TEXCOORD1;
                 float3 waveN : TEXCOORD2;
                 float crestHeight : TEXCOORD3;
+                float coverage : TEXCOORD4;
             };
 
             // Sample a cubic B-spline on a half-metre display mesh. Four bilinear
@@ -44,7 +46,11 @@ Shader "EarthSandbox/Inland and coastal water"
                 waveN=normalize(float3(-tilt.x,1,-tilt.y));
                 float fit=clamp(dot(levels,.25)-centre.x,-.62,.62);
                 float influence=smoothstep(.074,1.1,centre.y);
-                float h=centre.x+influence*fit;
+                // A bounded correction also rounds shallow fronts without
+                // lifting a sheet over a dry bank or erasing narrow streams.
+                float allowance=max(.0,centre.y)*.24;
+                float shallow=clamp(fit*.74,-allowance,allowance);
+                float h=centre.x+lerp(shallow,fit,influence);
                 // Restore part of the broad crest that the spline attenuates.
                 // Never project displaced land into neighbouring water.
                 crestHeight=0;
@@ -97,8 +103,20 @@ Shader "EarthSandbox/Inland and coastal water"
                 p.y=0;
                 o.waveN=float3(0,1,0);
                 o.crestHeight=0;
+                o.coverage=0;
                 [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN);
-                else p.y=Sheet(p.xz,o.waveN,o.crestHeight);
+                else
+                {
+                    float limit=_ESDomain.x-_ESFineRadius;
+                    float2 origin=clamp(round(_WorldSpaceCameraPos.xz),-limit,limit);
+                    if (position.y>.5) p.xz+=origin;
+                    else
+                    {
+                        float2 d=abs(position.xz-origin);
+                        o.coverage=max(d.x,d.y)<_ESFineRadius ? -1 : 0;
+                    }
+                    p.y=Sheet(p.xz,o.waveN,o.crestHeight);
+                }
                 o.rws = GetCameraRelativePositionWS(p);
                 o.pos = TransformWorldToHClip(o.rws);
                 return o;
@@ -254,7 +272,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float transition=smoothstep(0,8,edge);
                 float4 coast=WaterAt(p.xz);
                 float4 column=i.outer ? lerp(float4(0,max(.04,coast.y),coast.zw),float4(0,16,0,0),transition) : coast;
-                clip(column.y + .001);
+                clip(min(column.y+.001,i.coverage));
                 float t = _ESView.x;
                 float2 uv = i.pos.xy * _ScreenSize.zw;
                 [branch] if (_ESLayers.x>5.5 && !i.outer)
@@ -272,15 +290,26 @@ Shader "EarthSandbox/Inland and coastal water"
                 float rain = AirAt(p.xz).w;
                 float4 surface=SurfaceAt(p.xz)*(1-transition);
                 float2 waterNoise = CloudNoise(float2(.079*p.x+.036*p.z,.063*p.z-.027*p.x) - t*.008,.78).xz-.5;
-                float2 advected = p.xz + .63*waterNoise - column.zw*.23;
+                // Limit stretching at sharp velocity changes. Flow detail is
+                // transported by the two overlapping bands below.
+                float speed=length(column.zw);
+                float2 current=column.zw/(1+.15*speed);
+                float2 advected = p.xz + .63*waterNoise - current*.17;
                 float3 turbulence = CloudNoise(advected*.49 + float2(.036,.014)*t, .32);
                 float4 heat = i.outer ? 0 : HeatAt(p.xz+waterNoise*.69+(turbulence.yz-.5)*.27);
-                float rolling=smoothstep(.026,.059,heat.x+(turbulence.x-.5)*.012)*(1-step(.01,heat.w));
+                float rolling=smoothstep(.027,.059,heat.x+(turbulence.x-.5)*.012)*(1-step(.01,heat.w));
+                [branch] if (rolling>.001)
+                {
+                    // Convection breaks a uniformly hot surface into patches
+                    // of upwelling and clearer water between the bubbles.
+                    float2 cells=p.xz*.116+waterNoise*.29+t*float2(.026,-.034);
+                    float3 plume=CloudNoise(cells,.62);
+                    rolling*=.16+.84*smoothstep(.28,.78,.58*plume.y+.29*plume.x+.13*turbulence.z);
+                }
                 float3 wake=0;
                 [branch] if (_ESWakeCount>0 && !i.outer) wake=EntryRipples(p,waterNoise,column.y);
-                float agitation = max(surface.r,wake.z)+rolling*.38;
+                float agitation = max(surface.r,wake.z)+rolling*.28;
                 float dirt = SuspendedMineral(surface.g,column.y);
-                float speed=length(column.zw);
                 float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
                 // Wind ripples ride on the surface, but only the moving,
                 // forward-leaning lip entrains air between the one-metre columns.
@@ -288,15 +317,18 @@ Shader "EarthSandbox/Inland and coastal water"
                     *smoothstep(.18,1.04,dot(column.zw,waveN.xz))*smoothstep(.01,.48,i.crestHeight);
                 spilling=max(spilling,bore);
                 float3 swirls=.5;
-                [branch] if (spilling+agitation+dirt>.004)
+                float moving=smoothstep(.27,1.82,speed);
+                [branch] if (spilling+agitation+dirt+moving>.004)
                 {
-                    swirls=FoamPattern(p.xz+.56*waterNoise,column.zw,t);
+                    swirls=FoamPattern(p.xz+.56*waterNoise,current,t);
+                    turbulence=lerp(turbulence,swirls,moving*.58);
                     dirt*=lerp(.71,1.29,saturate(swirls.y+.54*swirls.x+.56*turbulence.z-.54));
                     agitation=max(agitation,.72*spilling);
                 }
                 float dx=length(ddx(p.xz)),dy=length(ddy(p.xz));
                 float footprint=max(.18*max(dx,dy),sqrt(dx*dy));
                 float2 ripple = Slopes(p.xz, t, column.zw, wind,footprint);
+                ripple+=moving*(swirls.xy-.5)*1.1;
                 if (rain>.005 && range < 75)
                 {
                     float2 raindrop = p.xz*3.9;
@@ -311,9 +343,9 @@ Shader "EarthSandbox/Inland and coastal water"
                 ripple += waterNoise*.58 + 5.2*agitation*(turbulence.xz-.5);
                 if (rolling>.001)
                 {
-                    float3 bubbles=CloudNoise(p.xz*1.54+t*.53,.24);
-                    ripple+=rolling*7.6*(bubbles.xy-.5);
-                    agitation+=rolling*.64*smoothstep(.58,.84,bubbles.z);
+                    float3 bubbles=CloudNoise(advected*1.19+t*.36+.28*turbulence.xy,.53);
+                    ripple+=rolling*5.2*(bubbles.xy-.5);
+                    agitation+=rolling*.57*smoothstep(.52,.84,bubbles.z);
                 }
                 float3 n = normalize(waveN + rough * float3(ripple.x,0,ripple.y)+float3(wake.x,0,wake.y));
                 float shadow = SunMask(i.rws, float3(0,1,0), i.pos.xy);
@@ -385,7 +417,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float flow=speed;
                 float foam=pool*saturate(flow*.65-1.15)*smoothstep(.49,.84,turbulence.x);
                 float crest=saturate((1-waveN.y)*5)*smoothstep(1.32,6.58,flow);
-                float2 broken=p.xz*.16+(turbulence.xz-.5)*.087-t*.023;
+                float2 broken=p.xz*.16+(turbulence.xz-.5)*.087-t*.023+moving*(swirls.xy-.5)*.18;
                 float rippleMask=CloudNoise(broken,.29).x;
                 float lace=CloudNoise(broken*3.7+.023*t,.53).z;
                 foam=max(foam,crest*smoothstep(.37,.75,.49*lace+.42*rippleMask+.28*turbulence.x));
@@ -412,6 +444,13 @@ Shader "EarthSandbox/Inland and coastal water"
                 result=AerialClouds(result,i.rws,i.pos.xy);
                 [branch] if (_WorldSpaceCameraPos.y>780)
                     result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);
+                // Feather the last few centimetres into the actual bank.
+                [branch] if (!i.outer && (path<.26 || column.y<.16))
+                {
+                    float margin=.066*(turbulence.y-.5)+.024*(lace-.5);
+                    float contact=smoothstep(0,.176,path+margin)*smoothstep(.0,.095,column.y+margin*.47);
+                    result=lerp(SampleCameraColor(uv),result,contact);
+                }
                 result=LayerColour(result,p,heat.x*1834.53);
                 return float4(DomainLine(result,p.xz),1);
             }

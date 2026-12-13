@@ -154,6 +154,9 @@ namespace EarthSandbox
                 case "burstTrain":
                     yield return Checked(BurstLoad(scenario=="burstTrain")); break;
                 case "waterViews": yield return Checked(WaterViews()); break;
+                case "runoff": yield return Checked(Runoff()); break;
+                case "hotLake": yield return Checked(HotLake()); break;
+                case "gale": yield return Checked(Gale()); break;
                 case "atlas": yield return Checked(Atlas()); break;
                 case "tour": yield return Tour(); break;
                 case "storm":
@@ -298,6 +301,35 @@ namespace EarthSandbox
         }
 
         // Repeat the public generate, visit and rockfall paths for consecutive worlds.
+        IEnumerator Gale()
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var tree=w.Forest.Focal;
+            var bottom=tree.Position-tree.Node.up*(tree.Size.y*.5f);
+            game.Eye.SetView(bottom+new Vector3(-7,19,-18),bottom+Vector3.up*4,62);
+            Require(w.Actions.Submit(new Intervention(Tool.Wind,bottom,22,47)
+                {Direction=Vector3.right,Duration=6}),"Wind accepted");
+            int tall=0,fallen=0;
+            foreach(int tick in new[] {45,120,180,240,360,540,720})
+            {
+                yield return Until(tick,12);
+                tall=fallen=0;
+                float spin=0;
+                foreach(var p in w.Dynamics.Bodies)
+                {
+                    if(!p.Mobile || p.Kind!=PieceKind.Tree || p.Size.y<3) continue;
+                    tall++;
+                    if(Mathf.Abs(p.Node.up.y)<.5f) fallen++;
+                    spin=Mathf.Max(spin,Mathf.Abs(Vector3.Dot(p.Node.up,p.Body.angularVelocity)));
+                }
+                Note($"gale tick={tick} mobile={tall} fallen={fallen} spin={spin:F3}");
+                Require(spin<2*Mathf.PI,"Excessive axial spin");
+                yield return Shot($"Gale{tick}");
+            }
+            Require(tall>0 && fallen>0,"Wind should leave fallen trees");
+        }
+
         IEnumerator Atlas()
         {
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
@@ -320,6 +352,8 @@ namespace EarthSandbox
                 game.Eye.Visit(w,Lookout.Overview);
                 yield return null;
                 yield return Shot($"Shore{seed}");
+                game.Eye.SetView(new Vector3(0,161,-105),new Vector3(145,69,376),69);
+                yield return Shot($"Horizon{seed}");
                 game.Eye.SetView(new Vector3(0,661,-72),new Vector3(0,6,7),66);
                 yield return Shot($"Land{seed}");
                 game.Eye.Visit(w,Lookout.Below);

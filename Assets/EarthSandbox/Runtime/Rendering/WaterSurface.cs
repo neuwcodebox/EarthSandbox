@@ -41,19 +41,37 @@ namespace EarthSandbox
             {
                 name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
             };
+            Shader.SetGlobalFloat("_ESFineRadius",FineRadius);
             Landscape.Attach(world.Root.transform,view.Liquid,view.Lake,false);
             Landscape.Attach(world.Root.transform,view.Ocean,view.Lake,false);
             Upload(world.Tick);
         }
 
-        // Every new world reuses the immutable display grid.
+        // A single immutable mesh: metre grid plus a smaller half-metre
+        // patch. The vertex shader positions the patch on whole cell centres.
+        const int FineRadius=56;
+
         internal static Mesh Inland()
         {
-            const int width=Basin.Side;
-            var points=new Vector3[width*width];
-            for (int i=0;i<points.Length;i++)
+            const int width=Basin.Side, side=4*FineRadius+1, start=width*width;
+            var points=new Vector3[start+side*side];
+            for (int i=0;i<start;i++)
                 points[i]=new Vector3(i%width-Basin.Radius,0,i/width-Basin.Radius);
-            return Grid("Liquid",points,width-1,width-1);
+            for (int z=0;z<side;z++)
+            for (int x=0;x<side;x++)
+            {
+                // Collapse odd border vertices onto coarse endpoints to stitch
+                // exactly even when a wave passes under the transition.
+                int u=(z==0 || z==side-1) ? x&~1 : x;
+                int v=(x==0 || x==side-1) ? z&~1 : z;
+                points[start+x+z*side]=new Vector3(.5f*u-FineRadius,1,.5f*v-FineRadius);
+            }
+            var indices=Landscape.Triangles(width-1,width-1);
+            var detail=Landscape.Triangles(side-1,side-1);
+            int offset=indices.Length;
+            Array.Resize(ref indices,offset+detail.Length);
+            for(int i=0;i<detail.Length;i++) indices[offset+i]=start+detail[i];
+            return Grid("Liquid",points,indices);
         }
 
         internal static Mesh Offshore()
@@ -78,13 +96,13 @@ namespace EarthSandbox
                     };
                 }
             }
-            return Grid("Offshore swell",points,row-1,steps);
+            return Grid("Offshore swell",points,Landscape.Triangles(row-1,steps));
         }
 
-        static Mesh Grid(string name,Vector3[] points,int x,int z)
+        static Mesh Grid(string name,Vector3[] points,int[] indices)
         {
             var mesh=new Mesh { indexFormat=IndexFormat.UInt32,name=name,vertices=points };
-            mesh.triangles=Landscape.Triangles(x,z);
+            mesh.triangles=indices;
             var bounds=mesh.bounds;
             bounds.Expand(new Vector3(0,500,0));
             mesh.bounds=bounds;
@@ -275,8 +293,11 @@ namespace EarthSandbox
                     int j = i + dx + dz * Basin.Side;
                     if (x + dx < 0 || x + dx >= Basin.Side || j < 0 || j >= Cells.Length || Cells[j].Depth <= film) continue;
                     float stage = Cells[j].Depth + Bed[j];
-                    if (Bed[i] + Basin.ShoreTolerance < stage) continue;
-                    level += stage;
+                    // A front advancing over lower ground tapers to the bed.
+                    // Keep steep drops dry instead of stretching a sheet down a cliff.
+                    float jump=stage-Bed[i];
+                    if (jump>max(.32f,Cells[j].Depth)) continue;
+                    level+=jump>Basin.ShoreTolerance ? Bed[i]-.018f : stage;
                     ++count;
                 }
                 Output[i] = new float4(count == 0 ? Bed[i] - 1.4f : level / count, count == 0 ? -1 : 0, 0, 0);
