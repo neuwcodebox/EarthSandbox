@@ -57,6 +57,23 @@ namespace EarthSandbox
             LitPieces+=count;
         }
 
+        // Needle loss need not break the core. Thin or poorly supported trunks,
+        // lean and wind can combine to bring down a heat-weakened stem. A sound
+        // blackened snag can remain standing until a gust or another impact.
+        static bool Fails(Piece p,float before,Vector3 wind)
+        {
+            if (!p.Attached || p.Char<.51f) return false;
+            if (p.Kind!=PieceKind.Tree) return before<.64f && p.Char>=.64f;
+            float slender=Clamp01((p.Size.y/Max(.055f,p.Size.x)-26)*.065f);
+            float thin=Clamp01((.42f-p.Size.x)*3.7f);
+            Vector3 up=p.Basis*Vector3.up;
+            float lean=Sqrt(up.x*up.x+up.z*up.z);
+            float baseHeat=Clamp01(.48f-p.ContactLocal.y);
+            float load=thin*.26f+slender*.19f+baseHeat*.15f+lean*1.15f+
+                wind.magnitude*.024f+.57f*p.WindLoad+.46f*p.Damage+.38f*(1-p.SupportedFraction);
+            return p.Char>=Max(.51f,1.46f-.76f*load);
+        }
+
         bool UpdatePiece(Piece p)
         {
             float amount=p.Flux;
@@ -106,7 +123,7 @@ namespace EarthSandbox
                 int interval=canopy ? 7 : 16;
                 if (SpreadKey(p.Id,world.Tick,interval)==0 && p.Heat.Flame>.39f)
                     Lift(origin,wind,p.Id,p.Temperature,canopy);
-                if (previousChar<.64f && p.Char>=.64f && p.Attached)
+                if (Fails(p,previousChar,wind))
                 {
                     float collapse=p.Mass*9.81f;
                     if (!world.Fracture.Split(p,p.HotFace,p.Node.up,wind.normalized*1.54f,collapse))

@@ -85,10 +85,12 @@ namespace EarthSandbox
             var body=tree.Body;
             Vector3 crown=centre+up*(h*(tree.Crown.y+tree.Crown.x-1)*.36f);
             Vector3 flow=world.Weather.WindAt(crown)-body.GetPointVelocity(crown);
-            float factor=Mathf.Clamp01(tree.Fuel*2);
+            // As the crown burns away the trunk loses aerodynamic area and
+            // the small sprays no longer prop a fallen stem off the soil.
+            float factor=Mathf.Min(Mathf.Clamp01(tree.Fuel*2),1-.89f*Mathf.SmoothStep(0,1,tree.Char));
             float area=tree.Size.y*tree.Size.y*.105f*factor;
             body.AddForceAtPosition(Vector3.ClampMagnitude(flow*(flow.magnitude*.32f*area),tree.Mass*5),crown);
-            if (factor<.16f || up.y>.84f || tree.BrokenBoughs==255) return;
+            if (factor<.19f || up.y>.84f || tree.BrokenBoughs==255) return;
             var basin=world.Basin;
             bool crowded=world.Dynamics.Load>=192;
             for (int k=0;k<8;k++)
@@ -99,7 +101,7 @@ namespace EarthSandbox
                 Vector3 axis=(k&3) switch { 0=>Vector3.right,1=>Vector3.forward,2=>Vector3.left,_=>Vector3.back };
                 Vector3 basePoint=centre+up*(h*(level-.5f));
                 Vector3 dir=rotation*axis;
-                float length=h*(k>=4 ? .072f : .108f);
+                float length=h*(k>=4 ? .072f : .108f)*Mathf.Sqrt(factor);
                 Vector3 tip=basePoint+dir*length;
                 if (!Basin.Contains(tip.x,tip.z)) continue;
                 float y=basin.Height(tip.x,tip.z);

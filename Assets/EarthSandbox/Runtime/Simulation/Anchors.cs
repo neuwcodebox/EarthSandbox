@@ -43,7 +43,8 @@ namespace EarthSandbox
             while (sites.Length<pieces.Count)
             {
                 var p=pieces[sites.Length];
-                if (!p.Attached)
+                // A thinned tree may be shown again at its original footing.
+                if (p.Support==Fixing.Free)
                 {
                     sites.Add(new Site { Air=p.Removed ? Absent : Moving });
                     continue;

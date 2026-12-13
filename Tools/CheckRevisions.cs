@@ -140,6 +140,36 @@ public static class CheckRevisions
         return result;
     }
 
+    public static string Replant()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var rows=new StringBuilder();
+        foreach (int seed in new[]{1729,4283})
+        {
+            var settings=WorldOptions.Default;
+            settings.Seed=seed;
+            g.Generate(settings);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var tree=w.Forest.Focal;
+            if (tree==null) throw new Exception("Missing stand");
+            g.Plant(0);
+            if (tree.Attached) throw new Exception("Tree still planted");
+            w.Actions.Submit(new Intervention(Tool.Dig,w.Basin.Lake,1,.2f));
+            g.AdvanceOne();
+            g.Plant(settings.TreeCover);
+            if (!tree.Attached) throw new Exception("Restored tree not rooted");
+            var basePoint=tree.Position-tree.Node.up*(tree.Size.y*.5f);
+            w.Actions.Submit(new Intervention(Tool.Dig,basePoint,3.5f,5));
+            g.AdvanceOne();
+            if (!tree.Mobile || !tree.Uprooted) throw new Exception("Restored tree missed footing change");
+            rows.AppendLine($"seed={seed} tree={tree.Id} released at {w.Tick}");
+        }
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        return rows.ToString();
+    }
+
     public static async Task<string> Mixed()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

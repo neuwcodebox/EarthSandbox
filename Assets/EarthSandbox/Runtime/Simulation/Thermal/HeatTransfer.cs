@@ -73,7 +73,7 @@ namespace EarthSandbox
         {
             if (!p.Wood) return 0;
             if (p.Bough) return 8;
-            if (p.Kind==PieceKind.Tree) return 27;
+            if (p.Kind==PieceKind.Tree) return Clamp(17+38*p.Size.x,22,41);
             return Clamp(9+Min(p.Size.x,Min(p.Size.y,p.Size.z))*68,11,45);
         }
 
