@@ -29,7 +29,7 @@ namespace EarthSandbox
             todo.Push(mode switch
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
-                "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(),
+                "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(),
                 "cycles"=>Cycles(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
@@ -398,6 +398,63 @@ namespace EarthSandbox
         void SetControl(int index,float value)
         {
             Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+        }
+
+        IEnumerator GripTrial()
+        {
+            var w=game.World;
+            var m=game.Input;
+            var rock=w.Pieces.Headstone;
+            game.Eye.SetView(rock.Position+new Vector3(6,6,-4),rock.Position,48);
+            yield return Press("Tools/Hand");
+            yield return Click(Project(rock.Position));
+            Require(m.Hover.Part==rock && !rock.Mobile && w.Actions.Pending==0,"Tap loosened a support");
+
+            yield return ExampleKey(Example.Immersion);
+            yield return Tap(Key.Period);
+            var log=w.Actions.LastPlacement;
+            var lake=w.Basin.Lake;
+            game.Eye.SetView(lake+new Vector3(3,4,-10),lake+new Vector3(2,2.6f,0),53);
+            yield return Press("Tools/Hand");
+            var a=Project(log.Position+log.Node.up*.86f);
+            var b=a+new Vector2(.09f*Screen.height,-.08f*Screen.height);
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=a }.WithButton(MouseButton.Left));
+            yield return null;
+            Require(m.Dragging && m.Hover.Part==log,"Log not held");
+            var start=m.Proposed.Point;
+            var local=log.Node.InverseTransformPoint(start);
+            var eye=game.Eye.Position;
+            float depth=Vector3.Distance(eye,m.Proposed.Direction);
+            yield return Shot("Touch");
+            InputSystem.QueueStateEvent(pointer,new MouseState {
+                position=b,delta=b-a,scroll=new Vector2(0,120)
+            }.WithButton(MouseButton.Left));
+            yield return null;
+            var goal=m.Proposed.Direction;
+            float nextDepth=Vector3.Distance(eye,goal);
+            Require(nextDepth>depth*1.1f,"Hand depth wheel");
+            float error=0;
+            for (int i=1;i<=69;i++)
+            {
+                yield return Tap(Key.Period);
+                Require(m.Dragging && m.Proposed.Target==log.Id && w.Actions.Pending==0,"Unexpected force");
+                error=Mathf.Max(error,Vector3.Distance(log.Node.TransformPoint(local),m.Proposed.Point));
+                if (i==40 || i==69) yield return Shot("Held"+i);
+            }
+            var expected=log.Node.TransformPoint(local);
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=b });
+            yield return null;
+            Require(!m.Dragging && w.Actions.Pending==1,"Release did not submit once");
+            yield return Tap(Key.Period);
+            Intervention hand=default;
+            foreach (var row in game.History.Commands) hand=row.Input;
+            error=Mathf.Max(error,Vector3.Distance(expected,hand.Point));
+            Note($"grip tick={w.Tick} log={log.Id} travel={Vector3.Distance(start,expected):F5} m maxError={error:F6} m depth={depth:F3}..{nextDepth:F3} m");
+            Require(hand.Tool==Tool.Hand && hand.Target==log.Id && hand.Direction==goal && error<.001f,
+                "Hand input and preview differ");
+            for (int i=0;i<16;i++) yield return Tap(Key.Period);
+            Require(w.Actions.Pending==0 && w.Actions.Active==0,"Pull never finished");
+            yield return Shot("Release");
         }
 
         IEnumerator FocusTrial()
