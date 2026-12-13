@@ -9,7 +9,8 @@ namespace EarthSandbox
     // for jobs, never adds CPU and GPU time. One frame may contain several steps.
     internal enum Stage
     {
-        Input, Weather, Entry, Heating, Aerosols, Heat, Erosion, Pressure, Waves, Roots, Tiles, Bed, Support, Buoyancy, Crowns, PhysX, Displacement, Contacts, Flow, Camera,
+        Input, Weather, Entry, Heating, Aerosols, Heat, Erosion, Pressure, Waves, Roots, Tiles, Bed, Support,
+        PreWater, Buoyancy, Crowns, PhysX, HullPose, Occupation, WetFace, Rest, Displacement, Contacts, Flow, Camera,
         Display, Hud,
         // A breakdown of Display. These columns are already in its total.
         Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover,

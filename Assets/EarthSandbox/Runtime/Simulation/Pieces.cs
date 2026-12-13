@@ -108,8 +108,8 @@ namespace EarthSandbox
         // The live world never converts a rigid body back to an anchored shape.
         public bool Mobile => !Removed && Body is not null;
         internal byte RestTicks;
-        internal bool CoarseContact,SampledFluid,GroupedFluid;
-        internal float WetReference;
+        internal bool CoarseContact,SampledFluid,GroupedFluid,Dormant,Reduced;
+        internal float WetReference,RestVolume;
 
         internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
             Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent,ShapeLibrary.Shape geometry)

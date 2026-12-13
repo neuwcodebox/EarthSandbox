@@ -41,6 +41,20 @@ namespace EarthSandbox
 
         // Conservative broad phase. Bound the transformed hull AND the volume
         // nodes, including the two columns used on either side of a shoreline.
+        internal bool CanReach(Piece piece)
+        {
+            var m=piece.Node.localToWorldMatrix;
+            if (!MayTouch(piece,m)) return false;
+            foreach (var v in piece.Shape.Hull)
+            {
+                var p=m.MultiplyPoint3x4(v);
+                if (!Basin.Contains(p.x,p.z)) continue;
+                var water=basin.Sample(p);
+                if (water.HasSurface && p.y<=water.Level-.008f) return true;
+            }
+            return false;
+        }
+
         bool MayTouch(Piece p, in Matrix4x4 m)
         {
             Vector3 h=p.Shape.HalfExtent;
@@ -112,10 +126,11 @@ namespace EarthSandbox
             MeasureAll(null);
         }
 
-        internal void MeasureAll(PieceStore store)
+        internal void MeasureAll(PieceStore store,FrameCosts costs=null)
         {
             if (pending.Count==0) return;
             Evaluate(true,0);
+            costs?.Mark(Stage.Occupation);
             for (int i=0;i<pending.Count;i++)
             {
                 var piece=pending[i];

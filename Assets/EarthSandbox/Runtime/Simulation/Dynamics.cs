@@ -85,6 +85,7 @@ namespace EarthSandbox
                 body.maxAngularVelocity=45;
                 body.maxDepenetrationVelocity=4.1f;
                 bool many=Load>136;
+                piece.Reduced=many;
                 body.solverIterations=many ? 5 : 10;
                 body.solverVelocityIterations=many ? 2 : 3;
                 if (many) body.sleepThreshold=.018f;
@@ -140,27 +141,53 @@ namespace EarthSandbox
             {
                 var p=moving[j];
                 if (p.Removed) continue;
-                if (p.Body.IsSleeping())
+                p.Dormant=p.Body.IsSleeping();
+                if (p.Dormant)
                 {
                     // A sleeper already displaces water. Wake on a new wet
                     // crossing, a level change, a current, or a real bed edit.
-                    if (!p.InWater && (world.Tick+p.Id)%5!=0) continue;
-                    var water=world.Basin.Sample(p.Position);
-                    if (!p.InWater && (water.Depth<.035f || water.Level<p.Position.y-.55f*p.Size.magnitude)) continue;
-                    if (p.InWater && water.Depth>.03f && water.Current.sqrMagnitude<.25f &&
-                        Mathf.Abs(water.Level-p.WetReference)<.038f) continue;
+                    if ((world.Tick+p.Id)%5!=0) continue;
+                    // A long board can have a wet end while its centre is still
+                    // over dry land. Check its bounds before ruling out a wake.
+                    if (!p.InWater && p.Submerged<=0)
+                    {
+                        if (!Water.CanReach(p)) continue;
+                    }
+                    else
+                    {
+                        var water=world.Basin.Sample(p.Position);
+                        if ((water.Depth<=.03f || water.Current.sqrMagnitude<.25f) &&
+                            Mathf.Abs(p.Submerged-p.RestVolume)<p.Volume*.039f &&
+                            Mathf.Abs(water.Level-p.WetReference)<.038f) continue;
+                    }
+                    p.Dormant=false;
                     p.Body.WakeUp();
                     p.RestTicks=0;
+                }
+                if (Load>160 && !p.Reduced)
+                {
+                    p.Body.solverIterations=5;
+                    p.Body.solverVelocityIterations=2;
+                    p.Body.sleepThreshold=.018f;
+                    p.Reduced=true;
+                }
+                else if (Load<70 && p.Reduced)
+                {
+                    p.Body.solverIterations=10;
+                    p.Body.solverVelocityIterations=3;
+                    p.Body.sleepThreshold=Physics.sleepThreshold;
+                    p.Reduced=false;
                 }
                 Awake++;
                 Water.Enqueue(p,false);
             }
+            world.Costs?.Mark(Stage.PreWater);
             Water.Apply(dt);
             world.Costs?.Mark(Stage.Buoyancy);
             for (int j=0;j<moving.Count;++j)
             {
                 var p=moving[j];
-                if (!p.Removed && p.Kind==PieceKind.Tree && !p.Body.IsSleeping()) Trees.Drag(p);
+                if (!p.Removed && p.Kind==PieceKind.Tree && !p.Dormant) Trees.Drag(p);
             }
         }
 
@@ -226,13 +253,21 @@ namespace EarthSandbox
         void Settle(Piece p)
         {
             var body=p.Body;
-            if (body.IsSleeping()) return;
+            if (body.IsSleeping())
+            {
+                if (!p.Dormant)
+                {
+                    p.WetReference=world.Basin.Sample(p.Position).Level;
+                    p.RestVolume=p.Submerged;
+                }
+                return;
+            }
             float speed=body.linearVelocity.sqrMagnitude+body.angularVelocity.sqrMagnitude*p.Size.sqrMagnitude*.25f;
             bool gentle=speed<.021f;
             if (!gentle)
             {
                 p.RestTicks=0;
-                if (p.CoarseContact && speed>7)
+                if (p.CoarseContact && speed>4)
                 {
                     p.CoarseContact=false;
                     body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
@@ -245,8 +280,9 @@ namespace EarthSandbox
                 p.CoarseContact=true;
                 body.collisionDetectionMode=CollisionDetectionMode.Discrete;
             }
-            if (p.RestTicks<45 || speed>.0064f || p.InWater && p.Density<1000) return;
-            p.WetReference=p.InWater ? world.Basin.Sample(p.Position).Level : 0;
+            if (p.RestTicks<45 || speed>.0064f || p.Submerged>p.Volume*.11f && p.Density<1000) return;
+            p.WetReference=world.Basin.Sample(p.Position).Level;
+            p.RestVolume=p.Submerged;
             body.Sleep();
         }
 
@@ -258,6 +294,13 @@ namespace EarthSandbox
             {
                 var p=moving[i];
                 if (p.Removed) continue;
+                // Waking contacts still get full recovery. A sleeping wet
+                // object continues to occupy the same pool on every step.
+                if (p.Dormant && p.Body.IsSleeping())
+                {
+                    if (p.InWater || p.Submerged>0) Water.Enqueue(p,true);
+                    continue;
+                }
                 // A fast thin body or a newly raised bed can cross the back of a triangle
                 // in one step. Recover only a centre already behind the surface.
                 Vector3 centre=p.Body.worldCenterOfMass;
@@ -279,12 +322,15 @@ namespace EarthSandbox
                 }
                 Water.Enqueue(p,true);
             }
-            Water.MeasureAll(world.Pieces);
+            world.Costs?.Mark(Stage.HullPose);
+            Water.MeasureAll(world.Pieces,world.Costs);
+            world.Costs?.Mark(Stage.WetFace);
             for (int i=0;i<n;i++)
             {
                 var p=moving[i];
-                if (!p.Removed && (Load>=160 || p.CoarseContact)) Settle(p);
+                if (!p.Removed && (Load>=160 || p.CoarseContact || p.Reduced)) Settle(p);
             }
+            world.Costs?.Mark(Stage.Rest);
             Water.Publish();
             world.Costs?.Mark(Stage.Displacement);
             for (int i=0;i<impacts.Count;i++) Resolve(impacts[i]);
