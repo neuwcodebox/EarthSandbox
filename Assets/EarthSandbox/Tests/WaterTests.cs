@@ -95,6 +95,46 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void AnOpenMouthExportsWaterAndSuspendedLoadExactlyOnce()
+        {
+            // A symmetric breach spans many rows. The open end admits waves,
+            // but incoming water must not bring the exported soil back in.
+            const int width=99, height=103;
+            using var g=new WaterGrid(width,height,.16f) { SeaBoundary=true };
+            double initialSilt=0;
+            for (int z=0,i=0;z<height;z++)
+            for (int x=0;x<width;x++,i++)
+            {
+                float floor=z==36 && Math.Abs(x-width/2)>9 ? 3 : -2.5f;
+                g.Fill(i,floor,z>36 ? 1.7f : .38f);
+                var c=g.Cells[i];
+                c.Silt=.029f*c.Depth;
+                initialSilt+=c.Silt*g.Area;
+                g.Cells[i]=c;
+            }
+            double start=g.Volume();
+            for (int t=0;t<95;t++) g.Step(Dt);
+            double finalSilt=0;
+            float asymmetry=0,least=0;
+            for (int z=0,i=0;z<height;z++)
+            for (int x=0;x<width;x++,i++)
+            {
+                var c=g.Cells[i];
+                least=Math.Min(least,Math.Min(c.Depth,c.Silt));
+                finalSilt+=g.Area*c.Silt;
+                float opposite=g.Cells[z*width+width-1-x].Depth;
+                asymmetry=Math.Max(asymmetry,Math.Abs(c.Depth-opposite));
+            }
+            Assert.Zero(least);
+            Assert.Less(g.BoundaryVolume,0);
+            Assert.Less(g.BoundarySediment,0);
+            Assert.AreEqual(start+g.BoundaryVolume,g.Volume(),.0005);
+            Assert.AreEqual(initialSilt+g.BoundarySediment,finalSilt,.00003);
+            Assert.Less(asymmetry,.0001f);
+            TestContext.WriteLine($"net {g.BoundaryVolume:F5} m³, solids {g.BoundarySediment:F6} m³, mirror {asymmetry:E3} m");
+        }
+
+        [Test]
         public void WindSetsWaveEnergyButOnlyAnOpenBoundaryCanDriveTheShore()
         {
             const int n = 120;

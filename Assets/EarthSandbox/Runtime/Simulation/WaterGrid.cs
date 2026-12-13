@@ -2,6 +2,7 @@ using System;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
 
 namespace EarthSandbox
@@ -24,10 +25,9 @@ namespace EarthSandbox
         public float Area => Spacing * Spacing;
         public NativeArray<Column> Cells;
         public NativeArray<float> Bed;
-        NativeArray<float2> limiter;
-        NativeArray<int2> bounds;
-        NativeArray<float> northSilt, seaFlux;
-        NativeArray<double> result;
+        NativeArray<float2> flux,limiter;
+        NativeArray<float> seaFlux;
+        NativeArray<double3> totals;
         public bool SeaBoundary;
         public float Friction = .055f;
         public double BoundaryVolume { get; private set; }
@@ -44,10 +44,9 @@ namespace EarthSandbox
             Cells = new NativeArray<Column>(n, Allocator.Persistent);
             Bed = new NativeArray<float>(n, Allocator.Persistent);
             limiter = new NativeArray<float2>(n, Allocator.Persistent);
-            bounds = new NativeArray<int2>(height, Allocator.Persistent);
-            northSilt = new NativeArray<float>(width, Allocator.Persistent);
+            flux = new NativeArray<float2>(n, Allocator.Persistent);
             seaFlux = new NativeArray<float>(width, Allocator.Persistent);
-            result = new NativeArray<double>(3, Allocator.Persistent);
+            totals = new NativeArray<double3>(height, Allocator.Persistent);
         }
 
         public float Surface(int i) => Bed[i] + Cells[i].Depth;
@@ -71,16 +70,47 @@ namespace EarthSandbox
         {
             // Limit the wave Courant number on each axis. Large edits may require substeps.
             int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * MaxDepth) / (.42f * Spacing)));
-            var job = new Integrate
+            var predict=new Faces
             {
-                Cells = Cells, Bed = Bed, Scale = limiter, Rows = bounds, NorthSilt = northSilt, SeaFlux = seaFlux, Result = result,
-                W = Width, H = Height, Sea = SeaBoundary, Offshore = incoming, Damping = Friction,
-                Substeps = steps, Dt = seconds / steps, Dx = Spacing
+                Cells=Cells,Bed=Bed,Flux=flux,W=Width,H=Height,
+                Damping=Friction,Dt=seconds/steps,Dx=Spacing
             };
-            job.Run();
-            BoundaryVolume += result[0] * Area;
-            BoundarySediment += result[1] * Area;
-            MaxDepth = (float)result[2];
+            var limit=new Limit
+            {
+                Cells=Cells,Bed=Bed,Flux=flux,Scale=limiter,SeaFlux=seaFlux,
+                W=Width,Sea=SeaBoundary,Offshore=incoming,Dx=Spacing,Ratio=predict.Dt/Spacing
+            };
+            var advance=new Transfer
+            {
+                Cells=Cells,Flux=flux,Scale=limiter,SeaFlux=seaFlux,
+                W=Width,Sea=SeaBoundary,Totals=totals,Ratio=limit.Ratio
+            };
+
+            // Each job index owns one complete row. A pass reads its neighbours
+            // only from arrays sealed by the preceding pass. This also lets a
+            // previously dry row receive water from either side in this step.
+            JobHandle ready=default;
+            for (int step=0;step<steps;step++)
+            {
+                advance.First=step==0;
+                if (Cells.Length<8192)
+                {
+                    predict.Run(Height);
+                    limit.Run(Height);
+                    advance.Run(Height);
+                }
+                else
+                {
+                    var faces=predict.Schedule(Height,4,ready);
+                    var factors=limit.Schedule(Height,4,faces);
+                    ready=advance.Schedule(Height,4,factors);
+                }
+            }
+            ready.Complete();
+            BoundaryVolume+=totals[0].x*Area;
+            BoundarySediment+=totals[0].y*Area;
+            MaxDepth=0;
+            for (int z=0;z<Height;z++) MaxDepth=math.max(MaxDepth,(float)totals[z].z);
             if (!math.isfinite(MaxDepth)) throw new ArithmeticException("Invalid water depth");
         }
 
@@ -88,26 +118,20 @@ namespace EarthSandbox
         {
             if (Cells.IsCreated) Cells.Dispose();
             if (Bed.IsCreated) Bed.Dispose();
-            if (bounds.IsCreated) bounds.Dispose();
+            if (flux.IsCreated) flux.Dispose();
             if (limiter.IsCreated) limiter.Dispose();
-            if (northSilt.IsCreated) northSilt.Dispose();
             if (seaFlux.IsCreated) seaFlux.Dispose();
-            if (result.IsCreated) result.Dispose();
+            if (totals.IsCreated) totals.Dispose();
         }
 
         [BurstCompile(CompileSynchronously = true)]
-        struct Integrate : IJob
+        struct Faces : IJobParallelFor
         {
-            public NativeArray<Column> Cells;
+            [ReadOnly] public NativeArray<Column> Cells;
             [ReadOnly] public NativeArray<float> Bed;
-            public NativeArray<float2> Scale;
-            public NativeArray<int2> Rows;
-            public NativeArray<float> NorthSilt, SeaFlux;
-            public NativeArray<double> Result;
-            public int W, H, Substeps;
-            public bool Sea;
-            public Swell Offshore;
-            public float Damping, Dt, Dx;
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float2> Flux;
+            public int W,H;
+            public float Damping,Dt,Dx;
 
             float Discharge(float q, float ba, float da, int neighbour)
             {
@@ -128,107 +152,112 @@ namespace EarthSandbox
                 return math.clamp(flux, -limit, limit);
             }
 
-            bool Empty(int i)
+            public void Execute(int z)
             {
-                Column c = Cells[i];
-                return c.Depth == 0 && c.X == 0 && c.Z == 0;
-            }
-
-            int2 ActiveSpan(int row)
-            {
-                var current = Rows[row];
-                var south = Rows[math.max(0, row - 1)];
-                var north = Rows[math.min(row + 1, H - 1)];
-                return new int2(math.max(0, math.min(current.x - 1, math.min(south.x, north.x))),
-                    math.min(W, math.max(current.y + 1, math.max(south.y, north.y))));
-            }
-
-            public void Execute()
-            {
-                float ratio = Dt / Dx;
-                double net = 0, sediment = 0;
-                float deepest = 0;
-                for (int step = 0; step < Substeps; ++step)
+                for (int x=0,i=z*W;x<W;x++,i++)
                 {
-                    // Include dry receiving cells; no camera or arbitrary distance threshold is involved.
-                    for (int z = 0; z < H; ++z)
-                    {
-                        int l = 0, r = W, first = z * W;
-                        if (!Sea || z != 0)
-                        {
-                            while (l < W && Empty(first + l)) ++l;
-                            while (r > 0 && Empty(first + r - 1)) --r;
-                        }
-                        Rows[z] = new int2(l, r);
-                    }
-
-                    for (int z = 0; z < H; ++z)
-                    {
-                        int2 span = ActiveSpan(z);
-                        for (int x = span.x, i = z * W + x; x < span.y; ++x, ++i)
-                        {
-                            var c = Cells[i];
-                            float floor = Bed[i];
-                            c.X = x + 1 < W ? Discharge(c.X, floor, c.Depth, i + 1) : 0;
-                            c.Z = z + 1 < H ? Discharge(c.Z, floor, c.Depth, i + W) : 0;
-                            Cells[i] = c;
-                            // West and south faces are already evaluated. Limit ALL outgoing faces together.
-                            float outflow = math.max(0, c.X) + math.max(0, c.Z);
-                            if (x != 0) outflow -= math.min(0, Cells[i - 1].X);
-                            if (z != 0) outflow -= math.min(0, Cells[i - W].Z);
-                            else if (Sea)
-                            {
-                                // Specify only the incoming characteristic. The outgoing
-                                // part (including a disturbance from inside) can escape.
-                                float xi=(x-.5f*(W-1))*Dx;
-                                float level=floor+c.Depth;
-                                SeaFlux[x]=(Offshore.Incident(xi)-level)*math.sqrt(math.max(0,-9.81f*floor));
-                                outflow -= math.min(0, SeaFlux[x]);
-                            }
-                            float scale = outflow * ratio > c.Depth ? c.Depth / (outflow * ratio) : 1;
-                            Scale[i] = new float2(scale, c.Silt > 0 && c.Depth > 0 ? c.Silt / c.Depth : 0);
-                        }
-                    }
-
-                    float eastSilt = 0;
-                    for (int z = 0; z < H; ++z)
-                    {
-                        int2 span = ActiveSpan(z);
-                        for (int x = span.x, i = z * W + x; x < span.y; ++x, ++i)
-                        {
-                            var c = Cells[i];
-                            float2 sx = Scale[c.X < 0 ? i + 1 : i];
-                            float2 sz = Scale[c.Z < 0 ? i + W : i];
-                            c.X *= sx.x;
-                            c.Z *= sz.x;
-                            float west = x == 0 ? 0 : Cells[i - 1].X;
-                            float south = z == 0 ? 0 : Cells[i - W].Z;
-                            float loadX = c.X * sx.y, loadZ = c.Z * sz.y;
-                            float incoming = (west == 0 ? 0 : eastSilt) + (south == 0 ? 0 : NorthSilt[x]);
-                            if (Sea && z == 0)
-                            {
-                                south = SeaFlux[x];
-                                if (south < 0)
-                                {
-                                    south *= Scale[i].x;
-                                    float exported = south * Scale[i].y;
-                                    incoming += exported;
-                                    sediment += ratio * exported;
-                                }
-                                net += ratio * south;
-                            }
-                            c.Silt = math.max(0, c.Silt + ratio * (incoming - loadX - loadZ));
-                            eastSilt = loadX;
-                            NorthSilt[x] = loadZ;
-                            c.Depth = math.max(0, c.Depth + ratio * ((west - c.X) + (south - c.Z)));
-                            deepest = math.max(deepest, c.Depth);
-                            Cells[i] = c;
-                        }
-                    }
+                    var c=Cells[i];
+                    float floor=Bed[i];
+                    float u=x+1<W ? Discharge(c.X,floor,c.Depth,i+1) : 0;
+                    float v=z+1<H ? Discharge(c.Z,floor,c.Depth,i+W) : 0;
+                    Flux[i]=new float2(u,v);
                 }
-                Result[0] = net;
-                Result[1] = sediment;
-                Result[2] = deepest;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Limit : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<Column> Cells;
+            [ReadOnly] public NativeArray<float> Bed;
+            [ReadOnly] public NativeArray<float2> Flux;
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float2> Scale;
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> SeaFlux;
+            public int W;
+            public bool Sea;
+            public Swell Offshore;
+            public float Dx,Ratio;
+
+            public void Execute(int z)
+            {
+                for (int x=0,i=z*W;x<W;x++,i++)
+                {
+                    var c=Cells[i];
+                    var f=Flux[i];
+                    // Limit all outward faces together, including the open coast.
+                    float outflow=math.max(0,f.x)+math.max(0,f.y);
+                    if (x!=0) outflow-=math.min(0,Flux[i-1].x);
+                    if (z!=0) outflow-=math.min(0,Flux[i-W].y);
+                    else if (Sea)
+                    {
+                        // Specify only the incoming characteristic. The outgoing
+                        // part (including a disturbance from inside) can escape.
+                        float xi=(x-.5f*(W-1))*Dx;
+                        float floor=Bed[i];
+                        float q=(Offshore.Incident(xi)-(floor+c.Depth))*math.sqrt(math.max(0,-9.81f*floor));
+                        SeaFlux[x]=q;
+                        outflow-=math.min(0,q);
+                    }
+                    float scale=outflow*Ratio>c.Depth ? c.Depth/(outflow*Ratio) : 1;
+                    Scale[i]=new float2(scale,c.Silt>0 && c.Depth>0 ? c.Silt/c.Depth : 0);
+                }
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Transfer : IJobParallelFor
+        {
+            [NativeDisableParallelForRestriction] public NativeArray<Column> Cells;
+            [ReadOnly] public NativeArray<float2> Flux,Scale;
+            [ReadOnly] public NativeArray<float> SeaFlux;
+            public NativeArray<double3> Totals;
+            public int W;
+            public bool Sea,First;
+            public float Ratio;
+
+            // Both consumers of a face use the identical upwind limiter and
+            // concentration, even when the donor is in another worker's row.
+            float2 Transport(float q,int from,int to)
+            {
+                var s=Scale[q<0 ? to : from];
+                float flow=q*s.x;
+                return new float2(flow,flow*s.y);
+            }
+
+            public void Execute(int z)
+            {
+                double3 total=First ? default : Totals[z];
+                float deepest=(float)total.z;
+                for (int x=0,i=z*W;x<W;x++,i++)
+                {
+                    var c=Cells[i];
+                    float2 f=Flux[i];
+                    float2 east=Transport(f.x,i,i+1);
+                    float2 north=Transport(f.y,i,i+W);
+                    float2 west=x==0 ? default : Transport(Flux[i-1].x,i-1,i);
+                    float2 south=z==0 ? default : Transport(Flux[i-W].y,i-W,i);
+                    float incoming=west.y+south.y;
+                    if (Sea && z==0)
+                    {
+                        south.x=SeaFlux[x];
+                        if (south.x<0)
+                        {
+                            south.x*=Scale[i].x;
+                            float exported=south.x*Scale[i].y;
+                            incoming+=exported;
+                            total.y+=Ratio*exported;
+                        }
+                        total.x+=Ratio*south.x;
+                    }
+                    c.X=east.x;
+                    c.Z=north.x;
+                    c.Silt=math.max(0,c.Silt+Ratio*(incoming-east.y-north.y));
+                    c.Depth=math.max(0,c.Depth+Ratio*((west.x-east.x)+(south.x-north.x)));
+                    deepest=math.max(deepest,c.Depth);
+                    Cells[i]=c;
+                }
+                total.z=deepest;
+                Totals[z]=total;
             }
         }
 
