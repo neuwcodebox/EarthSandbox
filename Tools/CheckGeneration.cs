@@ -172,7 +172,7 @@ public static class CheckGeneration
                 if (p.Removed || (p.Position-p.Origin).sqrMagnitude>.04f*.04f) moved++;
             }
             log.AppendLine($"{seed},{variant},{plan.Length},{w.Forest.Trees.Count},{count},{plots},{unseated},{gravel},{floaters},{buried},{gap:F5},{worst},{deep:F5},{moved},{w.Pieces.Count-count},{w.Dynamics.Awake},{w.Events.Count}");
-            File.WriteAllText("Artifacts/Initial.csv",log.ToString());
+            File.WriteAllText($"Artifacts/Initial-v{Geography.Version}.csv",log.ToString());
         }
         return log.ToString();
     }

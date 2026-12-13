@@ -1,5 +1,5 @@
 # Run in PowerShell 7 after a clean Windows x64 Player build.
-param([ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Build = 'EarthSandbox')
+param([ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Build = 'EarthSandbox-Play')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $builds = Join-Path $root 'Builds'

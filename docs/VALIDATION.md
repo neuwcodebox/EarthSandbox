@@ -173,21 +173,21 @@ Windows PowerShell에서 [CheckReopen.ps1](../Tools/CheckReopen.ps1)에 `-Editor
 
 ### 압축본과 실행 확인
 
-1. Windows x64 빌드는 새 폴더에 만든다. 이번 배포 폴더는 `Builds/EarthSandbox-Live`다. PowerShell 7에서 [PackPlayer](../Tools/PackPlayer.ps1)에 `-Build EarthSandbox-Live`를 넘기면 실행 파일과 데이터, 런타임, 고지 파일을 확인하고 README의 조작 안내를 넣는다. 디버그 기호와 Unity의 배포 제외 백업은 ZIP에서 뺀다.
+1. Windows x64 빌드는 새 폴더에 만든다. 이번 배포 폴더는 `Builds/EarthSandbox-Play`다. PowerShell 7에서 [PackPlayer](../Tools/PackPlayer.ps1)에 `-Build EarthSandbox-Play`를 넘기면 실행 파일과 데이터, 런타임, 고지 파일을 확인하고 README의 조작 안내를 넣는다. 디버그 기호와 Unity의 배포 제외 백업은 ZIP에서 뺀다.
 2. 새 `Builds/Verify-*`에 풀린 각 파일의 SHA-256을 원본과 대조한다. ZIP 옆의 `.sha256`은 압축 파일 전체의 체크섬이다. 화면에는 검증한 폴더를 대상으로 하는 [CheckPlayer](../Tools/CheckPlayer.ps1) 명령도 출력된다.
 3. 이 폴더에서 `live`로 입수와 시점 전환, 재개와 초기화를 확인한다. `works`는 지형과 부두에 다시 개입한다. 원래 빌드의 같은 입력과 사건 기록을 대조한다. 두 실행은 각각 `-Isolated`를 사용하며, 실제 마우스와 키보드를 움직이지 않는다.
 
 ### 실행본 회귀 시험
 
-PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순서대로 실행한다. [CheckRelease](../Tools/CheckRelease.ps1)는 [CheckPlayer](../Tools/CheckPlayer.ps1)로 매 조건마다 별도 데스크톱에 새 창을 띄운다. 1920×1080, 최초 시드 1729가 기준이며 실제 키보드나 시스템 포인터는 움직이지 않는다. 게임 내부 입력 장치에 상태 이벤트를 보낸다. 평소처럼 화면에 그리는 창에서 실행되며 출력 소리는 마지막에 음소거한다.
+PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순서대로 실행한다. 기존 측정 자료를 읽을 때는 `-Build EarthSandbox-Live -Group Impacts -ReportOnly`를 쓴다. [CheckRelease](../Tools/CheckRelease.ps1)는 [CheckPlayer](../Tools/CheckPlayer.ps1)로 매 조건마다 별도 데스크톱에 새 창을 띄운다. 1920×1080, 최초 시드 1729가 기준이며 실제 키보드나 시스템 포인터는 움직이지 않는다. 게임 내부 입력 장치에 상태 이벤트를 보낸다. 평소처럼 화면에 그리는 창에서 실행되며 출력 소리는 마지막에 음소거한다.
 
 ```powershell
-.\Tools\CheckRelease.ps1 -Build EarthSandbox -Group Play
-.\Tools\CheckRelease.ps1 -Build EarthSandbox -Group Performance
+.\Tools\CheckRelease.ps1 -Build EarthSandbox-Play -Group Play
+.\Tools\CheckRelease.ps1 -Build EarthSandbox-Play -Group Impacts
 ```
 
 - `Play`는 [조작](../Assets/EarthSandbox/Runtime/Observation/Playthrough.cs)에서 입력·물리·화면 상태를 검사한다. 카메라 대조 두 건의 사건과 지지 기록, 연속 8회 초기화 결과도 확인한다. `window`에서는 화면을 숨긴 상태로 초기화한 뒤 B로 바로 연 실험 창을 검사한다. `slow`에서는 수중 입수를 1/32배속으로 관찰하고 초기화한 첫 입력으로 대기 진입까지 연결한다.
-- `Performance`는 [큰 천체](PERFORMANCE.md#p8-큰-천체의-지속-부하)를 포함하고 화면을 저장하지 않고 표본 구간을 잰다. [각 구간의 프레임 시간·진행률·메모리](PERFORMANCE.md#p7-windows-배포본)를 확인한다. `-ReportOnly`를 붙이면 실행 없이 기존 파일로 다시 집계한다. 원본과 별도로 압축을 풀어 실행할 때에는 위 `-Build` 값을 검증 폴더 이름으로 바꾼다.
+- `Impacts`는 평상시, [큰 천체](PERFORMANCE.md#p8-큰-천체의-지속-부하) 네 조건과 연속 충돌, 직접 폭발 한 건과 여덟 건을 비교한다. `Performance`는 비·바람·지진·해안·화재 등으로 비교 범위를 넓힐 때 쓴다. 성능 시험은 화면을 저장하지 않고 프레임 시간과 진행률, 메모리를 잰다. `-ReportOnly`를 붙이면 실행 없이 기존 파일로 다시 집계한다. 원본과 별도로 압축을 풀어 실행할 때에는 위 `-Build` 값을 검증 폴더 이름으로 바꾼다.
 - 해상도 변경은 위 두 그룹과 분리한다. `CheckPlayer.ps1 -Build EarthSandbox -Test window -Isolated -Width 1280 -Height 720 -Label small`처럼 각 해상도를 다른 이름으로 기록한다. `-Test display -Isolated`로 창과 전체 화면을 바꾸고 마지막에 `-Test window -Isolated -DefaultSize -Label default`로 새 프로세스의 해상도를 확인한다. 화면 설정은 같은 Windows 사용자에 저장된다.
 
 ### 첫 실행본과 개선 판정
@@ -221,7 +221,7 @@ PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순�
 
 ## 직접 폭발과 연속 조작
 
-`P10Drop`의 1440×810 독립 창에서 `blastUI`로 도구와 세 슬라이더를 마우스로 조작했다. 72단계, 18 m, 3개로 58 m를 드래그했다. 86·110·134단계에 바뀐 수위 위 각각 18.000 m에서 발생했다. 정지 중 입력과 드래그 취소, X 중지, B의 수면 위 실험, 재시작을 통과했다.
+`P10Drop`의 1440×810 독립 창과 `Verify-04e6522c` 및 `Verify-5ba1f81c`의 1920×1080 창에서 `blastUI`로 도구와 세 슬라이더를 마우스로 조작했다. 72단계, 18 m, 3개로 58 m를 드래그했다. 86·110·134단계에 바뀐 수위 위 각각 18.000 m에서 발생했다. 정지 중 입력과 드래그 취소, X 중지, B의 수면 위 실험, 재시작을 통과했다.
 
 `blastHidden`, `blastAirHidden`, `blastLakeHidden`, `blastEdgeHidden`은 낙하 중부터 폭발 후 510단계까지 각각 14장을 저장한다. 1729의 첫 취락에서 규모 88, 높이 0 m에서는 땅이 7.78 m 내려가며 뜨거운 토사와 물체가 남았다. 같은 규모의 57 m 상공에서는 흰 응결이 확장되고 기류에 실려 연기가 올라가며 굴착량 0이었다. 호수 가운데 규모 66에서 물과 포말이 이동하고 물량 오차는 0.016 m³ 이내였다. 경계 안쪽 3·4 m에서도 실행했다. 감속 촬영은 정지 중 한 단계씩 진행하므로 소리와 프레임 비용은 별도 실시간 입력으로 확인한다.
 
@@ -229,6 +229,23 @@ PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순�
 
 독립 실행의 `waterViewsHidden`은 시드 1729와 4283 각각에 [입수와 대기 진입 실험](../Assets/EarthSandbox/Runtime/Interaction/Examples.cs)을 적용한다. [WaterCheck](../Assets/EarthSandbox/Runtime/Observation/WaterCheck.cs)는 매번 같은 단계를 정지한 채 비스듬히 내려다보는 화면과 물속에서 올려다보는 화면을 한 쌍으로 남긴다. 입수는 53·57·60·64·68·77·92단계, 대기 진입은 640·680·704·721·738·755·815단계다. 시드마다 호수 중심을 기준으로 시점을 옮긴다. 실제 평상시 속도는 별도로 잰다.
 
-`P11Lake`의 1440×810 창에서 56장을 확인했다. 수중 28장은 모두 수면 아래였고, 호수 중심에서 반경 10 m 밖의 수심 5 m 초과 표본에서 대기 진입 뒤 최고 마루는 기준 수위보다 3.073 m와 3.319 m 높았다. 네 실행의 유입·유출·상변화 반영 후 수량 잔차는 각각 +0.0018·+0.0225·+0.0024·+0.0395 m³였다.
+`P11Lake`와 최종 `EarthSandbox-Live`에서 1440×810 화면을 각각 56장씩 저장했다. 수중 28장은 모두 수면 아래였고, 호수 중심에서 반경 10 m 밖의 수심 5 m 초과 표본에서 대기 진입 뒤 최고 마루는 기준 수위보다 3.073 m와 3.319 m 높았다. 네 실행의 유입·유출·상변화 반영 후 수량 잔차는 각각 +0.0018·+0.0225·+0.0024·+0.0395 m³였다.
+
+기존 `Dive1729_680`에서는 바닥에 닿고도 뻗는 푸른 물막과 갈색 판처럼 보이는 먼 탁수가 수면에 걸쳐 있었다. 두 시드 모두 새 빌드의 640~815단계에서 기포는 수면 아래 남았고 680단계의 긴 막은 사라졌다. 탁한 부분 뒤로 수면의 마루가 식별됐다. 바위가 천천히 들어오는 64~77단계에서는 물막과 기포가 유지됐다. 바닥에서 피어나는 탁수의 정확한 수직 분포와 물속에서 수면을 향해 보는 굴절은 근사다.
 
 1/32배속의 `P11Grove/slow`에서는 54~68단계 사이 615프레임 중 554회에 같은 단계에서 표시 시각이 전진했다. 바위 높이의 선형 보간 기준 최대 차이는 0.0000005 m였다. `focus`는 앞서 유역 확대 후 지도 안이 된 옛 고정 좌표를 경계에서 71 m 바깥으로 옮겼다. 개입 거부 후 지상 이동, 고정·추적, 한 단계 진행과 초기화까지 다시 통과했다.
+
+## 연속 플레이 검증 영상
+
+[Film.Reactions](../Tools/Film.cs)는 에디터의 현재 시뮬레이션에서 1729번 세계를 열고 물리 단계에 맞춰 화면과 소리를 얻는다. `Builds/EarthSandbox-Live-Preview.mp4`는 1280×720, 30 fps로 429프레임, 14.300초다. 48 kHz 스테레오 음원과 영상은 같은 시각에 시작하고 끝난다. 검증을 위해 고정 간격으로 출력한 영상이므로 프레임 처리 시간은 [실제 창 시험](PERFORMANCE.md#연속-플레이-배포본)에서 읽는다.
+
+| 시작 초 | 입력과 관측 | 단계와 재생 속도 |
+|---|---|---|
+| 0.0 | 습도 89% 호수에서 흰 응결이 걷힌 뒤 물기둥이 남는다. | 2~127, ½배속 |
+| 4.2 | 최대 천체가 취락에 떨어지고 파편들이 호수와 사면에 닿는다. | 252~371, ½배속 |
+| 8.2 | 같은 곳에 접근해 회전하는 잔해와 바닥의 발광을 본다. | 374~570, 1배속 |
+| 11.5 | 새로 연 절벽에서 바위의 한쪽 면을 가열한다. | 2~168, 1배속 |
+
+## 새 세계의 초기 상태
+
+[CheckGeneration.Survey](../Tools/CheckGeneration.cs)로 1729·4283·6021·0·−1·94371을 기본, 최소, 최대, 낮은 산지와 높은 해안 비율 네 조건에서 열었다. `Artifacts/Initial-v3.csv`의 24개 실행은 530~12,669개 물체를 포함했다. 미리보기와 다른 집터, 지면에서 뜬 지지점, 5 mm 넘게 뜨거나 전부 묻힌 자갈이 없었다. 외부 입력 없는 첫 120단계에서 4 cm 넘게 움직인 물체도 없었다. 날씨와 식생을 달리하며 같은 시드를 다시 여는 `CheckGeneration.Repeat`도 통과했다.

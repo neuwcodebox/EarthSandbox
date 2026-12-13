@@ -1,15 +1,17 @@
 # Run from PowerShell 7 on Windows. Keep timing and screenshot runs separate.
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[A-Za-z0-9_-]+$')][string] $Build='EarthSandbox',
-    [ValidateSet('Performance','Play')][string] $Group='Play',
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string] $Build='EarthSandbox-Play',
+    [ValidateSet('Performance','Impacts','Play')][string] $Group='Play',
     [switch] $ReportOnly
 )
 $ErrorActionPreference='Stop'
-$timed=$Group -eq 'Performance'
+$timed=$Group -ne 'Play'
 $root=Join-Path (Split-Path -Parent $PSScriptRoot) "Artifacts/$Build"
 $player=Join-Path $PSScriptRoot 'CheckPlayer.ps1'
-$modes=if ($timed) {
+$modes=if ($Group -eq 'Impacts') {
+    'quiet maximum big bigForest bigLake burstLoad burstTrain cascade'
+} elseif ($timed) {
     'quiet mixed rock wildfire melt entry big maximum bigForest bigLake burstLoad burstTrain quake pines weather cabin storm coast'
 } else {
     'works away climate rapid live blastUI pose basin window focus cycles grip slow'
@@ -51,7 +53,7 @@ foreach ($mode in $modes.Split(' ')) {
     $memory=Import-Csv -LiteralPath (Join-Path $dir 'memory.csv')
     $ram=($memory | Measure-Object residentMiB -Maximum).Maximum
     $dedicated=($memory | Where-Object dedicatedMiB | Measure-Object dedicatedMiB -Maximum).Maximum
-    [pscustomobject]@{
+    $result=[ordered]@{
         Scene=$mode; Ticks=$timing[1]; Frames=[int]$timing[2]; Fps=[double]$timing[3]
         P99ms=[double]$timing[4]; LongestMs=[double]$timing[5]; Speed=[double]$timing[6]; Limited=[int]$timing[7]
         MainMs=[double]$device[1]; RenderMs=[double]$device[2]
@@ -59,6 +61,46 @@ foreach ($mode in $modes.Split(' ')) {
         PeakMiB=$ram; DedicatedMiB=$dedicated
         PeakAwake=[int]$peak[1]; PeakQuads=[int]$peak[2]; PeakFire=[int]$peak[3]; PeakSmoke=[int]$peak[4]
     }
+    if ($Group -eq 'Impacts' -and $mode -ne 'quiet') {
+        # Partition whole displayed frames by the last completed step.
+        # The train's first flash is 42 steps after input. Cascade starts
+        # with the same flight as maximum in the same generated world.
+        $start=[int]$timing[1].Split('.')[0]
+        if ($mode -in 'burstLoad','burstTrain') {
+            $at=$start+42
+        } else {
+            $flight=if ($mode -eq 'cascade') {
+                Get-Content -LiteralPath (Join-Path $root 'maximum/report.txt') -Raw
+            } else { $report }
+            if ($flight -notmatch 'impact=([0-9.]+)s') { throw "No arrival in $dir" }
+            $at=[int][Math]::Ceiling([double]$Matches[1]*60)
+        }
+        $before=$start
+        $span=$count=$slow=$early=0
+        $seconds=$onset=0.0
+        foreach ($f in (Import-Csv -LiteralPath $frameLog)) {
+            $tick=[int]$f.tick
+            if ($tick -ge $at) {
+                $span+=$tick-$before
+                $seconds+=[double]$f.ms/1000
+                $count++
+                $slow+=[int]$f.limited
+                if ($tick -lt $at+108) {
+                    $onset+=[double]$f.ms/1000
+                    $early++
+                }
+            }
+            $before=$tick
+        }
+        if ($onset -le 0 -or $seconds -le $onset) { throw "No impact interval in $dir" }
+        $result.ContactTick=$at
+        $result.FirstFps=[Math]::Round($early/$onset,2)
+        $result.LaterFps=[Math]::Round(($count-$early)/($seconds-$onset),2)
+        $result.ImpactFps=[Math]::Round($count/$seconds,2)
+        $result.ImpactSpeed=[Math]::Round($span/(60*$seconds),5)
+        $result.ImpactLimited=$slow
+    }
+    [pscustomobject]$result
 }
 if (!$timed) {
     $visible=(Get-FileHash -LiteralPath (Join-Path $root 'works/outcome.txt')).Hash

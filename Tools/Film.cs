@@ -98,6 +98,56 @@ public static class Film
 
     // At 30 fps a stride of one step is half speed. Mix the same interval
     // at the observer, with no dependence on the system audio output.
+    // A continuous check for the live build. The intervention and camera are
+    // set once per shot. No fixed particle positions or changes to world time.
+    public static async Task<string> Reactions()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var report=new StringBuilder();
+        var options=WorldOptions.Default;
+        options.Climate=.89f;
+        g.Generate(options);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var lake=w.Basin.Lake;
+        g.Eye.SetView(lake+new Vector3(-64,121,-111),lake+Vector3.up*18,57);
+        if (!w.Actions.Submit(new Intervention(Tool.Blast,lake,66,0)))
+            throw new Exception("Water input rejected");
+        report.AppendLine(await Clip("LiveLake",2,126,1,1280));
+
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        w=g.World;
+        var site=w.Settlement.Plots[0];
+        site.y=w.Basin.Sample(site).Level;
+        var limits=g.Input.For(Tool.Entry);
+        g.Eye.SetView(site+new Vector3(-66,113,-96),site+Vector3.up*11,58);
+        var impact=new Intervention(Tool.Entry,site,limits.Max,limits.PowerMax)
+            { Direction=Flight.Direction(Vector3.right,limits.Tilt) };
+        if (!w.Actions.Submit(impact)) throw new Exception("Entry input rejected");
+        report.AppendLine(await Clip("LiveSky",252,120,1,1280));
+        if (w.Entry.Struck==0) throw new Exception("No ground contact");
+        g.Eye.SetView(site+new Vector3(-32,51,-44),site,61);
+        report.AppendLine(await Clip("LiveDebris",374,99,2,1280));
+
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        w=g.World;
+        var target=w.Pieces.Headstone;
+        var aim=target.Position;
+        var dir=w.Basin.Lake-aim;
+        dir.y=.54f*dir.magnitude;
+        float size=Mathf.Max(target.Size.x,Mathf.Max(target.Size.y,target.Size.z));
+        var eye=aim+dir.normalized*size*1.66f;
+        eye.y=Mathf.Max(eye.y,w.Basin.Sample(eye).Level+1);
+        var face=target.Collider.ClosestPoint(eye);
+        g.Eye.SetView(eye,Vector3.Lerp(aim,face,.32f),54);
+        if (!w.Actions.Submit(new Intervention(Tool.Heat,face,1.25f,3.6f)
+            { Duration=127f/60f,Target=target.Id })) throw new Exception("Heat input rejected");
+        report.AppendLine(await Clip("LiveHeat",2,84,2,1280));
+        return report.ToString();
+    }
+
     public static async Task<string> Clip(string name,int start,int count,int stride,int width)
     {
         if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||

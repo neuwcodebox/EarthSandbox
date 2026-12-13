@@ -6,7 +6,7 @@
 
 ## Windows에서 시작하기
 
-**EarthSandbox-Windows-x64.zip**을 새 폴더에 모두 풀고 **EarthSandbox.exe**를 실행하세요. `EarthSandbox_Data`, `MonoBleedingEdge`, `D3D12` 폴더와 DLL은 실행 파일 옆에 두세요. 오른쪽 아래 설정에서 **게임 종료**를 누를 수 있습니다.
+**EarthSandbox-Play-Windows-x64.zip**을 새 폴더에 모두 풀고 **EarthSandbox.exe**를 실행하세요. `EarthSandbox_Data`, `MonoBleedingEdge`, `D3D12` 폴더와 DLL은 실행 파일 옆에 두세요. 오른쪽 아래 설정에서 **게임 종료**를 누를 수 있습니다.
 
 실행할 때마다 새 지형이 열립니다. **N**으로 다음 시드로 넘어가거나 **M**에서 시드를 직접 고를 수 있습니다. 예를 들어 1730은 삼각주, 1732는 칼데라, 1733은 군도, 1735는 층상 고원입니다. **R**은 현재 시드를 처음 상태로 되돌립니다. 화면 아래에 표시되는 기본 조작 안내는 첫 입력 후 사라집니다. 오른쪽 아래 설정에서 창 모드와 전체 화면, 해상도, 이동 속도, 감도와 음량을 조절할 수 있습니다. 이 프로젝트의 [성능 시험](docs/PERFORMANCE.md)은 RTX 3060 12GB와 1920×1080을 기준으로 합니다.
 
@@ -24,6 +24,10 @@
 - **폭발**을 선택하고 게임 내 규모(1~100), 지면이나 수면 위 높이(0~180 m), 개수(1~8개)를 맞추세요. 휠은 규모, **Shift + 휠**은 높이를 한 칸씩 바꿉니다.
 - 한 번 클릭하면 같은 지점으로 빛 구슬이 떨어집니다. 여러 개를 드래그하면 두 끝 사이를 나눠 차례로 떨어집니다. 정지 중 대기 입력은 **Esc**, 진행 중 남은 구슬은 **X**로 취소합니다.
 - **B → 수면 위 폭발**로 시작해 보세요. **M**에서 습도를 높인 뒤 새 세계를 만들고 감속하면 섬광 뒤 잠깐 팽창했다 걷히는 흰 응결 구름을 관찰하기 좋습니다. 규모는 게임 연출용 수치입니다.
+
+### 뜨거워진 지면과 물체 관찰하기
+
+**가열** 도구로 바위 한쪽을 가열해 보세요. 뜨거운 부분부터 붉게 달아오르고 더 뜨거워지면 주황색과 밝은 노란색으로 바뀝니다. 물체가 돌아갈 때도 달아오른 부분이 따라갑니다. 천체 충돌 뒤에는 빛나는 파편과 움푹 팬 바닥을 살펴보세요. 물이 밀려들면 증기가 피고 어두운 표면이 드러납니다.
 
 ## 조작
 
@@ -63,7 +67,7 @@
 
 Unity 6.7 LTS (6000.7.0f1)와 Windows 빌드 모듈을 사용합니다. `Assets/Scenes/EarthSandbox.unity`를 열어 Play를 누르세요. Windows x86-64 빌드의 씬 목록에는 이 씬을 한 개 넣습니다. 검증한 설정은 HDRP High Fidelity, DirectX 12, Mono, Development Build 해제입니다. 실행본의 `EarthSandbox_Data/StreamingAssets/Notices`에 글꼴과 녹음 자료 관련 고지가 있습니다.
 
-빌드 출력 경로를 `Builds/EarthSandbox/EarthSandbox.exe`로 지정한 뒤 PowerShell 7에서 `.\Tools\PackPlayer.ps1`을 실행하면 로컬 ZIP과 SHA-256을 만듭니다. 스크립트가 전체 파일을 [재검증](docs/VALIDATION.md#압축본과-실행-확인)한 폴더도 출력합니다. 빌드와 [관찰 영상](docs/VALIDATION.md#연속-관찰-영상)은 Git에 포함하지 않습니다.
+빌드 출력 경로를 `Builds/EarthSandbox-Play/EarthSandbox.exe`로 지정한 뒤 PowerShell 7에서 `.\Tools\PackPlayer.ps1 -Build EarthSandbox-Play`을 실행하면 로컬 ZIP과 SHA-256을 만듭니다. 스크립트가 전체 파일을 [재검증](docs/VALIDATION.md#압축본과-실행-확인)한 폴더도 출력합니다. 빌드와 [관찰 영상](docs/VALIDATION.md#연속-관찰-영상)은 Git에 포함하지 않습니다.
 
 ## 문서
 
