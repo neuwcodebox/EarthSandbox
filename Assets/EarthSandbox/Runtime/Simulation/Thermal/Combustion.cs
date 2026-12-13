@@ -135,7 +135,7 @@ namespace EarthSandbox
             {
                 origin=FireCentre(p,pos);
                 bool canopy=p.Kind==PieceKind.Tree;
-                int period=LitPieces>=480 ? 5 : 3;
+                int period=LitPieces>=400 ? 7 : LitPieces>=160 ? 5 : 3;
                 if (SpreadKey(p.Id,world.Tick,period)==0)
                 {
                     float radius=canopy ? Min(6.4f,p.Size.y*.39f) : Clamp(Pow(p.Volume,1f/3f)*1.55f,.45f,2.33f);
@@ -183,7 +183,25 @@ namespace EarthSandbox
         {
             long start=world.Costs?.Sample()??0;
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
+            // Integrate spread less often inside a large continuous fire.
+            // Individual temperatures, rain and extinction are still local.
+            int cadence=Burning>=1600 && c.Liquid<=.01f ? 3 : Burning>=800 && c.Liquid<=.01f ? 2 : 1;
             float energy=rate*elapsed;
+            if (cadence==1 || SpreadKey(i,world.Tick,cadence)==0)
+                Spread(i,p,in c,wind,speed,energy*cadence);
+            world.Costs?.Add(Stage.Spread,start);
+            int period=Active>2500 && c.Liquid>.01f ? 13 : Burning>=1600 ? 17 : Burning>=700 ? 11 : 6;
+            if (SpreadKey(i,world.Tick,period)==0)
+            {
+                Vector3 flow=new Vector3(wind.x,0,wind.y);
+                Transfer(p+Vector3.up*.65f,1.39f,energy*period*148,flow,null,c.Heat.Temperature);
+            }
+            if (c.Heat.Flame>.53f && SpreadKey(i,world.Tick,32)==0)
+                Lift(p+Vector3.up*.38f,new Vector3(wind.x,0,wind.y),-1,c.Heat.Temperature,false);
+        }
+
+        void Spread(int i,Vector3 p,in Cell c,Vector2 wind,float speed,float energy)
+        {
             Vector2 drift=wind/(1.7f+speed);
             int x=i%N,z=i/N;
             for (int v=-1;v<=1;v++)
@@ -202,15 +220,6 @@ namespace EarthSandbox
                 ref Cell r=ref Wake(n);
                 r.Energy+=HeatTransfer.Incident(energy*share*gain*120,c.Heat.Temperature,r.Heat.Temperature,r.Energy);
             }
-            world.Costs?.Add(Stage.Spread,start);
-            int period=Active>2500 && c.Liquid>.01f ? 11 : Burning>=700 ? 10 : 6;
-            if (SpreadKey(i,world.Tick,period)==0)
-            {
-                Vector3 flow=new Vector3(wind.x,0,wind.y);
-                Transfer(p+Vector3.up*.65f,1.39f,energy*period*148,flow,null,c.Heat.Temperature);
-            }
-            if (c.Heat.Flame>.53f && SpreadKey(i,world.Tick,32)==0)
-                Lift(p+Vector3.up*.38f,new Vector3(wind.x,0,wind.y),-1,c.Heat.Temperature,false);
         }
 
         void Lift(Vector3 at,Vector3 wind,int source,float heat,bool canopy)

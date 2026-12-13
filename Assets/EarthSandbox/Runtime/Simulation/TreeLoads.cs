@@ -133,7 +133,9 @@ namespace EarthSandbox
             }
             if (crowns.Length==0) return;
             var basin=world.Basin;
-            bool crowded=world.Dynamics.Load>=192;
+            // Large releases of trunks already provide moving collision
+            // bodies. Send small branch failures to the litter stream early.
+            bool crowded=world.Dynamics.Load>=112;
             new Sway {
                 Crowns=crowns.AsArray(),Severed=severed,Crowded=crowded,
                 Ground=basin.Ground,Bed=basin.Water.Bed,Cells=basin.Water.Cells,

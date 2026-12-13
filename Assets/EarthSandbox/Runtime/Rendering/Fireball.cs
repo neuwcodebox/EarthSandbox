@@ -240,7 +240,7 @@ namespace EarthSandbox
                     ray=at;
                 }
             }
-            if (entry.LightEnd>w.ScreenTime)
+            if (entry.LightEnd>w.ScreenTime && w.ScreenTime>=entry.LightStart)
             {
                 float power=(entry.LightEnd-w.ScreenTime)*9.5f;
                 if (power>light)
@@ -273,9 +273,10 @@ namespace EarthSandbox
                 up=tr.up;
                 gaze=tr.forward;
                 Train(w,now);
-                for (int j=0;j<falling.Count;j++)
+                bool finishing=w.Bursts.Fired>0 && now<w.Seconds;
+                for (int j=finishing ? -1 : 0;j<falling.Count;j++)
                 {
-                    var orb=falling[j];
+                    var orb=j<0 ? w.Bursts.Landed : falling[j];
                     if (!orb.Display(w.Basin,now,out var centre)) continue;
                     float span=1.13f+.032f*orb.Size+Min(6,Vector3.Distance(eye,centre)*.018f);
                     Flare(centre,span,.96f,orb.Id*.71f,4,Vector3.down);

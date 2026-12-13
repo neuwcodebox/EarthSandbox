@@ -15,7 +15,8 @@ namespace EarthSandbox
     {
         readonly List<Piece> stems = new List<Piece>();
         readonly List<Matrix4x4> planted = new List<Matrix4x4>();
-        readonly List<(Vector3 Centre,int Variety,Matrix4x4 Pose)> distant = new List<(Vector3,int,Matrix4x4)>();
+        readonly List<GroveBatch> distant=new List<GroveBatch>();
+        readonly Plane[] frustum=new Plane[6];
         readonly GroveBatch[] batches;
         readonly GroveBatch sprays,collars;
         readonly int firstAddition;
@@ -24,7 +25,7 @@ namespace EarthSandbox
         readonly List<Plant> nursery=new List<Plant>();
         readonly Collider[] visitors=new Collider[32];
         public float Cover { get; private set; }
-        public int Fringe => distant.Count;
+        public int Fringe { get; private set; }
         public Piece Focal { get; private set; }
 
         struct Plant
@@ -192,15 +193,35 @@ namespace EarthSandbox
             var shape=world.Basin.Shape;
             shape.Options.TreeCover=Cover;
             distant.Clear();
+            Fringe=0;
             if (Cover<=0) return;
             using var buffer=new NativeArray<Stand>(Rim.Samples*Rim.Samples,Allocator.TempJob);
             new Rim { Shape=shape, Items=buffer }.Schedule(buffer.Length,128).Complete();
-            foreach (var item in buffer)
+            // The non-interactive rim never moves between cover changes. Store
+            // its poses and shader data once in spatially coherent draw calls.
+            const int width=56;
+            var groups=new GroveBatch[Conifer.Varieties];
+            for (int top=0;top<Rim.Samples;top+=width)
+            for (int left=0;left<Rim.Samples;left+=width)
             {
-                if (item.Height<=0) continue;
-                var pose=Matrix4x4.TRS(item.Centre,Quaternion.Euler(0,item.Yaw,0),Vector3.one*item.Height);
-                distant.Add((item.Centre,item.Variety,pose));
+                System.Array.Clear(groups,0,groups.Length);
+                int end=min(top+width,Rim.Samples),right=min(left+width,Rim.Samples);
+                for (int z=top;z<end;z++)
+                for (int x=left;x<right;x++)
+                {
+                    var item=buffer[x+Rim.Samples*z];
+                    if (item.Height<=0) continue;
+                    ref var group=ref groups[item.Variety];
+                    if (group==null || group.Full)
+                    {
+                        group=new GroveBatch(batches[item.Variety+2*Conifer.Varieties]);
+                        distant.Add(group);
+                    }
+                    group.Plant(item);
+                    Fringe++;
+                }
             }
+            foreach (var group in distant) group.Seal();
         }
 
         // Only the rigid transform is immutable while a tree remains rooted.
@@ -324,13 +345,8 @@ namespace EarthSandbox
                 }
                 batches[index].Push(pose,heat,cut,pattern);
             }
-            for (int i = 0; i < distant.Count; ++i)
-            {
-                var tree = distant[i];
-                if (Outside(tree.Centre-eye,forward,cone)) continue;
-                batches[tree.Variety+2*Conifer.Varieties].Push(tree.Pose,
-                    new Vector4(0,.2f,288,1),default,new Vector4(tree.Centre.x,tree.Centre.z,0,0));
-            }
+            GeometryUtility.CalculateFrustumPlanes(camera,frustum);
+            foreach (var group in distant) group.DrawRim(frustum);
             // Short stumps have no crown and therefore aren't in the list of stems.
             for (int i=firstAddition;i<world.Pieces.Count;i++)
             {
@@ -366,6 +382,40 @@ namespace EarthSandbox
                 };
             }
 
+            public GroveBatch(GroveBatch source) : this(source.settings.material,source.mesh) { }
+
+            public bool Full => count==Capacity;
+
+            public void Plant(in Stand tree)
+            {
+                var p=tree.Centre;
+                if (count==0) settings.worldBounds=new Bounds(p,Vector3.zero);
+                else
+                {
+                    var bounds=settings.worldBounds;
+                    bounds.Encapsulate(p);
+                    settings.worldBounds=bounds;
+                }
+                poses[count]=Matrix4x4.TRS(p,Quaternion.Euler(0,tree.Yaw,0),Vector3.one*tree.Height);
+                patterns[count]=new Vector4(p.x,p.z,0,0);
+                values[count++]=new Vector4(0,.2f,288,1);
+            }
+
+            public void Seal()
+            {
+                // Include crowns, wind and near-edge shadow casters.
+                var bounds=settings.worldBounds;
+                bounds.Expand(98);
+                settings.worldBounds=bounds;
+                Apply();
+            }
+
+            public void DrawRim(Plane[] planes)
+            {
+                if (GeometryUtility.TestPlanesAABB(planes,settings.worldBounds))
+                    Graphics.RenderMeshInstanced(settings,mesh,0,poses,count);
+            }
+
             public void Push(Vector3 centre, Quaternion orientation, float length, Vector4 state,Vector4 slice,Vector4 pattern)
             {
                 Push(Matrix4x4.TRS(centre,orientation,Vector3.one*length),state,slice,pattern);
@@ -380,12 +430,17 @@ namespace EarthSandbox
                 if (count==Capacity) Flush();
             }
 
-            public void Flush()
+            void Apply()
             {
-                if (count == 0) return;
                 settings.matProps.SetVectorArray(Canopy,values);
                 settings.matProps.SetVectorArray(Cut,cuts);
                 settings.matProps.SetVectorArray(StandId,patterns);
+            }
+
+            public void Flush()
+            {
+                if (count==0) return;
+                Apply();
                 Graphics.RenderMeshInstanced(settings,mesh,0,poses,count);
                 count=0;
             }

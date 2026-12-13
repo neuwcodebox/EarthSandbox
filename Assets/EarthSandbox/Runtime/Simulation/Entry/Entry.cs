@@ -21,6 +21,7 @@ namespace EarthSandbox
         public int Dispersed { get; private set; }
         public int Split { get; private set; }
         public int Working => cavities.Count;
+        public float LightStart { get; private set; }
         public float LightEnd { get; private set; }=-100;
         public Vector3 LightAt { get; private set; }
         public float Limit { get; private set; }
@@ -193,7 +194,8 @@ namespace EarthSandbox
             strikes.Add(world.Events[world.Events.Count-1]);
             LightAt=at;
             Limit=Clamp01((Log10(energy)-6)*.2f);
-            LightEnd=world.Seconds+Limit*.32f;
+            LightStart=strikes[^1].Time;
+            LightEnd=LightStart+Limit*.32f;
         }
 
         void Water(in Crossing hit,float phase)

@@ -104,9 +104,9 @@ namespace EarthSandbox
                 // Spend new collision hulls on first failures, not on splintering splinters.
                 int load=world.Dynamics.Load;
                 if (p.Bough || p.Mass<.6f || p.Splits>=(p.Kind==PieceKind.Glass ? 3 : 2)) return false;
-                if (breaks>=(load<160 ? 7 : load<320 ? 3 : 1)) return false;
-                if (load>=160 && p.Splits>0) return false;
-                if (load>=320 && !p.Attached && p.Kind!=PieceKind.Ice) return false;
+                if (breaks>=(load<108 ? 7 : load<236 ? 3 : 1)) return false;
+                if (load>=108 && p.Splits>0) return false;
+                if (load>=236 && !p.Attached && p.Kind!=PieceKind.Ice) return false;
             }
             long start=world.Costs?.Sample()??0;
             Plane plane=Section(p,at,normal);

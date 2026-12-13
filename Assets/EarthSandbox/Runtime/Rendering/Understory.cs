@@ -80,20 +80,6 @@ namespace EarthSandbox
             }
             var b=world.Basin;
             if (Mathf.Max(Mathf.Abs(eye.x),Mathf.Abs(eye.z))>Basin.Radius+45 || eye.y-b.Height(eye.x,eye.z)>94) return;
-            if (world!=last || reference!=world.Terrain.ReferenceRevision)
-            {
-                reference=world.Terrain.ReferenceRevision;
-                initial.SetPixelData(b.Original,0);
-                initial.Apply(false,false);
-                last=world;
-                revision=-1;
-            }
-            if (revision!=world.Terrain.Revision)
-            {
-                current.SetPixelData(b.Ground,0);
-                current.Apply(false,false);
-                revision=world.Terrain.Revision;
-            }
             var forward=lens.transform.forward;
             float half=Mathf.Tan(lens.fieldOfView*Mathf.Deg2Rad*.5f);
             float cone=1f/(1+half*half*(1+lens.aspect*lens.aspect));
@@ -118,6 +104,23 @@ namespace EarthSandbox
                     if (Mathf.Abs(centre.y-b.Shape.Stage(v))<10)
                         shoals[k++]=pose;
                 }
+            }
+            // No visible roots at altitude. Keep the same near-ground field
+            // available within the 54 m range used by glass reflections.
+            if (n==0 && eye.y-b.Height(eye.x,eye.z)>63) return;
+            if (world!=last || reference!=world.Terrain.ReferenceRevision)
+            {
+                reference=world.Terrain.ReferenceRevision;
+                initial.SetPixelData(b.Original,0);
+                initial.Apply(false,false);
+                last=world;
+                revision=-1;
+            }
+            if (revision!=world.Terrain.Revision)
+            {
+                current.SetPixelData(b.Ground,0);
+                current.Apply(false,false);
+                revision=world.Terrain.Revision;
             }
             if (n>0) Graphics.RenderMeshInstanced(parameters,coarse,0,poses,n);
             if (m>0) Graphics.RenderMeshInstanced(parameters,detail,0,close,m);

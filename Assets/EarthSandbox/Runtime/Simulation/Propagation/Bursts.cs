@@ -43,6 +43,9 @@ namespace EarthSandbox
         internal readonly List<Orb> Falling=new List<Orb>(Capacity);
         readonly List<Arrival> arrivals=new List<Arrival>(Capacity);
         internal int Pending=>Falling.Count;
+        // Keep the final descending segment until the interpolated display
+        // reaches the same instant as the strike.
+        internal Orb Landed { get; private set; }
         int next;
         long last;
         public int Fired { get; private set; }
@@ -78,6 +81,7 @@ namespace EarthSandbox
             {
                 var orb=Falling[0];
                 Falling.RemoveAt(0);
+                Landed=orb;
                 Emit(world,orb);
                 Fired++;
             }

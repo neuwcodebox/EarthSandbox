@@ -88,8 +88,8 @@ namespace EarthSandbox
                 body.maxDepenetrationVelocity=4.1f;
                 bool many=Load>136;
                 piece.Reduced=many;
-                body.solverIterations=many ? 5 : 10;
-                body.solverVelocityIterations=many ? 2 : 3;
+                body.solverIterations=many ? 4 : 10;
+                body.solverVelocityIterations=many ? 1 : 3;
                 if (many) body.sleepThreshold=.018f;
                 body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
                 var reporter=piece.Node.gameObject.AddComponent<CollisionReporter>();
@@ -170,8 +170,8 @@ namespace EarthSandbox
                 }
                 if (Load>160 && !p.Reduced)
                 {
-                    p.Body.solverIterations=5;
-                    p.Body.solverVelocityIterations=2;
+                    p.Body.solverIterations=4;
+                    p.Body.solverVelocityIterations=1;
                     p.Body.sleepThreshold=.018f;
                     p.Reduced=true;
                 }
@@ -277,10 +277,19 @@ namespace EarthSandbox
                 float z=Mathf.Abs(v.x)*d.y+Mathf.Abs(v.y)*d.x;
                 speed=Mathf.Min(speed,drift+.25f*(x*x+y*y+z*z));
             }
+            // A slow fragment moves less than a fraction of its thickness in
+            // one step. Reserve swept bounds for rapid travel and rotation.
+            float width=Mathf.Min(p.Size.x,Mathf.Min(p.Size.y,p.Size.z));
+            float safe=Mathf.Min(1.44f,width*width*144);
+            if (p.Reduced && !p.CoarseContact && speed<safe && !p.Crease)
+            {
+                p.CoarseContact=true;
+                body.collisionDetectionMode=CollisionDetectionMode.Discrete;
+            }
             if (speed>=.021f)
             {
                 p.RestTicks=(byte)(speed<.059f && p.RestTicks>4 ? p.RestTicks-4 : 0);
-                if (p.CoarseContact && speed>4)
+                if (p.CoarseContact && speed>Mathf.Max(.15f,safe*2.5f))
                 {
                     p.CoarseContact=false;
                     body.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
