@@ -35,7 +35,7 @@ namespace EarthSandbox
             "구름을 놓을 지점을 고르세요   ·   X 중지",
             "가열할 재료를 고르세요   ·   X 중지",
             "냉각할 재료를 고르세요   ·   X 중지",
-            "드래그한 쪽이 역단층은 상승, 정단층은 하강",
+            "드래그한 쪽이 솟고 반대쪽이 내려갑니다",
             "드래그로 진입 방향 설정",
             "원은 섬광 크기   ·   음수는 물속 깊이"
         };
@@ -198,6 +198,8 @@ namespace EarthSandbox
                     hasVelocity=s.Speed>0;
                     advice.text=hasVelocity ? "드래그로 이동 방향 지정   ·   점선은 예상 경로" : help[(int)m.Current];
                 }
+                if (m.Current==Tool.Quake)
+                    advice.text=s.NormalFault ? "드래그한 쪽이 내려가고 반대쪽이 솟습니다" : help[(int)Tool.Quake];
                 if (m.Current==Tool.Pour)
                 {
                     float effective=m.Proposed.PourRadius;

@@ -283,6 +283,7 @@ namespace EarthSandbox
             var eye=game.Eye;
             var b=w.Basin;
             bool shock=scenario=="shock",high=scenario=="aloft",deep=scenario=="buried";
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             var at=b.Grove;
             at.y=b.Height(at.x,at.z);
             var from=at+(b.Lake-at).normalized*32;
@@ -322,7 +323,8 @@ namespace EarthSandbox
                     arrival=e.Time+Travel.AirTime(e.At,eye.Position,w.Weather);
                 }
                 if (i==movement) Note($"motion time={w.Seconds:F4} predictedAir={arrival:F4} offset={eye.Offset(0):F3}");
-                if (i is 6 or 10 or 14 or 19 or 24 or 40 or 90 || i==movement)
+                if (i is 6 or 10 or 14 or 19 or 24 or 40 or 90 || i==movement ||
+                    shock && arrival>0 && (i==movement+2 || i==movement+6))
                 {
                     yield return Shot($"Frame{i}");
                     Note($"step={i} offset={eye.Offset(0):F3} rumble={r:F4}");

@@ -245,7 +245,6 @@ namespace EarthSandbox
                     q.y=b.Sample(q).Level+.08f;
                     return q;
                 }
-                var mid=Surface(a.Point);
                 float cover=radius/(radius+a.Burial);
                 for (int j=-10;j<10;j++)
                 {
@@ -258,7 +257,9 @@ namespace EarthSandbox
                     int sign=a.NormalFault ? -j : j;
                     tint=sign>0 ? new Color(1,.61f,.16f) : new Color(.12f,.76f,1);
                     var at=Surface(a.Point+f*(j*radius*.24f));
-                    Arrow(at,at+Vector3.up*(a.Strength*sign*cover));
+                    var above=at+Vector3.up*Mathf.Max(a.Strength*cover,scale*Vector3.Distance(eye,at)*40);
+                    if (sign>0) Arrow(at,above);
+                    else Arrow(above,at);
                     for (int k=1;k<5;k++)
                         Line(Surface(a.Point+f*(j*radius*.1f*k)),Surface(a.Point+f*(j*radius*.1f*(k+1))),2);
                 }

@@ -100,6 +100,7 @@ namespace EarthSandbox
                 InputSystem.QueueStateEvent(pointer,new MouseState { position=to,delta=to-from }.WithButton(MouseButton.Left));
                 yield return null;
             }
+            if (mode=="faultUI" && from!=to) yield return Shot("Drag");
             if (cancel) yield return Tap(Key.Escape);
             InputSystem.QueueStateEvent(pointer,new MouseState { position=to });
             yield return null;

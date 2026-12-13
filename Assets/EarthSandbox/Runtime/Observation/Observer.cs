@@ -67,14 +67,16 @@ namespace EarthSandbox
             for (int i=sources.Count-1;i>=0;i--)
             {
                 var e=sources[i];
-                if (e.Depth>.02f && e.At.y<e.Surface-.02f) continue;
-                float age=world.Seconds-e.Time-Travel.AirTime(e.At,at,world.Weather);
+                if (e.Depth>.02f && e.At.y<e.Surface-.02f || e.Kind==Occurrence.Flash && e.Energy<1e8f) continue;
+                float elapsed=world.Seconds-e.Time;
+                float distance=Vector3.Distance(e.At,at);
+                float age=elapsed-Travel.AirTime(e.At,at,world.Weather);
                 if (age<0 || age>.42f) continue;
                 var delta=Quaternion.Inverse(Heading)*(e.At-at);
                 var axis=delta.normalized;
                 float size=Mathf.Max(1,e.Radius);
                 float level=Mathf.Clamp01((Mathf.Log10(Mathf.Max(1,e.Energy))-6)*.31f);
-                float gain=level*3.2f/(1+delta.magnitude/(size*6+14));
+                float gain=level*3.2f/(1+distance/(size*6+14));
                 float pulse=Mathf.Exp(-age*12)*Mathf.Cos(age*35);
                 sum+=new Vector3(-.68f-.35f*axis.y,-axis.x*.75f,axis.x*.55f+axis.z*.32f)*(gain*pulse);
             }

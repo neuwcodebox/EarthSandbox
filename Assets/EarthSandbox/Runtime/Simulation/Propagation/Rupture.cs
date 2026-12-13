@@ -56,7 +56,10 @@ namespace EarthSandbox
             float spacing=Radius/(pairs+1);
             float width=Max(12,spacing*1.4f+burial*.18f);
             float rate=Throw*Sqrt(Radius/(14*Max(.31f,Duration)))*cover;
-            float amplitude=Clamp(rate,-6,6)*Min(1,spacing/12+.35f);
+            // Disturb writes velocity over an area. Hold the per-site energy
+            // in check as that area grows, including the grid's minimum width.
+            float amplitude=Clamp(rate,-4.6f,4.6f)*Min(1,spacing/12+.35f);
+            amplitude*=Min(1,15/width);
             for (int i=-pairs;i<=pairs;i++)
             {
                 float along=i*spacing;
@@ -115,7 +118,7 @@ namespace EarthSandbox
             Radiate(w.Waves,from);
             if (Elapsed<=burial/Front) return false;
             if (Radius>80 && Elapsed<End && Elapsed-previous<dt*2.5f &&
-                Abs(Throw)*cover*(Elapsed-previous)/Duration<.4f) return false;
+                Abs(Throw)*cover*(Elapsed-previous)/Duration<.62f) return false;
             dt=Elapsed-previous;
             var low=Centre-Vector2.one*Radius;
             var high=Centre+Vector2.one*Radius;

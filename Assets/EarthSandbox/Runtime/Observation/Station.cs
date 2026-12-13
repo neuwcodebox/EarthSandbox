@@ -5,7 +5,8 @@ namespace EarthSandbox
 {
     public readonly struct Reading
     {
-        public readonly float Air, Ground, Level, Depth, Current, Bed, Celsius;
+        public readonly float Air, Ground, Shear, Level, Depth, Current, Bed, Celsius;
+        public float GroundSpeed => Mathf.Sqrt(Ground*Ground+Shear*Shear);
         public Reading(Experiment w,Vector3 at)
         {
             var water=w.Basin.Sample(at);
@@ -13,6 +14,7 @@ namespace EarthSandbox
             at.y=Bed;
             Air=w.Waves.Air.Sample(at.x,at.z);
             Ground=w.Waves.Ground.Sample(at.x,at.z);
+            Shear=w.Waves.Shear.Sample(at.x,at.z);
             Depth=water.Depth;
             Current=water.Current.magnitude;
             Level=water.Level;

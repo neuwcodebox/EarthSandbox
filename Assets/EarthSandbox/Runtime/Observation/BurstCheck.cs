@@ -24,6 +24,12 @@ namespace EarthSandbox
             yield return Shot("Fault");
             yield return Point(Tool.Quake,b.Lake,b.Lake+Vector3.right*12);
             Require(game.World.Actions.Pending==1,"Fault submitted");
+            game.View.Layer=3;
+            for (int i=1;i<=40;i++)
+            {
+                game.AdvanceOne();
+                if (i is 8 or 24 or 40) yield return Shot($"Field{i}");
+            }
         }
 
         IEnumerator BurstTrial()

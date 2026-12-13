@@ -59,7 +59,7 @@ namespace EarthSandbox
             },Card);
             measureWindow=ui.Label(span.transform,"",0,0,164,33,14,Paper,true,TextAlignmentOptions.Midline);
             graphs=Box(scopeData,"Waves",0,207,PaneWidth,307);
-            string[] titles={"공기 압력","지반 속도","수면 변화"};
+            string[] titles={"공기 압력","지반 속력","수면 변화"};
             for (int i=0;i<3;i++)
             {
                 int y=i*93;
@@ -171,7 +171,7 @@ namespace EarthSandbox
                 sectionLabel.text=$"중심    {material}      ·      바닥 변화  {r.Bed-s.Initial.Bed:+0.00;-0.00;0.00} m";
                 sectionHigh.text=$"{section.Ceiling:0} m";
                 sectionLow.text=$"{section.Floor:0} m";
-                summary.text=$"수면 변화  {Station.WaterChange(r,s.Initial):+0.000;-0.000;0.000} m      기압차  {r.Air:0.0} Pa\n지반 속도  {r.Ground:0.000} m/s      ·      중앙 점선은 관측점";
+                summary.text=$"수면 변화  {Station.WaterChange(r,s.Initial):+0.000;-0.000;0.000} m      기압차  {r.Air:0.0} Pa\nP파 {r.Ground:0.00}   S파 {r.Shear:0.00} m/s   ·   점선은 관측점";
             }
             else
             {

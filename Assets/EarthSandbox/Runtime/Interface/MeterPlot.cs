@@ -40,7 +40,7 @@ namespace EarthSandbox
         }
 
         float Value(in Reading p,in Reading initial) =>
-            channel==0 ? p.Air : channel==1 ? p.Ground : Station.WaterChange(p,initial);
+            channel==0 ? p.Air : channel==1 ? p.GroundSpeed : Station.WaterChange(p,initial);
 
         public void Graph(Experiment w,int field,int ticks,out float latest,out float peak,out long time)
         {
