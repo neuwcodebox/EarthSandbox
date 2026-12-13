@@ -21,6 +21,7 @@ namespace EarthSandbox
         public readonly Actions Actions;
         public readonly Waves Waves;
         public readonly Entry Entry;
+        internal readonly Bursts Bursts=new Bursts();
         public readonly Instruments Gauges=new Instruments();
         public readonly Dynamics Dynamics;
         public readonly Fracture Fracture;
@@ -86,6 +87,7 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Input);
             Weather.Step(tick,dt);
             Costs?.Mark(Stage.Weather);
+            Bursts.Step(this);
             Entry.Step();
             Costs?.Mark(Stage.Entry);
             Thermal.Step(tick);

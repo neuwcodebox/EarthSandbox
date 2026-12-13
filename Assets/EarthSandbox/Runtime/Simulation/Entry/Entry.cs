@@ -57,7 +57,7 @@ namespace EarthSandbox
 
         internal void Step()
         {
-            if (Path.Launched==0) return;
+            if (Path.Launched==0 && cavities.Count==0 && strikes.Count==0) return;
             const float dt=SimulationClock.StepSeconds;
             double end=world.Tick/(double)SimulationClock.Frequency;
             int open=cavities.Count;
@@ -183,10 +183,12 @@ namespace EarthSandbox
             }
         }
 
-        void Push(Vector3 at,Vector3 velocity,float radius,float energy,float phase,int id)
+        internal void Open(Excavation cavity) => cavities.Add(cavity);
+
+        internal void Push(Vector3 at,Vector3 velocity,float radius,float energy,float phase,int id,bool aerial=false)
         {
             if (energy<1e6f) return;
-            world.Events.Add(Occurrence.Strike,at,velocity,radius,energy,id,Vector3.up,phase);
+            world.Events.Add(aerial ? Occurrence.AirFlash : Occurrence.Strike,at,velocity,radius,energy,id,Vector3.up,phase);
             if (strikes.Count>=64) strikes.RemoveAt(0);
             strikes.Add(world.Events[world.Events.Count-1]);
             LightAt=at;
@@ -208,7 +210,13 @@ namespace EarthSandbox
                 id,Vector3.up,phase);
             Push(at,f.Motion,span,energy,phase,id);
             world.Thermal.Apply(at,span*.79f,1760*strength);
+            MoveWater(at,direction,span,strength);
+        }
+
+        internal void MoveWater(Vector3 at,Vector3 direction,float span,float strength)
+        {
             if (strength<.01f) return;
+            var basin=world.Basin;
             int x0=Max(-Basin.Radius+1,FloorToInt(at.x-span));
             int x1=Min(Basin.Radius-1,CeilToInt(at.x+span));
             int z0=Max(-Basin.Radius+1,FloorToInt(at.z-span));
@@ -226,7 +234,7 @@ namespace EarthSandbox
                 c.Z+=drive*(v/Max(.61f,r)+.51f*direction.z);
                 basin.Water.Cells[k]=c;
             }
-            world.Aeration.Deposit(at,span,1.38f);
+            world.Aeration.Deposit(at,span,1.38f*strength);
         }
     }
 }

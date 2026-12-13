@@ -10,9 +10,9 @@ $timed=$Group -eq 'Performance'
 $root=Join-Path (Split-Path -Parent $PSScriptRoot) "Artifacts/$Build"
 $player=Join-Path $PSScriptRoot 'CheckPlayer.ps1'
 $modes=if ($timed) {
-    'quiet mixed rock wildfire melt entry big maximum bigForest bigLake quake pines weather cabin storm coast'
+    'quiet mixed rock wildfire melt entry big maximum bigForest bigLake burstLoad burstTrain quake pines weather cabin storm coast'
 } else {
-    'works away climate rapid live pose basin window focus cycles grip slow'
+    'works away climate rapid live blastUI pose basin window focus cycles grip slow'
 }
 foreach ($mode in $modes.Split(' ')) {
     if (!$ReportOnly) {

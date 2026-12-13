@@ -157,7 +157,7 @@ namespace EarthSandbox
             scale=Mathf.Tan(lens.fieldOfView*.5f*Mathf.Deg2Rad)/Mathf.Max(1,lens.pixelHeight);
             tint = a.Tool switch
             {
-                Tool.Dig or Tool.Cut or Tool.Heat or Tool.Entry => new Color(1,.41f,.105f),
+                Tool.Dig or Tool.Cut or Tool.Heat or Tool.Entry or Tool.Blast => new Color(1,.41f,.105f),
                 Tool.Cool or Tool.Rain or Tool.Pour => new Color(.16f,.79f,1),
                 _ => new Color(.27f,1,.74f)
             };
@@ -203,6 +203,30 @@ namespace EarthSandbox
                     }
                     left=q-normal; right=q+normal; last=q;
                 }
+            }
+            else if (a.Tool==Tool.Blast)
+            {
+                var b=world.Basin;
+                int marks=a.Direction.sqrMagnitude>.01f ? a.Count : 1;
+                Vector3 last=default;
+                for (int j=0;j<marks;j++)
+                {
+                    var at=Bursts.Site(a,j);
+                    at.y=b.Sample(at).Level;
+                    var centre=at+Vector3.up*a.Strength;
+                    float size=Bursts.Width(a.Radius);
+                    Circle(b,at,MaxMark(size),0,true,true,.72f);
+                    if (a.Strength>0)
+                    {
+                        for (int n=0;n<10;n++)
+                            Line(Vector3.Lerp(at,centre,.1f*n),Vector3.Lerp(at,centre,.1f*n+.058f),1.7f,.83f);
+                        Circle(b,centre,MaxMark(size),0,false,false,.96f);
+                    }
+                    Arrow(centre+Vector3.up*(4+size*.32f),centre);
+                    if (j>0) Line(last,centre,1.4f,.61f);
+                    last=centre;
+                }
+                float MaxMark(float size) => Mathf.Max(.46f,size*.29f);
             }
             else if (a.Tool==Tool.Entry)
             {

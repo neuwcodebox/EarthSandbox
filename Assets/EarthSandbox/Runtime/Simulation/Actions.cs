@@ -5,7 +5,7 @@ namespace EarthSandbox
 {
     public enum Tool
     {
-        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry
+        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast
     }
 
     /// <summary>World-space input after picking and before a physics step. No screen or camera dependency.</summary>
@@ -18,7 +18,7 @@ namespace EarthSandbox
         public Vector3[] Path;
         public Quaternion Rotation;
         public float Radius, Strength, Duration;
-        public int Target;
+        public int Target, Count;
 
         public Intervention(Tool tool,Vector3 point,float radius,float strength=1)
         {
@@ -32,6 +32,7 @@ namespace EarthSandbox
             Strength=strength;
             Duration=1;
             Target=-1;
+            Count=1;
         }
 
         public Vector3 Size => Tool==Tool.Log ? new Vector3(.265f,2,.265f)*Radius :
@@ -43,6 +44,8 @@ namespace EarthSandbox
             {
                 if (Tool==Tool.Inspect || Radius<=0 || !float.IsFinite(Strength+Radius+Duration)) return false;
                 if (!Basin.Contains(Point.x,Point.z) || !float.IsFinite(Point.y+Direction.sqrMagnitude)) return false;
+                if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>100 || Strength<0 ||
+                    Strength>180 || !Basin.Contains(Point.x+Direction.x,Point.z+Direction.z))) return false;
                 if (Path!=null)
                     foreach (var p in Path) if (!Basin.Contains(p.x,p.z) || !float.IsFinite(p.y)) return false;
                 return true;
@@ -55,7 +58,8 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
-        int placements,scheduled,launches;
+        int placements,scheduled,launches,drops;
+        public bool CanDrop(int count) => world.Bursts.Pending+drops+count<=Bursts.Capacity;
         public bool SkyFull => world.Entry.Path.Active.Count+world.Entry.Working+launches>=FlightPath.Capacity;
         public int NextVariant => 4+(int)((unchecked((uint)world.Basin.Shape.Options.Seed)+
             (uint)(placements+scheduled))%12);
@@ -70,6 +74,11 @@ namespace EarthSandbox
         public bool Submit(Intervention action)
         {
             if (!action.Valid) return false;
+            if (action.Tool==Tool.Blast)
+            {
+                if (!CanDrop(action.Count)) return false;
+                drops+=action.Count;
+            }
             if (action.Tool==Tool.Entry)
             {
                 if (SkyFull) return false;
@@ -88,12 +97,13 @@ namespace EarthSandbox
         public void CancelPending()
         {
             waiting.Clear();
-            scheduled=launches=0;
+            scheduled=launches=drops=0;
             world.Fracture.Cancel();
         }
         public void StopSources()
         {
             running.Clear();
+            world.Bursts.Stop();
             world.Weather.State.GustTime=0;
             world.Weather.State.ShowerTime=0;
         }
@@ -167,6 +177,10 @@ namespace EarthSandbox
                 case Tool.Cool:
                     if (target!=null && !target.Removed) a.Direction=target.Node.InverseTransformPoint(at);
                     running.Add(a);
+                    break;
+                case Tool.Blast:
+                    drops-=a.Count;
+                    world.Bursts.Start(a,world.Tick);
                     break;
                 case Tool.Entry:
                     world.Entry.Launch(a);

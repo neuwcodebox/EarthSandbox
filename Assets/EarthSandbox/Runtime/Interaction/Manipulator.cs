@@ -10,7 +10,7 @@ namespace EarthSandbox
         public readonly string Name, Unit;
         public readonly float Min, Max, PowerMin, PowerMax;
         public float Radius, Power, Seconds, Tilt, Yaw, Speed;
-        public int FixedVariant=-1;
+        public int FixedVariant=-1, Count=1;
 
         public ToolSettings(string name,float size=1,float min=.5f,float max=24,float power=1,
             float low=.25f,float high=12,string unit="m",float time=1)
@@ -41,7 +41,8 @@ namespace EarthSandbox
             new ToolSettings("가열",2.5f,.4f,29,1,.065f,4,"배",4),
             new ToolSettings("냉각",2.5f,.4f,29,1,.065f,4,"배",5),
             new ToolSettings("지진",16,3,78,1.34f,.05f,5,"m",.61f),
-            new ToolSettings("천체",2,.13f,16,13,3,26,"km/s",1) { Tilt=53 }
+            new ToolSettings("천체",2,.13f,16,13,3,26,"km/s",1) { Tilt=53 },
+            new ToolSettings("폭발",42,1,100,0,0,180)
         };
     }
 
@@ -149,7 +150,7 @@ namespace EarthSandbox
 
             var box=new Bounds(new Vector3(0,45,0),new Vector3(Basin.Span,265,Basin.Span));
             if (!box.IntersectRay(ray,out float entry)) return result;
-            float stop=Mathf.Min(first,entry+680);
+            float stop=Mathf.Min(first,entry+Basin.Span*1.5f);
             for (float d=entry;d<stop;d+=.6f)
             {
                 Vector3 p=ray.GetPoint(d);
@@ -194,6 +195,12 @@ namespace EarthSandbox
                     var s=Settings;
                     if (key.altKey.isPressed) game.Eye.Lens.fieldOfView=Mathf.Clamp(game.Eye.Lens.fieldOfView/factor,16,95);
                     else if (Current==Tool.Hand && Dragging) depth=Mathf.Clamp(depth*factor,.6f,540);
+                    else if (Current==Tool.Blast)
+                    {
+                        float step=wheel>0 ? 1 : -1;
+                        if (key.shiftKey.isPressed) s.Power=Mathf.Clamp(s.Power+step,s.PowerMin,s.PowerMax);
+                        else s.Radius=Mathf.Clamp(s.Radius+step,s.Min,s.Max);
+                    }
                     else if (key.shiftKey.isPressed) s.Power=Mathf.Clamp(s.Power*factor,s.PowerMin,s.PowerMax);
                     else s.Radius=Mathf.Clamp(s.Radius*factor,s.Min,s.Max);
                 }
@@ -318,6 +325,13 @@ namespace EarthSandbox
                 case Tool.Wind:
                 case Tool.Quake:
                     a.Direction=dir.normalized;
+                    break;
+                case Tool.Blast:
+                    a.Count=s.Count;
+                    a.Point=s.Count>1 ? origin.Point : Hover.Point;
+                    a.Target=-1;
+                    a.Direction=Hover.Point-a.Point;
+                    a.Direction.y=0;
                     break;
                 case Tool.Entry:
                     a.Direction=Flight.Direction(dir,s.Tilt);

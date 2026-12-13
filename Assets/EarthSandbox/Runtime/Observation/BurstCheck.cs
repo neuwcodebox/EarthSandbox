@@ -1,0 +1,146 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.UI;
+
+namespace EarthSandbox
+{
+    internal sealed partial class PlayerCheck
+    {
+        IEnumerator BurstTrial()
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var p=w.Basin.Lake;
+            game.Eye.SetView(p+new Vector3(0,57,-82),p+Vector3.up*14,60);
+            yield return Press("Tools/Blast");
+            Require(game.Input.Current==Tool.Blast,"Blast button");
+            Fit("Tool options","Tools");
+            var sliders=Control("Tool options").GetComponentsInChildren<Slider>();
+            Require(sliders.Length==3,"Blast controls");
+            for (int i=0;i<3;i++)
+            {
+                var bar=(RectTransform)sliders[i].transform;
+                float u=i==0 ? .72f : i==1 ? .1f : 2f/7;
+                var v=bar.rect.center+Vector2.right*((u-.5f)*bar.rect.width);
+                yield return Click(RectTransformUtility.WorldToScreenPoint(null,bar.TransformPoint(v)));
+            }
+            var settings=game.Input.Settings;
+            Note($"blast settings size={settings.Radius} height={settings.Power} count={settings.Count}");
+            Require(settings.Count==3 && settings.Radius>=70 && settings.Power>=16 && settings.Power<=20,"Set blast sliders");
+            var a=p-Vector3.right*29;
+            var b=p+Vector3.right*29;
+            yield return Point(Tool.Blast,a,b,true);
+            yield return Point(Tool.Blast,a,b);
+            yield return Tap(Key.Escape);
+            Require(w.Actions.Pending==0,"Cancel drop before advancing");
+            var first=Project(a);
+            var end=Project(b);
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=first });
+            yield return null;
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=first }.WithButton(MouseButton.Left));
+            yield return null;
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=end }.WithButton(MouseButton.Left));
+            yield return Shot("Adjust");
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=end });
+            yield return null;
+            Require(w.Actions.Pending==1,"Queue drop once");
+            long start=w.Tick;
+            yield return Until(start+30);
+            Require(w.Bursts.Pending==3 && w.Bursts.Fired==0,"Flight before flash");
+            yield return Shot("Incoming");
+            yield return Until(start+100);
+            var strikes=w.Entry.Strikes;
+            Require(w.Bursts.Fired==3 && strikes.Count==3,"Three flashes");
+            for (int i=0;i<3;i++)
+            {
+                var e=strikes[i];
+                Note($"flash={i} at={e.At:F2} height={e.At.y-e.Surface:F3} tick={e.Tick} media={e.Kind}");
+                Require(Mathf.Abs(e.At.y-e.Surface-settings.Power)<.01f,"Height above local surface");
+                Require(Mathf.Abs(e.At.x-(a.x+29*i))<.13f,"Spread across stroke");
+            }
+            Require(w.Entry.Path.Launched==0 && w.Entry.Excavated==0,"Separate from space flight and bed impacts");
+            game.Input.Select(Tool.Inspect);
+            yield return Shot("Three");
+            yield return Point(Tool.Blast,p);
+            yield return Until(w.Tick+2);
+            yield return Tap(Key.X);
+            Require(w.Bursts.Pending==0,"Stop pending train");
+            yield return Until(w.Tick+65);
+            Require(w.Bursts.Fired==3,"Cancelled orbs cannot fire");
+            yield return ExampleKey(Example.Blast);
+            yield return Until(w.Tick+50);
+            Require(w.Bursts.Fired==4 && w.Entry.Strikes[^1].At.y-w.Entry.Strikes[^1].Surface<2.02f,"Water example");
+            yield return Shot("Demo");
+            yield return RestartPaused();
+            Require(game.World.Bursts.Pending==0 && game.World.Bursts.Fired==0,"No old train in a fresh world");
+        }
+
+        IEnumerator BurstFrames(string scenario)
+        {
+            game.Clock.Pause(true);
+            yield return Until(96);
+            var w=game.World;
+            var b=w.Basin;
+            bool pool=scenario=="blastLake";
+            bool sky=scenario=="blastAir";
+            bool margin=scenario=="blastEdge";
+            var site=pool ? b.Lake : margin ? new Vector3(Basin.Radius-3,0,Basin.Radius-4) :
+                w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
+            site.y=b.Sample(site).Level;
+            float height=sky ? 57 : 0;
+            float level=pool ? 66 : 88;
+            var eye=site+new Vector3(-131,80+height,-89);
+            game.Eye.SetView(eye,site+Vector3.up*(18+height*.73f),57);
+            long start=w.Tick;
+            Require(w.Actions.Submit(new Intervention(Tool.Blast,site,level,height)),"Queue blast");
+            float floor=b.Height(site.x,site.z);
+            float deepest=0,pressure=0,foam=0,water=0;
+            int awake=0,mist=0;
+            foreach (int age in new[]{-13,-1,0,3,7,12,18,26,36,55,95,180,330,510})
+            {
+                yield return Until(start+42+age);
+                if (age<0) Require(w.Bursts.Fired==0,"Early drop");
+                else Require(w.Bursts.Fired==1,"Delayed blast");
+                yield return Shot(age<0 ? $"Before{-age:00}" : $"Age{age:000}");
+                if (age==0 || age==26 || age==180 || age==510) HeatReport(age);
+                if (age<0) continue;
+                if (w.Waves.Mist.Clouds.Count>0) mist++;
+                awake=Mathf.Max(awake,w.Dynamics.Awake);
+                pressure=Mathf.Max(pressure,Mathf.Abs(w.Waves.Air.Sample(site.x,site.z)));
+                deepest=Mathf.Max(deepest,floor-b.Height(site.x,site.z));
+                if (!pool) continue;
+                for (int dz=-24;dz<=24;dz++)
+                for (int dx=-24;dx<=24;dx++)
+                {
+                    int k=Basin.Cell(site.x+dx,site.z+dz);
+                    foam=Mathf.Max(foam,w.Aeration.Foam[k]);
+                    water=Mathf.Max(water,Mathf.Abs(b.Water.Surface(k)-site.y));
+                }
+            }
+            Note($"blast {scenario} at={site:F2} pressure={pressure:F2} moved={awake} mistFrames={mist} deepest={deepest:F3} foam={foam:F2} water={water:F2} cut={w.Entry.Excavated:F1}m3 remainder={w.Entry.Fines:F5}m3");
+            if (sky) Require(w.Entry.Excavated==0,"High flash excavated soil");
+            else if (pool) Require(foam>.1f && water>.2f,"No splash");
+            else Require(deepest>1 && w.Entry.Excavated>0,"No crater");
+            Require(w.Entry.Path.Launched==0 && pressure>0 && mist>0,"Impulse without entry");
+        }
+
+        IEnumerator BurstLoad(bool train)
+        {
+            var w=game.World;
+            var p=w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : w.Basin.Grove;
+            var a=new Intervention(Tool.Blast,p,100,0);
+            if (train)
+            {
+                a.Count=Bursts.MaxCount;
+                a.Direction=Vector3.right*152;
+                a.Point-=a.Direction*.5f;
+            }
+            game.Eye.SetView(p+new Vector3(-97,87,-132),p+Vector3.up*23,61);
+            yield return Measure(180,900,()=>Require(w.Actions.Submit(a),"Blast load"));
+            Note($"blastCount={w.Bursts.Fired} cut={w.Entry.Excavated:F1}m3 remainder={w.Entry.Fines:F4}m3");
+            Require(w.Bursts.Fired==a.Count && w.Entry.Path.Launched==0,"Actual blast count");
+        }
+    }
+}

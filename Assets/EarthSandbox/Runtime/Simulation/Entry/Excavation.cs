@@ -62,17 +62,21 @@ namespace EarthSandbox
         }
 
         public Excavation(Experiment w,in Crossing hit,float width)
+            : this(w,hit.At,hit.Body.Motion.normalized,width,hit.Body.Submerged,
+                Clamp01((float)(hit.Body.Speed-490)/4200),hit.Body.Number,hit.Body.Primary) { }
+
+        internal Excavation(Experiment w,Vector3 centre,Vector3 motion,float width,bool wet,
+            float heat,int id,bool primary)
         {
-            at=hit.At;
-            submerged=hit.Body.Submerged;
-            Vector3 motion=hit.Body.Motion.normalized;
+            at=centre;
+            submerged=wet;
             forward=new Vector3(motion.x,0,motion.z);
             radius=width;
             duration=.117f+.015f*width;
             settling=.197f+.208f*Sqrt(width);
-            hot=Clamp01((float)(hit.Body.Speed-490)/4200);
-            random=new Random((uint)unchecked(1234567*hit.Body.Number+w.Basin.Shape.Options.Seed)|1u);
-            count=Clamp((int)((hit.Body.Primary ? 1.72f : .86f)*width),0,30);
+            hot=heat;
+            random=new Random((uint)unchecked(1234567*id+w.Basin.Shape.Options.Seed)|1u);
+            count=Clamp((int)((primary ? 1.72f : .86f)*width),0,30);
             try
             {
                 Survey(w);

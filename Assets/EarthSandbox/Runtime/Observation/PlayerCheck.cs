@@ -128,6 +128,7 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "blastUI":
                 case "basin":
                 case "works":
                 case "away":
@@ -143,7 +144,15 @@ namespace EarthSandbox
                 case "window":
                     yield return Interact();
                     break;
-                case "atlas": yield return Atlas(); break;
+                case "blast":
+                case "blastLake":
+                case "blastAir":
+                case "blastEdge":
+                    yield return Checked(BurstFrames(scenario)); break;
+                case "burstLoad":
+                case "burstTrain":
+                    yield return Checked(BurstLoad(scenario=="burstTrain")); break;
+                case "atlas": yield return Checked(Atlas()); break;
                 case "tour": yield return Tour(); break;
                 case "storm":
                     yield return Measure(240,1080,()=>Examples.Begin(game,Example.Storm)); break;
@@ -289,6 +298,7 @@ namespace EarthSandbox
         // Repeat the public generate, visit and rockfall paths for consecutive worlds.
         IEnumerator Atlas()
         {
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             for (int seed=1729;seed<1736;seed++)
             {
                 var options=WorldOptions.Default;
@@ -306,6 +316,7 @@ namespace EarthSandbox
                 }
                 var form=b.Shape.Form;
                 game.Eye.Visit(w,Lookout.Overview);
+                yield return null;
                 yield return Shot($"Shore{seed}");
                 game.Eye.SetView(new Vector3(0,661,-72),new Vector3(0,6,7),66);
                 yield return Shot($"Land{seed}");

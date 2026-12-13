@@ -24,14 +24,21 @@ namespace EarthSandbox
             InputSystem.QueueStateEvent(pointer,new MouseState { position=new Vector2(Screen.width*.5f,Screen.height*.5f) });
             yield return null;
             Note($"focused={Application.isFocused} frames={rendered} pointer={Mouse.current==pointer} keyboard={Keyboard.current==keys}");
-            // Stop on the first failure and issue a report even if a control is missing.
-            var todo=new Stack<IEnumerator>();
-            todo.Push(mode switch
+            yield return Checked(mode switch
             {
-                "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
+                "blastUI"=>BurstTrial(), "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(), "slow"=>SlowTrial(),
                 "cycles"=>Cycles(), "live"=>LiveTrial(), "display"=>DisplayTrial(), _=>Window()
             });
+            InputSystem.RemoveDevice(pointer);
+            InputSystem.RemoveDevice(keys);
+        }
+
+        // Report a failed nested check rather than stranding the player before quit.
+        IEnumerator Checked(IEnumerator scenario)
+        {
+            var todo=new Stack<IEnumerator>();
+            todo.Push(scenario);
             while (todo.Count!=0)
             {
                 object wait;
@@ -51,8 +58,6 @@ namespace EarthSandbox
                 yield return wait;
             }
             if (errors!=0 && rendered!=0) yield return Shot("Failure");
-            InputSystem.RemoveDevice(pointer);
-            InputSystem.RemoveDevice(keys);
         }
 
         static void Require(bool valid,string message)

@@ -36,7 +36,8 @@ namespace EarthSandbox
             "가열할 재료를 고르세요   ·   X 중지",
             "냉각할 재료를 고르세요   ·   X 중지",
             "드래그한 쪽은 융기하고 반대쪽은 내려갑니다",
-            "드래그로 진입 방향 설정"
+            "드래그로 진입 방향 설정",
+            "지면·수면 기준   ·   드래그로 여러 곳에 투하"
         };
         static readonly string[] partNames={"암괴","자갈","토사","통나무","기둥","보","판재","소나무","밑동","콘크리트","금속","유리","얼음"};
         static readonly string[] fixNames={"분리","접지","뿌리 고정","기초 고정","연결"};
@@ -93,12 +94,18 @@ namespace EarthSandbox
             int n=0;
             var kind=m.Current;
             bool placement=kind==Tool.Log || kind==Tool.Stone;
-            if (kind!=Tool.Hand)
+            if (kind==Tool.Blast)
+            {
+                parameters[n++].Bind("규모","단계",s.Min,s.Max,s.Radius,v=>s.Radius=v,true);
+                parameters[n++].Bind("폭발 높이","m",s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v,true);
+                parameters[n++].Bind("개수","개",1,Bursts.MaxCount,s.Count,v=>s.Count=(int)v,true);
+            }
+            else if (kind!=Tool.Hand)
             {
                 string name=kind==Tool.Log ? "반길이" : "반경";
                 parameters[n++].Bind(name,"m",s.Min,s.Max,s.Radius,v=>s.Radius=v);
             }
-            if (kind!=Tool.Cut)
+            if (kind!=Tool.Cut && kind!=Tool.Blast)
             {
                 string name=placement ? "낙하 높이" : kind switch
                 {

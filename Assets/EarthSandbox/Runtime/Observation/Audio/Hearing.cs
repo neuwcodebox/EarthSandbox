@@ -162,6 +162,7 @@ namespace EarthSandbox
                 case Occurrence.Exit:
                 case Occurrence.Wash: voice=Sound.Spread;gain*=.37f;break;
                 case Occurrence.Slip: voice=Sound.Low;gain*=1.23f;break;
+                case Occurrence.AirFlash:
                 case Occurrence.Strike: voice=Sound.Clap;gain*=1.27f;break;
                 case Occurrence.Passage: voice=Sound.Clap;gain*=.48f;break;
                 case Occurrence.Freeze: voice=Sound.Glass;gain*=.16f;break;
@@ -248,7 +249,7 @@ namespace EarthSandbox
             Vector3 delta=path.Start-ear;
             float distance=delta.magnitude+path.Travelled;
             bool airburst=e.Kind==Occurrence.Passage;
-            float range=airburst ? 710+Pow(e.Energy,.28f) : e.Kind==Occurrence.Strike ? 220 :
+            float range=airburst ? 710+Pow(e.Energy,.28f) : (e.Kind==Occurrence.Strike || e.Kind==Occurrence.AirFlash) ? 435 :
                 e.Kind==Occurrence.Slip ? 128 : 9+Min(49,Sqrt(e.Energy)*.037f);
             float gain=path.Weight/(1+distance/range);
             if (gain<.005f) return;

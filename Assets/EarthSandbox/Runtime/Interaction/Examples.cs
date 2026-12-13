@@ -2,13 +2,14 @@ using UnityEngine;
 
 namespace EarthSandbox
 {
-    public enum Example { Rockfall, Immersion, Pier, Storm, Flood, Wildfire, Quake, Entry }
+    public enum Example { Rockfall, Immersion, Pier, Storm, Flood, Wildfire, Quake, Entry, Blast }
 
     public static class Examples
     {
-        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑","바람을 타는 불","호수 바닥의 지진","대기 진입"};
+        public static readonly string[] Names={"절벽의 낙석","돌과 통나무","부두 지지 상실","숲을 지나는 비","강을 막는 둑","바람을 타는 불","호수 바닥의 지진","대기 진입","수면 위 폭발"};
         public static readonly string[] Commands={"암괴 아래를 깎습니다","같은 높이에서 놓습니다","한쪽 기둥 밑을 팝니다",
-            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다","숲 가장자리에 열과 바람을 줍니다","호수 밑을 어긋나게 해 파동을 일으킵니다","100 km 상공에서 호수 방향으로 진입합니다"};
+            "강수와 돌풍을 함께 줍니다","유출구 아래에 흙을 쌓습니다","숲 가장자리에 열과 바람을 줍니다","호수 밑을 어긋나게 해 파동을 일으킵니다","100 km 상공에서 호수 방향으로 진입합니다",
+            "빛 구슬을 떨어뜨려 물결과 수증기를 관찰합니다"};
 
         public static void Begin(SandboxGame game,Example example)
         {
@@ -71,6 +72,10 @@ namespace EarthSandbox
                         w.Gauges.Select(0);
                     }
                     input.Submit(new Intervention(Tool.Quake,ground,16,1.34f) { Direction=Vector3.right,Duration=.61f });
+                    break;
+                case Example.Blast:
+                    game.Eye.SetView(b.Lake+new Vector3(38,43,-83),b.Lake+Vector3.up*15,67);
+                    input.Submit(new Intervention(Tool.Blast,b.Lake,64,2));
                     break;
                 case Example.Entry:
                     game.Eye.SetView(b.Lake+new Vector3(26,4,-25),b.Lake+new Vector3(-24,33,11),77);

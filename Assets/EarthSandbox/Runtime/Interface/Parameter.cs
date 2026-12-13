@@ -22,12 +22,13 @@ namespace EarthSandbox
             slider=skin.Slider(row,"Level",6,24,width-12,0,1,0,OnChange);
         }
 
-        public void Bind(string label,string unit,float low,float high,float value,Action<float> onChange)
+        public void Bind(string label,string unit,float low,float high,float value,Action<float> onChange,bool integers=false)
         {
             row.gameObject.SetActive(true);
             title.text=label;
             units=unit;
             change=null;
+            slider.wholeNumbers=integers;
             slider.minValue=low;
             slider.maxValue=high;
             change=onChange;

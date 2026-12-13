@@ -261,6 +261,31 @@ namespace EarthSandbox
                     Restore(CabinView(world,world.Settlement.Plots[0],world.Settlement.Axes[0]));
                     Constrain(world);
                     return;
+                case Lookout.Overview when b.Shape.Form==Landform.Delta:
+                    target=Vector3.Lerp(b.Mouth,b.Outlet,.29f);
+                    eye=b.Mouth+new Vector3(79,128,-121);
+                    fov=62;
+                    break;
+                case Lookout.Overview when b.Shape.Form==Landform.Islands:
+                    target=b.Mouth+new Vector3(39,5,-85);
+                    eye=target+new Vector3(-106,83,78);
+                    fov=64;
+                    break;
+                case Lookout.Overview when b.Shape.Form==Landform.Twins:
+                    target=lake+new Vector3(.5f*(b.Shape.Radius.x+104),4,6);
+                    eye=target+new Vector3(-42,138,-166);
+                    fov=61;
+                    break;
+                case Lookout.Overview when b.Shape.Form==Landform.Caldera:
+                    target=lake+new Vector3(17,11,3);
+                    eye=lake+new Vector3(b.Shape.Radius.x*.77f,146,-b.Shape.Radius.y*.98f);
+                    fov=69;
+                    break;
+                case Lookout.Overview when b.Shape.Form==Landform.Inlets:
+                    target=lake+new Vector3(0,13,38);
+                    eye=lake+new Vector3(-7,21,-b.Shape.Radius.y*.83f);
+                    fov=60;
+                    break;
                 case Lookout.Aerial:
                     target = Vector3.Lerp(lake,b.Mouth,.41f);
                     eye = lake + new Vector3(-65,282,158);

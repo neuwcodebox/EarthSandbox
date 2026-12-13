@@ -21,7 +21,7 @@ namespace EarthSandbox
         readonly Glyph[] icons;
         readonly string[] sites={"유역 전경","절벽","부두","수중","소나무 숲","호수 유출구","하구와 바다","상공","강가 취락"};
         readonly Parameter[] weather=new Parameter[4];
-        readonly Color[] toolColours={Sea,Sea,Sun,Sun,Sun,Sun,Sun,Sea,Sea,Sea,Sun,Sea,Sun,Sun};
+        readonly Color[] toolColours={Sea,Sea,Sun,Sun,Sun,Sun,Sun,Sea,Sea,Sea,Sun,Sea,Sun,Sun,Sun};
         Tool selected=(Tool)(-1);
         Page open;
         int generation;
@@ -67,7 +67,7 @@ namespace EarthSandbox
             notice=ui.Label(status,"",0,0,342,35,14,Sun,true,TextAlignmentOptions.Midline);
             status.gameObject.SetActive(false);
 
-            int count=(int)Tool.Entry+1;
+            int count=(int)Tool.Blast+1;
             choices=new UnityEngine.UI.Button[count];
             names=new TextMeshProUGUI[count];
             icons=new Glyph[count];
@@ -248,10 +248,11 @@ namespace EarthSandbox
             clock.SetText("{0:00}:{1:00}.{2:00}",hundredths/6000,hundredths/100%60,hundredths%100);
             pause.Mark=time.Paused ? Mark.Play : Mark.Pause;
             int queue=game.World.Actions.Pending;
-            bool full=game.World.Actions.SkyFull;
+            bool blastFull=game.Input.Current==Tool.Blast && !game.World.Actions.CanDrop(game.Input.Settings.Count);
+            bool full=blastFull || game.World.Actions.SkyFull;
             bool note=queue>0 || time.Paused || time.Limited || full;
             if (note!=status.gameObject.activeSelf) status.gameObject.SetActive(note);
-            if (note) notice.text=full ? "천체 경로가 가득 찼습니다   ·   진행 후 추가" : queue>0 ? $"입력 {queue}건 대기 중   ·   진행 시 적용   /   Esc 취소" :
+            if (note) notice.text=blastFull ? "폭발 대기열이 가득 찼습니다   ·   X 중지" : full ? "천체 경로가 가득 찼습니다   ·   진행 후 추가" : queue>0 ? $"입력 {queue}건 대기 중   ·   진행 시 적용   /   Esc 취소" :
                 time.Paused ? "일시정지   ·   Space 재개   /   마침표로 한 단계" : "처리량 한도   ·   모의 속도 조절 중";
             if (shownSpeed!=time.Speed)
             {

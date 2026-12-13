@@ -23,11 +23,49 @@ namespace EarthSandbox
             {
                 var e=jets[i];
                 float age=now-e.Time;
-                if (age<0 || e.Depth>.01f && age>3.6f) continue;
+                if (age<0 || e.Kind!=Occurrence.AirFlash && e.Depth>.01f && age>3.6f) continue;
                 float d=Vector3.Distance(e.At,eye);
                 if (d>400+28*e.Radius) continue;
                 var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
-                Ejecta(e,flow.Drift(e),age,Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
+                float detail=Clamp01((50+23*e.Radius)/(d+.3f));
+                if (e.Kind==Occurrence.AirFlash) Aloft(e,flow.Drift(e),age,detail,ref r);
+                else Ejecta(e,flow.Drift(e),age,detail,ref r);
+            }
+        }
+
+        // Curl a rising volume of hot air into drifting lobes. In open air
+        // there is no column of soil or spray erupting from the flash itself.
+        void Aloft(in Signal e,Vector3 drift,float age,float detail,ref Random random)
+        {
+            float size=e.Radius;
+            float life=2.2f+Sqrt(size)*.81f;
+            if (age>life) return;
+            float f=age/life;
+            float growth=Sqrt(1-Exp(-age*3.7f));
+            int number=24+(int)(detail*Min(164,size*6));
+            float arc=age*2.3f/(1+age*.47f);
+            float lift=age*(.21f+1.52f/(1+age*.99f));
+            float flash=.45f+.025f*size;
+            for (int k=0;k<number && !Limited;k++)
+            {
+                float phase=random.NextFloat();
+                float theta=k*2.4f+.34f*phase;
+                var radial=Direction(theta);
+                float a=random.NextFloat(-PI,PI)+arc;
+                float r=random.NextFloat(.13f,.41f);
+                float d=(.52f+r*Cos(a))*(.78f+.4f*phase);
+                float y=r*Sin(a)+lift*(.38f+.54f*phase);
+                var centre=e.At+drift*(.34f+.54f*f)+size*growth*(radial*d+Vector3.up*y);
+                float width=size*growth*(.09f+phase*.17f+.39f*f);
+                float fade=Ease(age*7)*(1-Ease(f))*(1-Ease(f*1.34f-phase));
+                byte c=(byte)(74+phase*57+f*29);
+                Cloud(Medium.Smoke,centre,width,Alpha(new Color32(c,(byte)(c-5),(byte)(c-9),255),
+                    fade*.68f*Ease(age/flash*1.85f)),phase+arc*.13f);
+                if (age>flash || k%3!=0) continue;
+                var v=radial+(phase-.47f)*Vector3.up;
+                var spark=e.At+v*(size*growth*(.35f+1.25f*phase))-Vector3.up*(age*age*3.8f);
+                Streak(Medium.Spark,spark,v*size,.007f*size,
+                    Alpha(new Color32(255,142,49,255),.9f*(1-Ease(age/flash))),phase,.029f);
             }
         }
 

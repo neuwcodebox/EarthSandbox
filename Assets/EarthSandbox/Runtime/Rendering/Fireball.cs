@@ -263,13 +263,23 @@ namespace EarthSandbox
             count=0;
             float now=w.ScreenTime;
             var path=w.Entry.Path;
-            if (path.Active.Count>0 || path.WakeCount>0 && now-path.Wake(path.WakeCount-1).B.Time<40)
+            var falling=w.Bursts.Falling;
+            if (falling.Count>0 || w.Entry.Strikes.Count>0 || path.Active.Count>0 ||
+                path.WakeCount>0 && now-path.Wake(path.WakeCount-1).B.Time<40)
             {
                 var tr=lens.transform;
                 eye=tr.position;
                 right=tr.right;
                 up=tr.up;
                 gaze=tr.forward;
+                for (int j=0;j<falling.Count;j++)
+                {
+                    var orb=falling[j];
+                    if (!orb.Display(w.Basin,now,out var centre)) continue;
+                    float span=.66f+.024f*orb.Size+Min(3,Vector3.Distance(eye,centre)*.008f);
+                    Flare(centre,span,.85f,orb.Id*.71f,1,Vector3.down);
+                    Flare(centre+Vector3.up*span,span*1.25f,.23f,orb.Id*.71f,1,Vector3.down);
+                }
                 Train(w,now);
                 for (int i=0;i<path.Active.Count;i++)
                 {

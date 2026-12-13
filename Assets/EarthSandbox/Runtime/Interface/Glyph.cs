@@ -4,7 +4,7 @@ namespace EarthSandbox
 {
     internal enum Mark
     {
-        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry,
+        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast,
         World, Compass, Weather, Lab, Down, Pause, Play, Step, Prev, Next, Reset, Close, Back,
         Help, Settings, Eye, Dot, Pin, Wave, Camera, Shuffle, Check, More
     }
@@ -139,6 +139,10 @@ namespace EarthSandbox
                     break;
                 case Mark.Quake:
                     Path(2,12,6,12,9,4,12,21,15,8,17,12,22,12);break;
+                case Mark.Blast:
+                    Path(12,2,14,8,21,5,17,12,22,16,15,16,13,22,10,17,3,20,7,13,2,9,9,9,12,2);
+                    Dot(Point(12,13),1.7f);
+                    break;
                 case Mark.Entry:
                     Oval(8,16,5.5f,5.5f); Path(4,12,14,2); Path(11.5f,20,22,9); Path(13,11,21,3);
                     Dot(Point(6.6f,15),1.2f); Dot(Point(9,18),.9f); break;
