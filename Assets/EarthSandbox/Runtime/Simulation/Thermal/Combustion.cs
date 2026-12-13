@@ -164,7 +164,7 @@ namespace EarthSandbox
                 Surface(pos,.86f,power,p.Temperature);
             }
             if (p.Char!=previousChar && p.Support==Fixing.Supported) world.Dynamics.Supports.Invalidate();
-            if (!under && smoke.Count<MaxSmoke && (p.Heat.Burning || p.Char>0 || p.Steam>0))
+            if (!under && smoke.Length<MaxSmoke && (p.Heat.Burning || p.Char>0 || p.Steam>0))
             {
                 if (!p.Heat.Burning) origin=FireCentre(p,pos);
                 Emit(origin,p.Id,PlumeSize(p),p.Heat.Flame,p.Char,p.Temperature,p.Steam,p.Kind==PieceKind.Tree);

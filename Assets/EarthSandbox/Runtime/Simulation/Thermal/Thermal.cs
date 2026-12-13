@@ -59,7 +59,11 @@ namespace EarthSandbox
             for (int i=0;i<pixels.Length;i++) pixels[i]=default;
         }
 
-        public void Dispose() => Object.Destroy(state);
+        public void Dispose()
+        {
+            if (smoke.IsCreated) smoke.Dispose();
+            Object.Destroy(state);
+        }
 
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];

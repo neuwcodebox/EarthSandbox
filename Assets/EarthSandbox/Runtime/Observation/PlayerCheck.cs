@@ -457,7 +457,7 @@ namespace EarthSandbox
                 foreach (var tree in w.Forest.Trees)
                     if (tree.Attached) standing++;
                 HeatReport(age);
-                Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.Smoke.Count} sprites={game.View.Quads}");
+                Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.SmokeCount} sprites={game.View.Quads}");
                 yield return Shot($"Wide{age:0000}");
                 if (age is 15 or 55 or 150 or 360 or 780 or 1080 ||
                     humidityTest && age is 6 or 10 or 13 or 16 or 20 or 28 or 44)
@@ -564,10 +564,10 @@ namespace EarthSandbox
                 quads=Math.Max(quads,game.View.Quads);
                 var heat=w.Thermal;
                 burning=Math.Max(burning,heat.Burning+heat.LitPieces);
-                smoke=Math.Max(smoke,heat.Smoke.Count);
+                smoke=Math.Max(smoke,heat.SmokeCount);
                 row.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:F4},{2},{3},{4},{5},{6},{7},{8},{9}",
                     game.World.Tick,dt,game.Clock.Limited?1:0,w.Dynamics.Awake,game.View.Quads,
-                    heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.Smoke.Count,w.Events.Count);
+                    heat.Burning+heat.LitPieces,w.Terrain.Revision,heat.Active,heat.SmokeCount,w.Events.Count);
                 row.AppendFormat(CultureInfo.InvariantCulture,",{0},{1},{2:F4},{3:F4},{4:F4},{5:F4},{6:F4}",
                     Time.frameCount,collections-gc,probe,preCamera*1000,camera*1000,postCamera*1000,update*1000);
                 gc=collections;

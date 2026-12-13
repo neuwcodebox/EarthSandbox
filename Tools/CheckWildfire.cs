@@ -83,7 +83,7 @@ public static class CheckWildfire
                 }
                 var root=Root(w.Forest.Focal);
                 offset=offset/Mathf.Max(.01f,total)-new Vector2(root.x,root.z);
-                string state=$"t={w.Seconds:F1} active {t.Burning}/{t.LitPieces} scorched {count} mean {offset:F3} char {total:F3} cinders {t.Landed} smoke {t.Smoke.Count}";
+                string state=$"t={w.Seconds:F1} active {t.Burning}/{t.LitPieces} scorched {count} mean {offset:F3} char {total:F3} cinders {t.Landed} smoke {t.SmokeCount}";
                 sb.AppendLine($"{seed} {(pass==0 ? "preset" : pass==1 ? "manual-away" : "reverse")} {state}");
                 if (pass==1 && first!=state) throw new Exception(sb.ToString());
                 first=state;

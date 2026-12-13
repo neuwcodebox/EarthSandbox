@@ -55,18 +55,18 @@ namespace EarthSandbox
             return false;
         }
 
-        bool MayTouch(Piece p, in Matrix4x4 m)
+        bool MayTouch(Piece p, in Matrix4x4 m) => MayTouch(m,p.Shape.HalfExtent,p.Shape.Slice,basin.Water.Cells,basin.Water.Bed);
+
+        static bool MayTouch(in Matrix4x4 m, Vector3 h, Vector3 slice, Unity.Collections.NativeArray<Column> water,
+            Unity.Collections.NativeArray<float> bed)
         {
-            Vector3 h=p.Shape.HalfExtent;
             float dx=Mathf.Abs(m.m00)*h.x+Mathf.Abs(m.m01)*h.y+Mathf.Abs(m.m02)*h.z+.0005f;
             float dz=Mathf.Abs(m.m20)*h.x+Mathf.Abs(m.m21)*h.y+Mathf.Abs(m.m22)*h.z+.0005f;
             float x=m.m03+Basin.Radius, z=m.m23+Basin.Radius;
             int x0=Mathf.Max(0,Mathf.FloorToInt(x-dx)), x1=Mathf.Min(N-1,Mathf.CeilToInt(x+dx));
             int z0=Mathf.Max(0,Mathf.FloorToInt(z-dz)), z1=Mathf.Min(N-1,Mathf.CeilToInt(z+dz));
             float lower=m.m13-Mathf.Abs(m.m10)*h.x-Mathf.Abs(m.m11)*h.y-Mathf.Abs(m.m12)*h.z
-                -.5f*HeightSpan(p.Shape.Slice,m)-.001f;
-            var water=basin.Water.Cells;
-            var bed=basin.Water.Bed;
+                -.5f*HeightSpan(slice,m)-.001f;
             for (int j=z0;j<=z1;j++)
             for (int i=x0;i<=x1;i++)
             {
@@ -79,6 +79,7 @@ namespace EarthSandbox
 
         internal void Apply(float dt)
         {
+            Collect(false);
             if (pending.Count==0) return;
             Evaluate(false,dt);
             for (int i=0;i<pending.Count;i++)
@@ -128,6 +129,7 @@ namespace EarthSandbox
 
         internal void MeasureAll(PieceStore store,FrameCosts costs=null)
         {
+            Collect(true);
             if (pending.Count==0) return;
             Evaluate(true,0);
             costs?.Mark(Stage.Occupation);

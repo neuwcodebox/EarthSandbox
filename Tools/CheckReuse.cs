@@ -151,7 +151,7 @@ public static class CheckReuse
             peak=Mathf.Max(peak,p.Temperature);
             carbon=p.Char;
             if (i%4==0)
-                csv.AppendLine(FormattableString.Invariant($"{i},{p.Temperature:F4},{p.Moisture:F5},{p.Heat.Flame:F4},{p.Char:F5},{p.Fuel:F6},{w.Thermal.Burning},{w.Thermal.LitPieces},{p.Submerged:F5},{w.Thermal.Smoke.Count}"));
+                csv.AppendLine(FormattableString.Invariant($"{i},{p.Temperature:F4},{p.Moisture:F5},{p.Heat.Flame:F4},{p.Char:F5},{p.Fuel:F6},{w.Thermal.Burning},{w.Thermal.LitPieces},{p.Submerged:F5},{w.Thermal.SmokeCount}"));
             if (i%60==0) await Task.Yield();
         }
         string path=Path.Combine("Artifacts",$"Firewood{seed}_{mode}.csv");

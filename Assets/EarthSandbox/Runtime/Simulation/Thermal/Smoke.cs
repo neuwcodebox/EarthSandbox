@@ -1,4 +1,6 @@
-using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -16,13 +18,13 @@ namespace EarthSandbox
         }
 
         internal const int MaxSmoke=2048;
-        readonly List<Puff> smoke=new List<Puff>(MaxSmoke);
-        internal void CopySmoke(Puff[] target)=>smoke.CopyTo(target);
-        public IReadOnlyList<Puff> Smoke => smoke;
+        NativeList<Puff> smoke=new NativeList<Puff>(MaxSmoke,Allocator.Persistent);
+        public int SmokeCount => smoke.Length;
+        internal NativeArray<Puff> Clouds => smoke.AsArray();
 
         void Emit(Vector3 point,int id,float size,float flame,float charred,float temperature,float steam,bool crown)
         {
-            if (smoke.Count>=MaxSmoke) return;
+            if (smoke.Length>=MaxSmoke) return;
             float hot=Clamp01((temperature-336)*.0036f);
             float smoulder=hot*Clamp01(charred*6);
             float density=Max(flame,smoulder*.48f);
@@ -30,7 +32,7 @@ namespace EarthSandbox
             if (pale) density=steam;
             if (density<.05f) return;
             int interval=crown ? 2 : (size<.54f ? 4 : 5);
-            interval+=smoke.Count/570;
+            interval+=smoke.Length/570;
             if (SpreadKey(id,world.Tick,interval)!=0) return;
             uint key=unchecked((uint)(id*379+world.Tick*64743+1285));
             var r=Geography.Stream(key);
@@ -48,27 +50,40 @@ namespace EarthSandbox
 
         void CarrySmoke()
         {
-            for (int j=smoke.Count-1;j>=0;j--)
+            if (smoke.Length==0) return;
+            new Carry { Clouds=smoke,Ground=basin.Ground,Air=weather.Air }.Run();
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Carry : IJob
+        {
+            public NativeList<Puff> Clouds;
+            [ReadOnly] public NativeArray<float> Ground;
+            [ReadOnly] public NativeArray<Unity.Mathematics.float4> Air;
+
+            public void Execute()
             {
-                var s=smoke[j];
-                var air=weather.At(s.Centre);
-                s.Age+=Dt*(1+air.w*(s.Pale ? .37f : .83f));
-                if (s.Age>=s.Life)
+                for (int j=Clouds.Length-1;j>=0;j--)
                 {
-                    smoke[j]=smoke[^1];
-                    smoke.RemoveAt(smoke.Count-1);
-                    continue;
+                    var s=Clouds[j];
+                    var air=Air[Weather.Index(s.Centre.x,s.Centre.z)];
+                    s.Age+=Dt*(1+air.w*(s.Pale ? .37f : .83f));
+                    if (s.Age>=s.Life)
+                    {
+                        Clouds.RemoveAtSwapBack(j);
+                        continue;
+                    }
+                    float f=s.Age/s.Life;
+                    float rise=s.Pale ? .83f : 1.41f+s.Width*.49f;
+                    float phase=37*s.Seed+s.Age*1.67f;
+                    Vector3 eddy=new Vector3(Sin(phase),Cos(phase*.93f),Cos(phase*.77f));
+                    var velocity=new Vector3(air.x,0,air.y)*(.41f+f*.43f)+Vector3.up*rise*(1-.68f*f);
+                    velocity+=eddy*(.47f+.84f*f);
+                    s.Velocity=Vector3.Lerp(s.Velocity,velocity,Dt*1.43f);
+                    s.Centre+=s.Velocity*Dt;
+                    s.Centre.y=Max(s.Centre.y,Basin.TerrainAt(Ground,s.Centre.x,s.Centre.z)+.08f);
+                    Clouds[j]=s;
                 }
-                float f=s.Age/s.Life;
-                float rise=s.Pale ? .83f : 1.41f+s.Width*.49f;
-                float phase=37*s.Seed+s.Age*1.67f;
-                Vector3 eddy=new Vector3(Sin(phase),Cos(phase*.93f),Cos(phase*.77f));
-                var velocity=new Vector3(air.x,0,air.y)*(.41f+f*.43f)+Vector3.up*rise*(1-.68f*f);
-                velocity+=eddy*(.47f+.84f*f);
-                s.Velocity=Vector3.Lerp(s.Velocity,velocity,Dt*1.43f);
-                s.Centre+=s.Velocity*Dt;
-                s.Centre.y=Max(s.Centre.y,basin.Height(s.Centre.x,s.Centre.z)+.08f);
-                smoke[j]=s;
             }
         }
     }

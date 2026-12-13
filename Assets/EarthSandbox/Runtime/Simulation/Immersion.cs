@@ -37,6 +37,16 @@ namespace EarthSandbox
             public float Material;
         }
 
+        struct Extent
+        {
+            public Matrix4x4 Pose;
+            public Vector3 Half,Slice;
+            public bool WasWet;
+        }
+
+        readonly List<Piece> candidates=new List<Piece>();
+        NativeList<Extent> bounds;
+        NativeList<int> close;
         readonly List<Piece> pending=new List<Piece>();
         readonly Dictionary<ShapeLibrary.Shape,Range> locations=new Dictionary<ShapeLibrary.Shape,Range>();
         readonly Dictionary<ShapeLibrary.Shape,Range> reduced=new Dictionary<ShapeLibrary.Shape,Range>();
@@ -51,6 +61,8 @@ namespace EarthSandbox
         void Allocate()
         {
             kernel=new NativeArray<float>(Width*Width+2*Width,Allocator.Persistent);
+            bounds=new NativeList<Extent>(128,Allocator.Persistent);
+            close=new NativeList<int>(128,Allocator.Persistent);
             inputs=new NativeList<HullState>(64,Allocator.Persistent);
             results=new NativeList<Result>(64,Allocator.Persistent);
             nodes=new NativeList<Vector4>(8192,Allocator.Persistent);
@@ -61,6 +73,8 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (bounds.IsCreated) bounds.Dispose();
+            if (close.IsCreated) close.Dispose();
             if (nodes.IsCreated) nodes.Dispose();
             if (widths.IsCreated) widths.Dispose();
             if (inputs.IsCreated) inputs.Dispose();
@@ -127,10 +141,54 @@ namespace EarthSandbox
             return range;
         }
 
+        // Cull dry bodies as one batch. Collect velocities and the integration
+        // lattice only for the survivors, retaining their original order.
+        [BurstCompile(CompileSynchronously=true)]
+        struct Cull : IJob
+        {
+            [ReadOnly] public NativeArray<Extent> Bounds;
+            [ReadOnly] public NativeArray<Column> Water;
+            [ReadOnly] public NativeArray<float> Bed;
+            public NativeList<int> Close;
+            public void Execute()
+            {
+                for (int i=0;i<Bounds.Length;i++)
+                {
+                    var b=Bounds[i];
+                    if (b.WasWet || MayTouch(b.Pose,b.Half,b.Slice,Water,Bed)) Close.Add(i);
+                }
+            }
+        }
+
         internal void Enqueue(Piece piece,bool measure)
         {
             var pose=piece.Node.localToWorldMatrix;
-            if ((!measure || !piece.InWater && piece.Submerged==0) && !MayTouch(piece,pose)) return;
+            bool wet=measure && (piece.InWater || piece.Submerged!=0);
+            if (!Crowded)
+            {
+                if (wet || MayTouch(piece,pose)) EnqueueWet(piece,measure,pose);
+                return;
+            }
+            bounds.Add(new Extent { Pose=pose,Half=piece.Shape.HalfExtent,Slice=piece.Shape.Slice,WasWet=wet });
+            candidates.Add(piece);
+        }
+
+        void Collect(bool measure)
+        {
+            if (candidates.Count==0) return;
+            close.Clear();
+            new Cull { Bounds=bounds.AsArray(),Water=basin.Water.Cells,Bed=basin.Water.Bed,Close=close }.Run();
+            for (int i=0;i<close.Length;i++)
+            {
+                int j=close[i];
+                EnqueueWet(candidates[j],measure,bounds[j].Pose);
+            }
+            bounds.Clear();
+            candidates.Clear();
+        }
+
+        void EnqueueWet(Piece piece,bool measure,in Matrix4x4 pose)
+        {
             var shape=piece.Shape;
             if (!piece.SampledFluid)
             {

@@ -140,6 +140,87 @@ public static class CheckRevisions
         return result;
     }
 
+    // Release a patch of stones through the normal tool queue. Once it has
+    // settled under water, lift one piece clear, let it fall again, and check
+    // that the remaining bodies still displace water even when sleeping.
+    public static async Task<string> Gravel()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var log=new StringBuilder();
+        foreach (int seed in new[]{1729,4283})
+        {
+            var opt=WorldOptions.Default;
+            opt.Seed=seed;
+            g.Generate(opt);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var b=w.Basin;
+            double volume=b.Water.Volume();
+            var source=b.Lake;
+            for (int j=-7;j<=7;j++)
+            for (int i=-7;i<=7;i++)
+            {
+                if (i*i+j*j<4) continue;
+                var at=source+new Vector3(i*.83f,3.5f+.015f*i*j,j*.83f);
+                w.Actions.Submit(new Intervention(Tool.Stone,at,.18f));
+            }
+            w.Actions.Submit(new Intervention(Tool.Stone,source+Vector3.up*3.1f,.34f));
+            g.AdvanceOne();
+            var stone=w.Actions.LastPlacement;
+            int peak=0,entry=0,next=0,bed=0,rest=0;
+            double displaced=0,maxDiff=0;
+            float lift=0;
+            for (int tick=2;tick<=780;tick++)
+            {
+                if (tick==420)
+                {
+                    var pos=stone.Position;
+                    pos.y=b.Sample(pos).Level+2.1f;
+                    w.Actions.Submit(new Intervention(Tool.Hand,stone.Position,.3f,2)
+                        { Target=stone.Id,Direction=pos,Duration=1.35f });
+                }
+                int prior=w.Events.Count;
+                g.AdvanceOne();
+                peak=Math.Max(peak,w.Dynamics.Awake);
+                if (stone.Removed || !float.IsFinite(stone.Position.sqrMagnitude))
+                    throw new Exception("Lost the lifted stone");
+                for (int n=prior;n<w.Events.Count;n++)
+                {
+                    var e=w.Events[n];
+                    if (e.Source!=stone.Id) continue;
+                    if (e.Kind==Occurrence.Entry)
+                    {
+                        if (entry==0) entry=tick;
+                        if (tick>502 && next==0) next=tick;
+                    }
+                    if (e.Kind==Occurrence.BedHit && bed==0) bed=tick;
+                }
+                if (tick>=420 && tick<=502)
+                    lift=Mathf.Max(lift,stone.Position.y-b.Sample(stone.Position).Level);
+                if (tick%15!=0) continue;
+                double sum=0;
+                int asleep=0;
+                foreach (var p in w.Dynamics.Bodies)
+                {
+                    if (p.Removed || !p.Mobile || p.Submerged<=0) continue;
+                    sum+=p.Submerged;
+                    if (p.Body.IsSleeping()) asleep++;
+                }
+                maxDiff=Math.Max(maxDiff,Math.Abs(sum-w.Dynamics.Water.Displacement));
+                rest=Math.Max(rest,asleep);
+                displaced=Math.Max(displaced,sum);
+                if (tick%60==0) await Task.Yield();
+            }
+            double residual=b.Water.Volume()-volume+w.Thermal.HeldWater-b.SpringVolume-
+                b.Water.BoundaryVolume-w.Weather.RainVolume-w.Actions.WaterAdded;
+            log.AppendLine($"{seed} gravel awake {peak} resting wet {rest} entries {entry}/{next} bed {bed} lift {lift:F2}m peak {displaced:F3}m3 occupancy error {maxDiff:F6} water {residual:F4}");
+            if (peak<180 || rest==0 || entry==0 || bed<entry || bed>=420 || lift<.9f || next==0 ||
+                displaced<.1 || maxDiff>.002 || Math.Abs(residual)>.35)
+                throw new Exception(log.ToString());
+        }
+        return log.ToString();
+    }
+
     public static string Replant()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

@@ -25,16 +25,13 @@ namespace EarthSandbox
         }
 
         NativeList<FlameSource> emitters;
-        NativeArray<Thermal.Puff> clouds;
         NativeArray<Vector4> lampData;
         NativeArray<float> scores;
         NativeReference<Unity.Mathematics.int2> fireCount;
-        readonly Thermal.Puff[] cloudCopy=new Thermal.Puff[Thermal.MaxSmoke];
 
         void AllocateFire()
         {
             emitters=new NativeList<FlameSource>(256,Allocator.Persistent);
-            clouds=new NativeArray<Thermal.Puff>(Thermal.MaxSmoke,Allocator.Persistent);
             lampData=new NativeArray<Vector4>(Lamps,Allocator.Persistent);
             scores=new NativeArray<float>(Lamps,Allocator.Persistent);
             fireCount=new NativeReference<Unity.Mathematics.int2>(Allocator.Persistent);
@@ -43,7 +40,6 @@ namespace EarthSandbox
         void DisposeFire()
         {
             emitters.Dispose();
-            clouds.Dispose();
             lampData.Dispose();
             scores.Dispose();
             fireCount.Dispose();
@@ -79,12 +75,7 @@ namespace EarthSandbox
                     Glow=Clamp01(c.Liquid*5)*(.26f+c.Exposed*1.9f)
                 });
             }
-            int count=submerged ? 0 : t.Smoke.Count;
-            if (count>0)
-            {
-                t.CopySmoke(cloudCopy);
-                NativeArray<Thermal.Puff>.Copy(cloudCopy,clouds,count);
-            }
+            int count=submerged ? 0 : t.SmokeCount;
             int lights=0;
             if (emitters.Length>0 || count>0)
             {
@@ -92,7 +83,7 @@ namespace EarthSandbox
                 new FireJob {
                     batch=batch,time=w.ScreenTime,next=next,Result=fireCount,
                     lightSources=lampData,importance=scores,SmokeCount=count,
-                    Sources=emitters.AsArray(),Puffs=clouds,Ground=w.Basin.Ground,Air=w.Weather.Air,
+                    Sources=emitters.AsArray(),Puffs=t.Clouds,Ground=w.Basin.Ground,Air=w.Weather.Air,
                     Vertical=vertical,Horizontal=vertical*camera.aspect
                 }.Run();
                 var result=fireCount.Value;

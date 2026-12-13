@@ -67,7 +67,7 @@ public static class CheckExamples
             Volume=w.Basin.Water.Volume();
             Occupied=w.Dynamics.Water.Displacement;
             HeatWater=w.Thermal.HeldWater;
-            Smoke=w.Thermal.Smoke.Count;
+            Smoke=w.Thermal.SmokeCount;
             Heated=w.Thermal.Heated.Count;
             Marks=w.Thermal.Marks.Count;
             Burning=w.Thermal.Burning;
@@ -101,7 +101,7 @@ public static class CheckExamples
         {
             if (Tick!=w.Tick || w.Events.Count!=Signals) throw new Exception($"time/events {Tick} / {w.Tick} : {Signals} / {w.Events.Count}");
             if (w.Forest.Cover!=Cover || !Weather.Equals(w.Weather.State)) throw new Exception("forest/weather "+Tick);
-            if (w.Thermal.Burning!=Burning || w.Thermal.Smoke.Count!=Smoke || w.Thermal.Heated.Count!=Heated ||
+            if (w.Thermal.Burning!=Burning || w.Thermal.SmokeCount!=Smoke || w.Thermal.Heated.Count!=Heated ||
                 w.Thermal.Marks.Count!=Marks || w.Thermal.HeldWater!=HeatWater) throw new Exception("heat "+Tick);
             if (Entry!=w.Entry.Struck || Flight!=w.Entry.Path.WakeCount || Crossed!=w.Entry.Crossed ||
                 Airborne!=w.Entry.Path.Active.Count || Working!=w.Entry.Working) throw new Exception("flight "+Tick);
