@@ -58,6 +58,8 @@ namespace EarthSandbox
             return piece;
         }
 
+        internal const float Damping=.012f;
+
         public void Release(Piece piece,Vector3 velocity=default,Vector3 spin=default)
         {
             if (piece==null || piece.Removed || piece.Mobile) return;
@@ -72,7 +74,7 @@ namespace EarthSandbox
                 piece.Collider.sharedMaterial = piece.Kind==PieceKind.Ice ? ice : piece.Wood ? wood : rock;
                 body.mass=Mathf.Max(.005f,piece.Mass);
                 body.centerOfMass=Vector3.Scale(piece.Shape.Centroid,piece.Size);
-                body.linearDamping=.012f;
+                body.linearDamping=Damping;
                 body.angularDamping=.126f;
                 body.maxAngularVelocity=45;
                 body.maxDepenetrationVelocity=4.1f;

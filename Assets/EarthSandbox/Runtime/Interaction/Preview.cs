@@ -85,6 +85,44 @@ namespace EarthSandbox
             foreach (int n in shape.Faces) triangles.Add(n+start);
         }
 
+        // Free flight of the centre until a first obstacle or waterline.
+        // This guide is never used to advance the body or resolve contacts.
+        void Trajectory(Experiment world,Intervention a)
+        {
+            var p=a.Point;
+            var v=a.Direction;
+            float height=p.y;
+            for (int j=0;j<72;j++)
+            {
+                const float dt=SimulationClock.StepSeconds;
+                var next=p;
+                for (int step=0;step<5;step++)
+                {
+                    v=(v+Physics.gravity*dt)*(1-Dynamics.Damping*dt);
+                    next+=v*dt;
+                }
+                if (!Basin.Contains(next.x,next.z)) break;
+                var distance=next-p;
+                if (world.Physics.Raycast(p,distance.normalized,out var hit,distance.magnitude,
+                    Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
+                {
+                    Line(p,hit.point,1.65f);
+                    break;
+                }
+                var water=world.Basin.Sample(next);
+                if (water.HasSurface && height>=water.Level && next.y<=water.Level)
+                {
+                    var contact=Vector3.Lerp(p,next,Mathf.InverseLerp(p.y,next.y,water.Level));
+                    Line(p,contact,1.65f);
+                    Circle(world.Basin,contact,a.Radius,0,false,false,.88f);
+                    break;
+                }
+                if (j==0) Arrow(p,next);
+                else Line(p,Vector3.Lerp(p,next,.63f),1.52f,.87f);
+                p=next;
+            }
+        }
+
         void Section(Piece item,Intervention a)
         {
             Plane section=Fracture.Section(item,a.Point,a.Direction);
@@ -128,9 +166,22 @@ namespace EarthSandbox
             if (a.Tool==Tool.Log || a.Tool==Tool.Stone)
             {
                 Solid(world.Shapes.For(a.Tool==Tool.Log ? PieceKind.Log : PieceKind.Rock,a.Variant),a);
-                Circle(world.Basin,p,radius,0,false,false,.87f);
-                for (int i=0;i<10;i++)
-                    Line(Vector3.Lerp(a.Point,p,i*.1f),Vector3.Lerp(a.Point,p,i*.1f+.055f),1.5f,.86f);
+                if (a.Direction.sqrMagnitude>0)
+                {
+                    // The velocity can point straight away from the camera.
+                    // In that case the arc looks vertical. Mark the heading
+                    // again at the foot of the drop, close to the surface.
+                    Circle(world.Basin,p,a.Radius,0,false,false,.78f);
+                    var root=p+Vector3.up*.085f;
+                    Arrow(root,root+a.Direction.normalized*Mathf.Max(a.Radius*1.45f,a.Direction.magnitude*.4f));
+                    Trajectory(world,a);
+                }
+                else
+                {
+                    Circle(world.Basin,p,radius,0,false,false,.87f);
+                    for (int i=0;i<10;i++)
+                        Line(Vector3.Lerp(a.Point,p,i*.1f),Vector3.Lerp(a.Point,p,i*.1f+.055f),1.5f,.86f);
+                }
             }
             else if (a.Tool==Tool.Dig || a.Tool==Tool.Raise)
             {

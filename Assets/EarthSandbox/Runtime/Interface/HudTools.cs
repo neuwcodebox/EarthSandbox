@@ -13,7 +13,10 @@ namespace EarthSandbox
         TextMeshProUGUI telemetry,followText,flightName;
         long flightTick=-1;
         int measuredFlight;
-        UnityEngine.UI.Button follow;
+        UnityEngine.UI.Button follow,shapeLock;
+        TextMeshProUGUI shapeText;
+        int shownVariant=-1;
+        bool heldShape,hasVelocity;
         readonly Parameter[] parameters=new Parameter[5];
         long measuredAt=-1;
         AimPoint observed;
@@ -44,6 +47,8 @@ namespace EarthSandbox
             controls=ui.Panel(ui.Root,"Tool options",20,-117,316,300,BL);
             toolIcon=ui.Icon(controls,Mark.Inspect,20,14,24,Sun);
             headingText=ui.Label(controls,"",54,10,205,32,18,Paper,true);
+            shapeLock=ui.Button(controls,"모양 고정",154,10,108,32,()=>game.Input.ToggleShape(),false,14);
+            shapeText=shapeLock.GetComponentInChildren<TextMeshProUGUI>();
             ui.Symbol(controls,Mark.Close,266,8,38,()=>Choose(Tool.Inspect),out _);
             advice=ui.Label(controls,"",20,45,281,23,13,Subtle);
             for (int j=0;j<parameters.Length;j++) parameters[j]=new Parameter(ui,controls,20,79+54*j,276);
@@ -81,6 +86,9 @@ namespace EarthSandbox
             if (inspect) return;
             headingText.text=s.Name;
             advice.text=help[(int)m.Current];
+            shapeLock.gameObject.SetActive(m.Current==Tool.Stone);
+            shownVariant=-1;
+            hasVelocity=false;
             toolIcon.Mark=(Mark)m.Current;
             int n=0;
             var kind=m.Current;
@@ -104,6 +112,8 @@ namespace EarthSandbox
                 parameters[n++].Bind("회전","°",0,360,s.Yaw,v=>s.Yaw=v);
                 parameters[n++].Bind("기울기","°",kind==Tool.Entry?16:0,kind==Tool.Entry?90:180,s.Tilt,v=>s.Tilt=v);
             }
+            if (placement)
+                parameters[n++].Bind("수평 속도","m/s",0,20,s.Speed,v=>s.Speed=v);
             if (kind>=Tool.Pour && kind<=Tool.Quake)
                 parameters[n++].Bind("지속 시간","초",.25f,kind==Tool.Quake ? 5 : 45,s.Seconds,v=>s.Seconds=v);
             controls.sizeDelta=new Vector2(316,88+n*54);
@@ -155,6 +165,20 @@ namespace EarthSandbox
             var s=m.Settings;
             if (m.Current!=Tool.Inspect)
             {
+                if (m.Current==Tool.Stone && (shownVariant!=m.PlacementVariant || heldShape!=(s.FixedVariant>=0)))
+                {
+                    shownVariant=m.PlacementVariant;
+                    heldShape=s.FixedVariant>=0;
+                    headingText.text=$"바위   {shownVariant-3:00}";
+                    shapeText.text=heldShape ? "고정 해제" : "모양 고정";
+                    shapeText.color=heldShape ? Ink : Paper;
+                    Tint(shapeLock,heldShape ? Sea : Card);
+                }
+                if ((m.Current==Tool.Stone || m.Current==Tool.Log) && hasVelocity!=(s.Speed>0))
+                {
+                    hasVelocity=s.Speed>0;
+                    advice.text=hasVelocity ? "드래그로 이동 방향 지정   ·   점선은 예상 경로" : help[(int)m.Current];
+                }
                 bool hand=m.Current==Tool.Hand;
                 if (!hand) parameters[0].Set(s.Radius);
                 if (m.Current!=Tool.Cut) parameters[hand?0:1].Set(s.Power);

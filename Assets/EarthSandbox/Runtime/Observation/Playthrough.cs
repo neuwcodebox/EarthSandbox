@@ -29,7 +29,7 @@ namespace EarthSandbox
             todo.Push(mode switch
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
-                "rapid"=>Fast(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
+                "rapid"=>Fast(), "pose"=>Placement(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
             {
@@ -397,6 +397,71 @@ namespace EarthSandbox
         void SetControl(int index,float value)
         {
             Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+        }
+
+        IEnumerator Placement()
+        {
+            var w=game.World;
+            var centre=w.Basin.Lake;
+            game.Eye.SetView(centre+new Vector3(0,12,-19),centre+Vector3.up*1.7f,50);
+            yield return Press("Tools/Stone");
+            yield return Press("Tool options/모양 고정");
+            Fit("Tool options","Explore");
+            Fit("Tool options","Tools");
+            var m=game.Input;
+            int variant=m.PlacementVariant;
+            Require(variant>=0 && m.Settings.FixedVariant==variant,"Shape lock");
+            var rocks=new Piece[2];
+            for (int j=0;j<2;j++)
+            {
+                SetControl(2,34+j*107);
+                SetControl(3,21+j*83);
+                var at=centre+Vector3.right*(8*j-4);
+                yield return Point(Tool.Stone,at);
+                var expected=m.Proposed;
+                yield return Tap(Key.Period);
+                var p=rocks[j]=w.Actions.LastPlacement;
+                float angle=Quaternion.Angle(expected.Rotation,p.Rotation);
+                float change=Vector3.Distance(expected.Point,p.Position);
+                Note($"shape={p.Variant} pose={expected.Rotation.eulerAngles:F1} preview={expected.Point:F4} step={p.Position:F4} angleChange={angle:F3} error={change:F4} m");
+                Require(p.Variant==variant && angle<.1f && change<.004f,"Shape or pose diverged");
+            }
+            Require(Quaternion.Angle(rocks[0].Rotation,rocks[1].Rotation)>35 &&
+                Mathf.Abs(rocks[1].Mass-rocks[0].Mass)<.001f,"Different shape or same angle");
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=new Vector2(24,24) });
+            yield return null;
+            yield return Shot("Poses");
+            yield return Press("Tool options/모양 고정");
+            Require(m.Settings.FixedVariant<0 && m.PlacementVariant!=variant,"Shape cycle");
+            SetControl(0,.36f);
+            SetControl(4,6.3f);
+            var start=centre+new Vector3(-2,0,-3);
+            var end=centre+new Vector3(2,0,3);
+            var direction=(end-start).normalized;
+            yield return Point(Tool.Stone,start,end,true);
+            Require(w.Actions.Pending==0,"Cancelled placement leaked");
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=Project(start) }.WithButton(MouseButton.Left));
+            yield return null;
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=Project(end) }.WithButton(MouseButton.Left));
+            yield return null;
+            var draft=m.Proposed;
+            Require(Vector3.Distance(draft.Direction,direction*6.3f)<.05f,"Heading");
+            yield return Shot("Path");
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=Project(end) });
+            yield return null;
+            Require(w.Actions.Pending==1,"Motion command");
+            yield return Tap(Key.Period);
+            var body=w.Actions.LastPlacement;
+            yield return Press("Tools/Inspect");
+            for (int i=1;i<30;i++) game.AdvanceOne();
+            yield return null;
+            var travel=body.Position-draft.Point;
+            Note($"moving={body.Variant} start={draft.Point:F3} velocity={draft.Direction:F3} travel={travel:F3}");
+            Require(Vector3.Distance(travel,direction*3.15f+Vector3.down*1.264f)<.04f,"Motion");
+            yield return Shot("Arc");
+            yield return RunFor(68);
+            yield return Shot("Wakes");
+            Require(Count(Occurrence.Entry)>=3,"Missing water entries");
         }
 
         IEnumerator Materials()

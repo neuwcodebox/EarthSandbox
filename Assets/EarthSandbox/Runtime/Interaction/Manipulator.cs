@@ -9,7 +9,8 @@ namespace EarthSandbox
     {
         public readonly string Name, Unit;
         public readonly float Min, Max, PowerMin, PowerMax;
-        public float Radius, Power, Seconds, Tilt, Yaw;
+        public float Radius, Power, Seconds, Tilt, Yaw, Speed;
+        public int FixedVariant=-1;
 
         public ToolSettings(string name,float size=1,float min=.5f,float max=24,float power=1,
             float low=.25f,float high=12,string unit="m",float time=1)
@@ -29,7 +30,7 @@ namespace EarthSandbox
         {
             new ToolSettings("관찰"),
             new ToolSettings("손",1,.3f,5,1,.12f,5,"배",.24f),
-            new ToolSettings("바위",.91f,.14f,4,5,.05f,48),
+            new ToolSettings("바위",.91f,.06f,4,5,.05f,48),
             new ToolSettings("통나무",1.8f,.48f,7,5,.05f,48) { Tilt=74 },
             new ToolSettings("깎기",3.1f,.48f,38,3.8f,.12f,22),
             new ToolSettings("쌓기",2.8f,.48f,38,2.6f,.12f,22),
@@ -109,6 +110,14 @@ namespace EarthSandbox
             Reset();
             Current=tool;
             Selection=selection;
+        }
+
+        public int PlacementVariant => Settings.FixedVariant>=0 ? Settings.FixedVariant : game.World.Actions.NextVariant;
+
+        public void ToggleShape()
+        {
+            if (Current!=Tool.Stone) return;
+            Settings.FixedVariant=Settings.FixedVariant>=0 ? -1 : game.World.Actions.NextVariant;
         }
 
         public void Deselect() => Selection=default;
@@ -237,7 +246,11 @@ namespace EarthSandbox
                     path.Add(Hover.Point);
             }
             Proposed=Propose();
-            if (!Hidden && Current!=Tool.Inspect) preview.Show(game.World,Proposed,Hover,Dragging,path);
+            if (!Hidden && Current!=Tool.Inspect)
+            {
+                var guide=Dragging && Settings.Speed>0 && (Current==Tool.Stone || Current==Tool.Log) ? anchor : Hover;
+                preview.Show(game.World,Proposed,guide,Dragging,path);
+            }
             if (!up || !Dragging) return;
             if (Current==Tool.Inspect) Selection=Hover;
             else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0 || Current==Tool.Cut && Proposed.Path!=null))
@@ -276,11 +289,14 @@ namespace EarthSandbox
                     break;
                 case Tool.Log:
                 case Tool.Stone:
-                    a.Variant=game.World.Actions.NextVariant;
+                    a.Variant=PlacementVariant;
                     var shape=game.View.Shapes.For(Current==Tool.Log ? PieceKind.Log : PieceKind.Rock,a.Variant);
                     float bottom=0;
                     foreach (var v in shape.Hull) bottom=Mathf.Min(bottom,(a.Rotation*Vector3.Scale(a.Size,v)).y);
-                    a.Point=Hover.Point+Vector3.up*(s.Power-bottom);
+                    // At rest the pointer can still be used to refine the placement.
+                    // With a starting velocity, a drag changes only its heading.
+                    if (s.Speed>0) a.Direction=dir.normalized*s.Speed;
+                    a.Point=(s.Speed>0 ? origin.Point : Hover.Point)+Vector3.up*(s.Power-bottom);
                     break;
                 case Tool.Pour:
                     a.Direction=Dragging ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(Hover.Point-origin.Point,Vector3.up),10) : Vector3.zero;
