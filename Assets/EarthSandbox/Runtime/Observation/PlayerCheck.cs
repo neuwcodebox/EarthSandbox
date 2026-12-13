@@ -188,6 +188,11 @@ namespace EarthSandbox
                     break;
                 case "entry":
                     yield return Measure(240,1140,()=>Examples.Begin(game,Example.Entry)); break;
+                case "big":
+                case "maximum":
+                case "bigLake":
+                case "bigForest":
+                    yield return LargeEntry(scenario); break;
                 case "quake":
                     yield return Measure(240,780,()=>Examples.Begin(game,Example.Quake)); break;
                 case "replay":
@@ -388,6 +393,32 @@ namespace EarthSandbox
                 original.Pieces.Headstone.Position!=head || volume!=original.Basin.Water.Volume())
                 Debug.LogError("Original changed after branch");
             Note($"branch={point} depth={cut:F3}m restored={game.Clock.Tick} at={head:F3}");
+        }
+
+        // The default example is a small body above deep water. Measure dry ground,
+        // dense construction and forest separately, including the active aftermath.
+        IEnumerator LargeEntry(string scenario)
+        {
+            var w=game.World;
+            var b=w.Basin;
+            var p=scenario switch
+            {
+                "bigLake" => b.Lake,
+                "bigForest" => w.Forest.Focal?.Position ?? b.Grove,
+                _ => w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove
+            };
+            p.y=b.Sample(p).Level;
+            var tool=game.Input.For(Tool.Entry);
+            float size=scenario=="big" ? 8 : tool.Max;
+            float speed=scenario=="maximum" ? tool.PowerMax : 13;
+            game.Eye.SetView(p+new Vector3(-90,77,-91),p+Vector3.up*11,58);
+            var action=new Intervention(Tool.Entry,p,size,speed)
+                { Direction=Flight.Direction(Vector3.right,tool.Tilt) };
+            Note($"site={p:F3} radius={size} velocity={speed} tilt={tool.Tilt}");
+            yield return Measure(180,speed>13 ? 1080 : 1380,()=>Require(w.Actions.Submit(action),"entry accepted"));
+            var hit=w.Entry.Solid;
+            Note($"primary={hit.Kind} at={hit.At:F3} impact={hit.Time:F5}s hits={w.Entry.Struck} wet={w.Entry.Crossed} cut={w.Entry.Excavated:F1}m3 returned={w.Entry.Rebuilt:F1}m3");
+            Require(w.Entry.Struck>0 && hit.Kind==Arrival.Ground,"entry made contact");
         }
 
         IEnumerator Measure(int warmup, int ticks, Action begin=null)

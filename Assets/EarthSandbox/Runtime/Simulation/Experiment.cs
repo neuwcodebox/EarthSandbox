@@ -87,8 +87,9 @@ namespace EarthSandbox
             Actions.Step(dt);
             Costs?.Mark(Stage.Input);
             Weather.Step(tick,dt);
-            Entry.Step();
             Costs?.Mark(Stage.Weather);
+            Entry.Step();
+            Costs?.Mark(Stage.Entry);
             Thermal.Step(tick);
             Costs?.Mark(Stage.Heat);
             Sediment.Step(tick);
