@@ -92,6 +92,10 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Heat);
             Sediment.Step(tick);
             Costs?.Mark(Stage.Erosion);
+            // Publish root pits with all other changes before the medium is
+            // sampled. A tree detached by this wave leaves its pit next tick.
+            Dynamics.Trees.Step();
+            Costs?.Mark(Stage.Roots);
             Waves.Step(dt);
             Costs?.Mark(Stage.Waves);
             Dynamics.Before(dt);

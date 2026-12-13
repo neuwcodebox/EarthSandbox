@@ -118,6 +118,8 @@ unity command --project-path . script run --file Tools/CheckCanal.cs --entry Che
 
 온도와 수분, 불꽃과 남은 연료를 4단계마다 기록한다. 같은 입력을 `Firewood` → 240단계에 `Ignite` → 조건 2일 때만 480단계에 `Douse`로 반복할 수 있다. [Film](../Tools/Film.cs)으로 392~530단계의 불꽃 밑과 나무 끝, 650~2400단계의 틈새 발광과 재를 살핀다. 부두의 판재는 [CheckThermal.Compare](../Tools/CheckThermal.cs), 얼음과 증기는 Phase, 한쪽만 녹은 암석과 모두 녹은 암석은 Rock과 FullMelt로 비교한다.
 
+[CheckRevisions.WaveEdit](../Tools/CheckRevisions.cs)는 중앙 쪽과 네 모서리 부근에서 지표를 만들어 올렸다가 파는 여덟 개입을 순서대로 수행한다. 각 편집 직후 두 매질의 약한 파동을 같은 위치에서 시작한다. 현재 지형으로 계산을 처음부터 준비한 경우와 비교한다. `P8Filter`에서 한 단계 전파한 뒤 모든 격자점의 차이가 0이었다. `PropagationTests`의 직접 도달, 반사와 암반 대조 세 건, `CheckQuake.Compare`의 1729·4283 호수·취락 변위 대조를 함께 확인했다.
+
 ### 창의 파단과 세 곳의 연속 충돌
 
 [CheckVillage.WindowStrike](../Tools/CheckVillage.cs)는 기본 시드의 창문을 향해 돌을 던지고 36단계 진행한다. 첫 접촉점과 균열의 중심, 파편 수와 전체 질량을 확인한다. `P8Sweep`에서는 15단계에 접촉했고 유리 파편 6개의 균열 원점 차이는 0.00001 m 이내, 질량 차이는 0.000020%였다.

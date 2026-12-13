@@ -9,6 +9,51 @@ using Object=UnityEngine.Object;
 // and the editable bed on the same tick. No dependence on frame rate or culling.
 public static class CheckRevisions
 {
+    // Recreate both fields from the entire edited heightfield and compare the
+    // first outgoing wave after each change, including the last strip of land.
+    public static string WaveEdit()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        using var air=new WaveField(WaveField.Medium.Air);
+        using var ground=new WaveField(WaveField.Medium.Ground);
+        float pressure=0,shock=0;
+        int edge=Basin.Radius;
+        var sites=new[]{new Vector3(-16,0,16-edge),new Vector3(.15f,0,20-edge),
+            new Vector3(7.78f,0,28-edge),new Vector3(0,0,24-edge),
+            new Vector3(6-edge,0,10-edge),new Vector3(edge-8,0,12-edge),
+            new Vector3(edge-4,0,edge-6),new Vector3(16-edge,0,edge-9)};
+        for (int i=0;i<sites.Length;i++)
+        {
+            var a=sites[i];
+            var p=a+Vector3.right*(a.x>0 ? -4 : 4);
+            var edit=new Intervention(i%2==0 ? Tool.Raise : Tool.Dig,a,5.8f,2.81f);
+            if (!w.Actions.Submit(edit)) throw new Exception("Edit refused");
+            w.Waves.Air.Clear();
+            w.Waves.Ground.Clear();
+            w.Waves.Pulse(p,14,8,.029f);
+            g.AdvanceOne();
+            air.Clear();
+            ground.Clear();
+            air.Disturb(p,14,8);
+            ground.Disturb(p,14,.029f);
+            air.MediumAt(w.Basin,i,Travel.Sound(w.Weather.State.AirK));
+            ground.MediumAt(w.Basin,i,0);
+            air.Step();
+            ground.Step();
+            for (int j=0;j<air.Value.Length;j++)
+                pressure=Mathf.Max(pressure,Mathf.Abs(air.Value[j]-w.Waves.Air.Value[j]));
+            for (int j=0;j<ground.Value.Length;j++)
+                shock=Mathf.Max(shock,Mathf.Abs(ground.Value[j]-w.Waves.Ground.Value[j]));
+        }
+        string result=$"{sites.Length} edits, air {pressure:G6} Pa, ground {shock:G6} m/s";
+        if (pressure>.0001f || shock>.000001f || !float.IsFinite(pressure+shock))
+            throw new Exception(result);
+        return result;
+    }
+
     // Keep the spot on the same material point as the beam bends before
     // release. Its construction pose is no longer its actual transform.
     public static string HotJoint()

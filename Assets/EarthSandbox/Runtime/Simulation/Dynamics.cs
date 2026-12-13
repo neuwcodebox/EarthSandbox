@@ -122,8 +122,6 @@ namespace EarthSandbox
 
         public void Before(float dt)
         {
-            Trees.Step();
-            world.Costs?.Mark(Stage.Roots);
             var edits=world.Terrain;
             edits.Prepare();
             world.Costs?.Mark(Stage.Tiles);

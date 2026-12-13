@@ -21,6 +21,7 @@ namespace EarthSandbox
         readonly PieceStore pieces;
         NativeList<Site> sites=new NativeList<Site>(8192,Allocator.Persistent);
         NativeList<int> selected=new NativeList<int>(1024,Allocator.Persistent);
+        NativeList<Signal> affected=new NativeList<Signal>(1024,Allocator.Persistent);
 
         public Anchors(PieceStore parts) => pieces=parts;
 
@@ -28,6 +29,7 @@ namespace EarthSandbox
         {
             if (sites.IsCreated) sites.Dispose();
             if (selected.IsCreated) selected.Dispose();
+            if (affected.IsCreated) affected.Dispose();
         }
 
         const int Moving=-1,Absent=-2;
@@ -52,7 +54,7 @@ namespace EarthSandbox
                 float span=max(p.Size.x,p.Size.z)*.77f+1.2f;
                 if (p.Kind==PieceKind.Tree) span+=1.6f;
                 sites.Add(new Site { Position=p.Origin,Radius=span,
-                    Air=waves.Air.Index(p.Origin),Ground=waves.Ground.Index(p.Origin) });
+                    Air=waves.Air.Readout.Index(p.Origin),Ground=waves.Ground.Readout.Index(p.Origin) });
             }
         }
 
@@ -79,29 +81,53 @@ namespace EarthSandbox
             return selected.AsArray();
         }
 
+        internal struct Signal
+        {
+            public int Id;
+            public float Pressure,Wave,Height;
+            public Vector2 Gradient,Push;
+        }
+
         [BurstCompile(CompileSynchronously=true)]
         struct Disturbed : IJob
         {
             [ReadOnly] public NativeArray<Site> Sites;
-            [ReadOnly] public NativeArray<float> Air,Ground;
-            public NativeList<int> Hits;
+            [ReadOnly] public WaveField.Samples Air,Ground;
+            [ReadOnly] public NativeArray<float> Bed;
+            public NativeList<Signal> Hits;
             public void Execute()
             {
                 for (int i=0;i<Sites.Length;i++)
                 {
                     Site s=Sites[i];
                     if (s.Air==Absent) continue;
-                    if (s.Air==Moving || abs(Air[s.Air])>=Waves.MinPressure || abs(Ground[s.Ground])>=Waves.MinShock)
-                        Hits.Add(i);
+                    var p=s.Position;
+                    if (!Basin.Contains(p.x,p.z)) continue;
+                    int a=s.Air==Moving ? Air.Index(p) : s.Air;
+                    int g=s.Air==Moving ? Ground.Index(p) : s.Ground;
+                    float pressure=Air.Value[a],wave=Ground.Value[g];
+                    if (abs(pressure)<Waves.MinPressure && abs(wave)<Waves.MinShock) continue;
+                    Hits.Add(new Signal { Id=i,Pressure=pressure,Wave=wave,
+                        Height=s.Air==Moving ? p.y-Basin.TerrainAt(Bed,p.x,p.z) : 0,
+                        Gradient=Ground.Gradient(g),Push=Air.Gradient(a) });
                 }
             }
         }
 
-        public NativeArray<int> Wave(Waves waves)
+        public NativeArray<Signal> Wave(Experiment world)
         {
+            var waves=world.Waves;
             Prepare(waves);
-            new Disturbed { Sites=sites.AsArray(),Air=waves.Air.Value,Ground=waves.Ground.Value,Hits=selected }.Run();
-            return selected.AsArray();
+            var moving=world.Dynamics.Bodies;
+            for (int i=0;i<moving.Count;i++)
+            {
+                var p=moving[i];
+                if (!p.Removed) sites[p.Id]=new Site { Air=Moving,Position=p.Position };
+            }
+            affected.Clear();
+            new Disturbed { Sites=sites.AsArray(),Air=waves.Air.Readout,Ground=waves.Ground.Readout,
+                Bed=world.Basin.Ground,Hits=affected }.Run();
+            return affected.AsArray();
         }
     }
 }

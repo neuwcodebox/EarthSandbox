@@ -106,12 +106,13 @@ namespace EarthSandbox
                 return;
             }
             int index=world.Terrain.Revision+(world.Terrain.Dirty.Count>0 ? 1 : 0);
-            Air.MediumAt(world.Basin,index,Travel.Sound(world.Weather.State.AirK));
+            var patches=world.Land.Changes.Active.AsArray();
+            Air.MediumAt(world.Basin,index,Travel.Sound(world.Weather.State.AirK),patches);
             // No exchange between media until both have advanced to this tick.
             // Let the longer air stencil run while this thread advances ground.
             var pressure=Air.ScheduleStep();
             JobHandle.ScheduleBatchedJobs();
-            Ground.MediumAt(world.Basin,index,0);
+            Ground.MediumAt(world.Basin,index,0,patches);
             Ground.Step();
             pressure.Complete();
             new Response { Wind=Air.Value,Wave=Ground.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
@@ -122,30 +123,25 @@ namespace EarthSandbox
         void React(float dt)
         {
             var all=world.Pieces;
-            var affected=all.Anchors.Wave(this);
+            var affected=all.Anchors.Wave(world);
             int dust=0;
             for (int i=0;i<affected.Length;i++)
             {
-                var p=all[affected[i]];
+                var signal=affected[i];
+                var p=all[signal.Id];
                 if (p.Removed) continue;
                 bool attached=p.Support!=Fixing.Free;
-                var x=attached ? p.Origin : p.Position;
-                if (!Basin.Contains(x.x,x.z)) continue;
-                int a=Air.Index(x),g=Ground.Index(x);
-                float pa=Air.Value[a],wave=Ground.Value[g];
-                if (Abs(pa)<MinPressure && Abs(wave)<MinShock) continue;
-                var grad=Ground.Gradient(g);
-                var push=Air.Gradient(a);
-                var lateral=new Vector3(grad.x,0,grad.y);
-                var drag=new Vector3(push.x,0,push.y);
+                float pa=signal.Pressure,wave=signal.Wave;
+                var lateral=new Vector3(signal.Gradient.x,0,signal.Gradient.y);
+                var drag=new Vector3(signal.Push.x,0,signal.Push.y);
                 float sizeW=Max(p.Size.x,p.Size.z);
                 float area=Max(sizeW*p.Size.y,p.Size.x*p.Size.z);
-                float shake=Abs(wave)+.74f*grad.magnitude;
+                float shake=Abs(wave)+.74f*signal.Gradient.magnitude;
 
                 if (!attached)
                 {
                     if (!p.Mobile) continue;
-                    float height=x.y-world.Basin.Height(x.x,x.z);
+                    float height=signal.Height;
                     float contact=Clamp01(1.28f-height/Max(.25f,p.Size.y*.55f));
                     Vector3 drift=drag*(dt*area/Max(.2f,p.Mass));
                     if (contact>0) drift+=(Vector3.up*wave+lateral*.7f)*(contact*.22f);

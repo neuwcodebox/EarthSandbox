@@ -60,16 +60,42 @@ namespace EarthSandbox
 
         // Re-read modified heights. Neighbouring cells share the very same
         // transmission factor. Reducing a step at a cliff face removes its echo.
-        public void MediumAt(Basin basin,int terrainRevision,float speed)
+        public void MediumAt(Basin basin,int terrainRevision,float speed,NativeArray<int> patches=default)
         {
-            if (revision==terrainRevision && (Type==Medium.Ground || abs(lastSpeed-speed)<.1f)) return;
-            lastSpeed=speed;
+            bool stable=Type==Medium.Ground || abs(lastSpeed-speed)<.1f;
+            if (revision==terrainRevision && stable) return;
+            bool local=stable && revision>=0 && revision+1==terrainRevision &&
+                patches.IsCreated && patches.Length>0 && patches.Length<GroundChanges.Side*GroundChanges.Side/4;
+            // Do not mix sound speeds across the edge of a freshly dug hole.
+            if (!local) lastSpeed=speed;
             revision=terrainRevision;
-            new Map
-            {
+            var map=new Map {
                 Air=Type==Medium.Air,N=N,Stride=Spacing*2,Mesh=basin.Ground,Initial=basin.Original,
-                Cells=coefficients,Sound=clamp(speed,295,369),Time=dt,Factor=dt/Spacing
-            }.Run();
+                Cells=coefficients,Sound=clamp(lastSpeed,295,369),Time=dt,Factor=dt/Spacing
+            };
+            if (local) new UpdateLinks { Medium=map,Patches=patches }.Run();
+            else map.Run();
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct UpdateLinks : IJob
+        {
+            public Map Medium;
+            [ReadOnly] public NativeArray<int> Patches;
+
+            public void Execute()
+            {
+                int stride=Medium.Stride;
+                for (int n=0;n<Patches.Length;n++)
+                {
+                    int id=Patches[n];
+                    int x=id%GroundChanges.Side*8,z=id/GroundChanges.Side*8;
+                    // A coefficient is stored on the negative side of a link.
+                    // Include the outgoing links from the left and lower neighbours.
+                    Medium.Refresh(max(0,(x+stride-1)/stride-1),min(Medium.N-1,(x+7)/stride),
+                                   max(0,(z+stride-1)/stride-1),min(Medium.N-1,(z+7)/stride));
+                }
+            }
         }
 
         [BurstCompile(CompileSynchronously=true)]
@@ -89,11 +115,13 @@ namespace EarthSandbox
                 return 1-.992f*wall*wall*(3-2*wall);
             }
 
-            public void Execute()
+            public void Execute() => Refresh(0,N-1,0,N-1);
+
+            public void Refresh(int left,int right,int bottom,int top)
             {
                 const int g=Basin.GroundSide;
-                for (int j=0;j<N;j++)
-                for (int i=0;i<N;i++)
+                for (int j=bottom;j<=top;j++)
+                for (int i=left;i<=right;i++)
                 {
                     int k=(i+j*g)*Stride;
                     float height=Mesh[k];
@@ -164,17 +192,25 @@ namespace EarthSandbox
             return lerp(lerp(Value[k],Value[k+1],x-i),lerp(Value[k+N],Value[k+N+1],x-i),z-j);
         }
 
-        public Vector2 Gradient(int k)
-        {
-            int col=k%N;
-            if (k<N || k>=Value.Length-N || col==0 || col==N-1) return default;
-            return new Vector2(Value[k-1]-Value[k+1],Value[k-N]-Value[k+N])*.5f;
-        }
+        internal Samples Readout => new Samples { N=N,Spacing=Spacing,Value=Value };
 
-        public int Index(Vector3 p)
+        internal struct Samples
         {
-            return clamp((int)round((p.x+Basin.Radius)/Spacing),0,N-1)+
-                clamp((int)round((p.z+Basin.Radius)/Spacing),0,N-1)*N;
+            public int N,Spacing;
+            [ReadOnly] public NativeArray<float> Value;
+
+            public Vector2 Gradient(int k)
+            {
+                int col=k%N;
+                if (k<N || k>=Value.Length-N || col==0 || col==N-1) return default;
+                return new Vector2(Value[k-1]-Value[k+1],Value[k-N]-Value[k+N])*.5f;
+            }
+
+            public int Index(Vector3 p)
+            {
+                return clamp((int)round((p.x+Basin.Radius)/Spacing),0,N-1)+
+                    clamp((int)round((p.z+Basin.Radius)/Spacing),0,N-1)*N;
+            }
         }
     }
 }
