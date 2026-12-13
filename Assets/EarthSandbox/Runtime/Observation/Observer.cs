@@ -290,11 +290,9 @@ namespace EarthSandbox
                         eye=target+new Vector3(23,17,-21);
                         break;
                     }
-                    target=world.Settlement.Plots[0]+Vector3.up*.71f;
-                    eye=target+world.Settlement.Axes[0]*new Vector3(-6.83f,1.34f,-14.2f);
-                    target+=world.Settlement.Axes[0]*Vector3.back*2.35f;
-                    fov=48;
-                    break;
+                    Restore(CabinView(world,world.Settlement.Plots[0],world.Settlement.Axes[0]));
+                    Constrain(world);
+                    return;
                 case Lookout.Aerial:
                     target = b.Outlet - Vector3.forward*23;
                     eye = lake + new Vector3(-38,142,103);
@@ -309,6 +307,56 @@ namespace EarthSandbox
                 eye = Unobstructed(world,eye,target);
             SetView(eye,target,fov);
             Constrain(world);
+        }
+
+        // Search along the front of the landing. A clear ray to the door is
+        // insufficient when a nearby crown covers the posts on either side.
+        static LensPose CabinView(Experiment world,Vector3 origin,Quaternion face)
+        {
+            Vector3 aim=origin+face*new Vector3(0,.71f,-2.35f);
+            var best=new LensPose();
+            float lowest=float.MaxValue;
+            var trees=world.Forest.Trees;
+            for (int i=0;i<18;i++)
+            {
+                int row=i/6;
+                float angle=(i%6) switch {0=>-30,1=>30,2=>-14,3=>14,4=>4,_=>0};
+                if (row==2) angle*=.79f;
+                float distance=row==0 ? 13.68f : row==1 ? 11 : 8.9f;
+                var offset=Quaternion.Euler(0,-angle,0)*Vector3.back*distance;
+                Vector3 eye=aim+face*offset;
+                eye.y=Mathf.Max(aim.y+.63f+row*.41f,world.Basin.Height(eye.x,eye.z)+1.67f);
+                float drop=eye.y-aim.y;
+                float cost=row*.53f+(i%6)*.07f+Mathf.Abs(drop-.63f)*.085f;
+                var axis=aim-eye;
+                for (int j=-1;j<=1;j++)
+                {
+                    var direction=axis+face*Vector3.right*(3.1f*j);
+                    if (world.Physics.Raycast(eye,direction.normalized,out var _,direction.magnitude*.79f))
+                        cost+=j==0 ? 15 : 6;
+                }
+                if (cost>=lowest) continue;
+                for (int j=0;j<trees.Count;j++)
+                {
+                    var tree=trees[j];
+                    if (tree.Removed || tree.Support!=Fixing.Rooted) continue;
+                    Vector3 d=tree.Origin-eye;
+                    if (d.sqrMagnitude>400) continue;
+                    float t=Mathf.Clamp01((d.x*axis.x+d.z*axis.z)/(distance*distance));
+                    Vector3 local=d-axis*t;
+                    float height=tree.Size.y;
+                    if (local.y>height*.34f+t*1.7f || local.y< -height*.62f-t*2.7f) continue;
+                    float width=Mathf.Max(.44f,height*.17f+.15f*local.y);
+                    float gap=Mathf.Sqrt(local.x*local.x+local.z*local.z)-width;
+                    cost+=Mathf.Max(0,.48f+t*3.68f-gap)*3;
+                    if (cost>=lowest) break;
+                }
+                if (cost>=lowest) continue;
+                best=new LensPose(eye,aim,row==0 ? 48 : row==1 ? 54 : 64);
+                lowest=cost;
+                if (cost<.001f) break;
+            }
+            return best;
         }
 
         static Vector3 Unobstructed(Experiment world, Vector3 eye, Vector3 target)
