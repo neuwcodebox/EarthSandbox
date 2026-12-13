@@ -56,9 +56,11 @@ Shader "EarthSandbox/Jointed rock and wood"
             return o;
         }
 
-        Texture2D _ESBark, _ESBarkN, _ESGranite, _ESGraniteN, _ESTimber, _ESTimberN, _ESMoss, _ESStrata, _ESStrataN, _ESScree;
-        SamplerState sampler_ESBark;
+        #include "TreeBark.hlsl"
+        Texture2D _ESGranite, _ESGraniteN, _ESTimber, _ESTimberN, _ESMoss, _ESStrata, _ESStrataN, _ESScree;
         #define TEX(map,uv) map.Sample(sampler_ESBark,uv).rgb
+
+        #include "Timber.hlsl"
 
         float4 Earth(Varyings i) : SV_Target
         {
@@ -93,55 +95,60 @@ Shader "EarthSandbox/Jointed rock and wood"
             else wet=max(wet,_ESFinish.z);
             if (kind == 1)
             {
-                float2 side = float2(atan2(p.x,p.z) * .159155 + .5, p.y * .6875) + variation;
-                float3 bark = TEX(_ESBark,side);
-                float2 radial = p.xz * 3.7 + variation * .1;
-                float ring = length(radial) + .009 * grains;
-                float3 cut = float3(.57,.36,.185) * (.8 + .125 * sin(ring*153) + .11*fine);
-                col = lerp(bark * .74,cut,wt.y);
-                float2 g = TEX(_ESBarkN,side).xy * 2 - 1;
-                slope = float3(mainN.z*g.x,g.y,-mainN.x*g.x) * (1-wt.y);
-                ao = lerp(.64,1,saturate(p.y + _ESLocal.w*.5));
+                bool conifer=_ESFormation.w>.5;
+                float h=saturate(p.y/_ESLocal.w+.5);
+                float2 side=float2(atan2(p.z,p.x)*.159155,h*7.2);
+                float2 d;
+                if (conifer)
+                {
+                    float shade=Hash21(_ESFormation.xz*.264);
+                    col=ForestBark(side,h,shade,d);
+                    ao=lerp(.47,.93,saturate(h*4));
+                }
+                else
+                {
+                    side.y=p.y*.6875;
+                    col=TEX(_ESBark,side+variation)*.91;
+                    d=TEX(_ESBarkN,side+variation).xy*2-1;
+                    ao=lerp(.69,1,saturate(p.y+_ESLocal.w*.5));
+                }
+                slope=float3(-mainN.z*d.x,d.y,mainN.x*d.x);
+                if (wt.y>.035 || i.cut>.5)
+                {
+                    float radius=_ESDetail.w*(conifer ? .46-.38*h : .487);
+                    float3 relief;
+                    float3 cut=EndGrain(p.xz,radius,variation,i.cut<.5 ? 1 : 0,i.cut>1.5 ? 1 : 0,relief);
+                    col=lerp(col,cut,max(saturate(i.cut),wt.y));
+                    slope=lerp(slope,relief,max(saturate(i.cut),wt.y));
+                }
             }
             else if (kind == 2)
             {
-                bool vertical = _ESLocal.w > _ESDetail.w;
-                float2 wood = vertical ? float2(p.x + p.z, p.y) : float2(p.z + p.y, p.x);
-                float2 uv = float2(.1 + wood.x * .482 + floor(variation*4.99)*.2, wood.y*.49 + variation);
-                col = TEX(_ESTimber,uv) * float3(2.18,1.6,1.26) * lerp(.77,1.46,variation);
-                float ends = vertical ? wt.y : wt.x;
-                col = lerp(col,float3(.24,.135,.067)*(.92+.22*fine),ends);
-                float2 g = TEX(_ESTimberN,uv).xy * 2 - 1;
-                slope = vertical ? float3(g.x,g.y,g.x) : float3(g.y,g.x,g.x);
-                if (_ESDetail.x<.5 && !vertical && _ESSize.z > .19)
-                {
-                    float2 pin = abs(p.xz) - float2(.96,.075);
-                    float hole = 1 - smoothstep(.009,.015,length(pin));
-                    col *= 1 - .73 * (1 - smoothstep(.008,.031,length(pin)));
-                    col = lerp(col,float3(.083,.065,.056),hole);
-                    wet = max(wet,hole);
-                }
-                if (_ESDetail.x==1) col *= float3(.31,.37,.42);
+                float3 size=_ESFormation.xyz;
                 if (_ESDetail.x>=2)
+                    col=Boards(p,mainN,size,_ESDetail.x,_ESDetail.y,variation,slope);
+                else
                 {
-                    bool deck = _ESDetail.x==4;
-                    float2 plane = deck ? p.zx : p.xy;
-                    float joint = plane.x*(deck ? 5.45 : 6.62);
-                    float groove = abs(frac(joint)-.5);
-                    float gap = 1-smoothstep(.016,.03+fwidth(joint)*.39,groove);
-                    float slat = Hash21(float2(floor(joint),variation));
-                    float2 tex = plane*float2(.41,.37) + float2(slat,variation);
-                    float3 woodTex = TEX(_ESTimber,tex);
-                    woodTex = lerp(woodTex,float3(.31,.235,.17),.19);
-                    float3 stain = lerp(float3(2.45,1.54,.93),float3(.95,.63,.47),frac(_ESDetail.y*.53));
-                    if (_ESDetail.x==3) stain=float3(.69,.45,.39);
-                    if (deck) stain=float3(1.92,1.54,1.17);
-                    col = woodTex*stain*(.92+.29*slat)*lerp(1,.36,gap);
-                    float grain = Noise(plane*float2(83,2.85));
-                    col *= .89+.27*grain;
-                    float2 texNormal = TEX(_ESTimberN,tex).xy*2-1;
-                    float bevel = gap*(frac(joint)<.5 ? 1 : -1);
-                    slope = deck ? float3(texNormal.y,0,texNormal.x+bevel*.32) : float3(texNormal.x+bevel*.51,texNormal.y,0);
+                    // Rails and stringers may be long along any of the three axes.
+                    float3 axis=size.z>max(size.x,size.y) ? float3(0,0,1)
+                        : size.y>size.x ? float3(0,1,0) : float3(1,0,0);
+                    float ends=dot(wt,axis);
+                    float3 transverse=1-axis;
+                    float2 wood=float2(dot(p,transverse),dot(p,axis));
+                    float2 uv=float2(.1+wood.x*.57+floor(variation*4.99)*.2,wood.y*.49+variation);
+                    col=TEX(_ESTimber,uv)*float3(2.18,1.6,1.26)*lerp(.77,1.46,variation);
+                    col=lerp(col,float3(.24,.135,.067)*(.92+.22*fine),ends);
+                    float2 g=TEX(_ESTimberN,uv).xy*2-1;
+                    slope=axis*g.y+transverse*g.x;
+                    if (_ESDetail.x<.5 && axis.x>.5 && _ESSize.z>.19)
+                    {
+                        float2 pin=abs(p.xz)-float2(.96,.075);
+                        float hole=1-smoothstep(.009,.015,length(pin));
+                        col*=1-.73*(1-smoothstep(.008,.031,length(pin)));
+                        col=lerp(col,float3(.083,.065,.056),hole);
+                        wet=max(wet,hole);
+                    }
+                    if (_ESDetail.x==1) col*=float3(.31,.37,.42);
                 }
                 ao = .76 + grains * .21;
             }
@@ -244,12 +251,13 @@ Shader "EarthSandbox/Jointed rock and wood"
             }
             if (i.cut>.5)
             {
-                if (kind==1 || kind==2)
+                if (kind==2)
                 {
-                    float2 section = kind==1 ? p.xz : (_ESSize.x>_ESSize.y ? p.yz : p.xz);
+                    float3 dim=_ESFormation.xyz;
+                    float2 section=dim.z>max(dim.x,dim.y) ? p.xy : dim.x>dim.y ? p.yz : p.xz;
                     float lignin = Noise(section*8+variation);
                     float fibres = Noise(section*float2(105,33)+lignin*.83);
-                    float edge = kind==1 ? length(section) : length(section+float2(.19,.63));
+                    float edge=length(section+float2(.19,.63));
                     float rings = sin(215*edge+3.2*lignin+fibres);
                     col = float3(.57,.337,.151)*(.76+.22*rings+.26*fibres+.13*grains);
                     slope = float3(fibres-.5,lignin-.5,grains-.5)*.34;

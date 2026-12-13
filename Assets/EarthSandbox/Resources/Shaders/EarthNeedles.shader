@@ -15,8 +15,9 @@ Shader "EarthSandbox/Conifers"
             UNITY_DEFINE_INSTANCED_PROP(float4, _ESCut)
             UNITY_DEFINE_INSTANCED_PROP(float4, _ESStand)
         UNITY_INSTANCING_BUFFER_END(Forest)
-        Texture2D _Pine, _ESBark, _ESBarkN;
-        SamplerState sampler_Pine, sampler_ESBark;
+        #include "TreeBark.hlsl"
+        Texture2D _Pine;
+        SamplerState sampler_Pine;
 
         struct Attributes
         {
@@ -136,15 +137,8 @@ Shader "EarthSandbox/Conifers"
             }
             else
             {
-                float2 bark=i.uv+float2(0,i.variation.x*3.1);
-                col=_ESBark.Sample(sampler_ESBark,bark).rgb*1.34;
-                float2 d=_ESBarkN.Sample(sampler_ESBark,bark).xy*2-1;
-                float split=CloudNoise(bark*float2(.124,.07),.62).r;
-                float low=1-smoothstep(.016,.145,i.leaf.w);
-                float moss=smoothstep(.48,.79,split+.11*(.5-d.y))*low;
-                float3 green=col.g*float3(.73,1.23,.29)+float3(.013,.021,.007);
-                col=lerp(col,green,.65*moss);
-                col*=lerp(.84,1.11,i.variation.x);
+                float2 d;
+                col=ForestBark(i.uv,i.leaf.w,i.variation.x,d);
                 if (i.leaf.x<-.5) col*=float3(.81,.77,.69);
                 nn = normalize(n + float3(-n.z*d.x,d.y,n.x*d.x));
             }

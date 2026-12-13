@@ -121,7 +121,12 @@ namespace EarthSandbox
             InitialSize=size;
             if (kind==PieceKind.Rock || kind==PieceKind.Shingle)
                 Formation=new Vector4(position.x,position.y,position.z,rotation.eulerAngles.y*Mathf.Deg2Rad);
-            if (kind==PieceKind.Tree) Crown=new Vector2(0,1);
+            if (kind==PieceKind.Tree)
+            {
+                Crown=new Vector2(0,1);
+                Formation=new Vector4(position.x,position.y,position.z,1);
+            }
+            if (kind==PieceKind.Board || kind==PieceKind.Beam) Formation=size;
             Shape = geometry ?? shapes.For(kind, variant);
             Fragment=geometry!=null;
             density = kind switch
@@ -196,7 +201,7 @@ namespace EarthSandbox
             block.SetVector("_ESRecent",Damp.Recent);
             block.SetVector("_ESDeepest",Damp.Deepest);
             block.SetVector("_ESDipped",Damp.State);
-            if (finish==0) block.SetVector("_ESFormation",Formation);
+            if (finish<=2) block.SetVector("_ESFormation",Formation);
             if (finish==4) block.SetVector("_ESCrack",PaneCrack);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
