@@ -28,6 +28,20 @@ namespace EarthSandbox.Tests
             Assert.IsTrue(wet.Burning);
         }
 
+        [Test]
+        public void DryHotRockCannotSupplyItsOwnSteam()
+        {
+            var rock=new HeatState(830,0,0);
+            float steam=0;
+            for (int i=0;i<30;i++)
+                steam+=HeatTransfer.Advance(ref rock,0,1f/15,290,.6f,1.2f,0,0,0);
+            Assert.Greater(rock.Temperature,HeatTransfer.Boiling);
+            Assert.AreEqual(0,steam);
+            Assert.AreEqual(0,rock.Moisture);
+            steam=HeatTransfer.Advance(ref rock,0,1f/15,290,.6f,1.2f,.5f,0,0);
+            Assert.Greater(steam,0);
+        }
+
         [TestCase(1,0)]
         [TestCase(0,1)]
         public void QuenchRetainsCharAndResidualHeat(float rain,float immersion)

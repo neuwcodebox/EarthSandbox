@@ -163,7 +163,7 @@ namespace EarthSandbox
         internal void Neighbours(Vector3 at,float radius,float heat,Piece except,float source=0)
         {
             long start=world.Costs?.Sample()??0;
-            int n=world.Physics.OverlapSphere(at,radius,nearby,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            int n=world.Physics.OverlapSphere(at,radius,nearby,Physics.DefaultRaycastLayers & ~(1<<Landscape.BedLayer),QueryTriggerInteraction.Ignore);
             for (int i=0;i<n;i++)
             {
                 var p=world.Pieces.Find(nearby[i]);
@@ -237,7 +237,8 @@ namespace EarthSandbox
                 ref var c=ref ground[id];
                 // Only passive cooling may wait. A new impulse rejoins the
                 // normal stripe immediately, even between two slow updates.
-                if (c.Slow && c.Energy==0 && c.Liquid==0 && (tick/Groups+id)%7!=0)
+                if (c.Slow && c.Energy==0 && c.Liquid==0 && (tick/Groups+id)%7!=0 &&
+                    (c.Heat.Temperature<HeatTransfer.Boiling || basin.Water.Cells[id].Depth<=.019f))
                 {
                     c.Skipped++;
                     continue;
@@ -337,7 +338,10 @@ namespace EarthSandbox
             if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed);
             TrackLight(i,ref c);
             Paint(i,ref c);
-            c.Slow=c.Heat.Flame==0 && c.Heat.Temperature<486 && c.Liquid==0 && c.Steam==0 &&
+            // Bare, spent material has no flame to propagate. A rising water
+            // column or an external source always interrupts slow cooling.
+            c.Slow=c.Heat.Flame==0 && (c.Heat.Temperature<486 || c.Heat.Fuel==0) &&
+                c.Liquid==0 && c.Steam==0 &&
                 c.Vapour==0 && c.Frost==0;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;

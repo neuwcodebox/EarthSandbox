@@ -14,6 +14,9 @@ namespace EarthSandbox
     /// <summary>Tiled triangle surfaces. A collider is recooked only when its triangles change.</summary>
     public sealed class Landscape : IDisposable
     {
+        // Only pieces exchange heat in a sphere. Skip the much denser bed
+        // collider meshes during those searches, keeping them visible to rays.
+        internal const int BedLayer=8;
         const int Tiles = 12, Detail = (Basin.GroundSide - 1) / Tiles;
         // Recooking wakes bodies touching the whole collider. Keep its footprint
         // small while retaining larger draw batches and the same triangle lattice.
@@ -69,7 +72,7 @@ namespace EarthSandbox
                 // Each grid point has a unique XZ and every face projects to exactly
                 // 0.125 m². This mesh needs neither welding nor triangle cleaning.
                 // Add the collider first to avoid cooking twice on creation.
-                var tile = new GameObject(mesh.name);
+                var tile = new GameObject(mesh.name) { layer=BedLayer };
                 tile.transform.SetParent(world.Root.transform, false);
                 var collider = colliders[t] = tile.AddComponent<MeshCollider>();
                 collider.cookingOptions = Cooking;

@@ -16,7 +16,7 @@ namespace EarthSandbox
         }
 
         readonly StringBuilder rows=new StringBuilder(
-            "tick,kind,live,attached,awake,fast,split,heated,wet,outside,slow,volume,mass,events,hot,flames,torches,heating\n");
+            "tick,kind,live,attached,awake,fast,split,heated,wet,outside,slow,volume,mass,events,hot,flames,torches,heating,passive,liquid,steam,source,ash\n");
         readonly Group[] groups=new Group[Enum.GetNames(typeof(PieceKind)).Length+1];
         long next;
 
@@ -43,15 +43,27 @@ namespace EarthSandbox
                 group.Volume+=p.Volume;
                 group.Mass+=p.Mass;
             }
+            int passive=0,liquid=0,steam=0,source=0,ash=0;
+            foreach (int k in w.Thermal.Marks)
+            {
+                var c=w.Thermal.Field(k);
+                if (!c.Active) continue;
+                if (c.Slow) passive++;
+                if (c.Liquid>0) liquid++;
+                if (c.Steam>0 || c.Vapour>0) steam++;
+                if (c.Energy!=0) source++;
+                if (c.Heat.Fuel<=0) ash++;
+            }
             for (int i=0;i<groups.Length;i++)
             {
                 var g=groups[i];
                 if (g.Live==0) continue;
                 string kind=i==groups.Length-1 ? "Bough" : ((PieceKind)i).ToString();
                 rows.AppendFormat(CultureInfo.InvariantCulture,
-                    "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11:F2},{12:F1},{13},{14},{15},{16},{17}\n",
+                    "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11:F2},{12:F1},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22}\n",
                     w.Tick,kind,g.Live,g.Attached,g.Awake,g.Driven,g.Fragment,g.Heating,g.Wet,g.Out,g.Slow,g.Volume,g.Mass,
-                    w.Events.Count,w.Thermal.Active,w.Thermal.Burning,w.Thermal.LitPieces,w.Thermal.Heated.Count);
+                    w.Events.Count,w.Thermal.Active,w.Thermal.Burning,w.Thermal.LitPieces,w.Thermal.Heated.Count,
+                    passive,liquid,steam,source,ash);
             }
         }
 

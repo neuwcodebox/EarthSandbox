@@ -18,12 +18,14 @@ namespace EarthSandbox
 
         static int SpreadKey(int id,long tick,int divisor) => (int)((tick/Groups+(uint)id*31)%divisor);
 
-        public static Vector3 FireCentre(Piece p)
+        public static Vector3 FireCentre(Piece p) => FireCentre(p,p.HotFace);
+
+        static Vector3 FireCentre(Piece p,Vector3 face)
         {
-            if (p.Kind!=PieceKind.Tree) return Vector3.Lerp(p.HotFace,p.Position,.24f*p.Char);
-            var basePoint=p.Position-p.Node.up*(p.Size.y*.5f);
-            float v=Clamp01(p.Char*2+.04f);
-            return Vector3.Lerp(p.HotFace,basePoint+p.Node.up*(p.Size.y*.73f),v);
+            var centre=p.Attached ? p.Origin : p.Position;
+            if (p.Kind!=PieceKind.Tree) return Vector3.Lerp(face,centre,.24f*p.Char);
+            Vector3 axis=p.Attached ? p.Basis*Vector3.up : p.Node.up;
+            return Vector3.Lerp(face,centre+axis*(p.Size.y*.23f),Clamp01(p.Char*2+.04f));
         }
 
         public static float PlumeSize(Piece p)
@@ -104,8 +106,7 @@ namespace EarthSandbox
             float ambient=weather.Ambient(pos);
             var air=weather.At(pos);
             Vector3 wind=new Vector3(air.x,0,air.y);
-            var water=basin.Sample(pos);
-            bool under=water.Depth>.032f && water.Level>pos.y-.013f;
+            bool under=basin.SubmergedAt(pos);
             float immersed=under ? 1 : Clamp01(p.Submerged/Max(.00001f,p.Volume));
             if (p.Kind==PieceKind.Ice)
             {
@@ -129,17 +130,19 @@ namespace EarthSandbox
             if (before!=p.Heat.Burning)
                 world.Events.Add(p.Heat.Burning ? Occurrence.Flame : Occurrence.Extinguish,pos,wind,
                     Max(.13f,Pow(p.Volume,1f/3f)),p.Temperature,p.Id,Vector3.up);
+            Vector3 origin=pos;
             if (p.Heat.Burning)
             {
-                var origin=FireCentre(p);
+                origin=FireCentre(p,pos);
                 bool canopy=p.Kind==PieceKind.Tree;
-                float scale=Pow(p.Volume,1f/3f);
-                if (SpreadKey(p.Id,world.Tick,3)==0)
+                int period=LitPieces>=480 ? 5 : 3;
+                if (SpreadKey(p.Id,world.Tick,period)==0)
                 {
-                    float radius=canopy ? Min(6.4f,p.Size.y*.39f) : Clamp(scale*1.55f,.45f,2.33f);
-                    float power=Dt*3*p.Heat.Flame;
+                    float radius=canopy ? Min(6.4f,p.Size.y*.39f) : Clamp(Pow(p.Volume,1f/3f)*1.55f,.45f,2.33f);
+                    float power=Dt*period*p.Heat.Flame;
                     Transfer(origin,radius,power*(canopy ? 231 : 158),wind,p,p.Temperature);
-                    Vector3 root=canopy ? p.Position-p.Node.up*(p.Size.y*.48f) : origin;
+                    Vector3 root=canopy ? (p.Attached ? p.Origin-p.Basis*Vector3.up*(p.Size.y*.48f)
+                        : p.Position-p.Node.up*(p.Size.y*.48f)) : origin;
                     Surface(root+Vector3.ClampMagnitude(wind*.058f,.79f),canopy ? 1.92f : radius,
                         power*(canopy ? 201 : 137),p.Temperature);
                 }
@@ -161,8 +164,11 @@ namespace EarthSandbox
                 Surface(pos,.86f,power,p.Temperature);
             }
             if (p.Char!=previousChar && p.Support==Fixing.Supported) world.Dynamics.Supports.Invalidate();
-            if (!under && (p.Heat.Burning || p.Char>0 || p.Steam>0))
-                Emit(FireCentre(p),p.Id,PlumeSize(p),p.Heat.Flame,p.Char,p.Temperature,p.Steam,p.Kind==PieceKind.Tree);
+            if (!under && smoke.Count<MaxSmoke && (p.Heat.Burning || p.Char>0 || p.Steam>0))
+            {
+                if (!p.Heat.Burning) origin=FireCentre(p,pos);
+                Emit(origin,p.Id,PlumeSize(p),p.Heat.Flame,p.Char,p.Temperature,p.Steam,p.Kind==PieceKind.Tree);
+            }
             if (p.HeatChanged) world.Pieces.Redraw(p);
             return p.Heat.Burning || Abs(p.Temperature-ambient)>.95f || p.Steam>0;
         }
@@ -197,10 +203,11 @@ namespace EarthSandbox
                 r.Energy+=HeatTransfer.Incident(energy*share*gain*120,c.Heat.Temperature,r.Heat.Temperature,r.Energy);
             }
             world.Costs?.Add(Stage.Spread,start);
-            if (SpreadKey(i,world.Tick,6)==0)
+            int period=Burning>=700 ? 10 : 6;
+            if (SpreadKey(i,world.Tick,period)==0)
             {
                 Vector3 flow=new Vector3(wind.x,0,wind.y);
-                Transfer(p+Vector3.up*.65f,1.39f,energy*6*148,flow,null,c.Heat.Temperature);
+                Transfer(p+Vector3.up*.65f,1.39f,energy*period*148,flow,null,c.Heat.Temperature);
             }
             if (c.Heat.Flame>.53f && SpreadKey(i,world.Tick,32)==0)
                 Lift(p+Vector3.up*.38f,new Vector3(wind.x,0,wind.y),-1,c.Heat.Temperature,false);

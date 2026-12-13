@@ -48,7 +48,7 @@ namespace EarthSandbox
                 kelvin-=Evaporation*evaporated;
                 s.Moisture=Max(0,s.Moisture-evaporated);
             }
-            else if (supply<=0 && kelvin>=ambient-2)
+            else if (supply<=0 && kelvin>=ambient-2 && kelvin<Boiling)
             {
                 float rate=(.0018f+.00036f*wind)*(1-.59f*humidity);
                 s.Moisture=MoveTowards(s.Moisture,.028f+.092f*humidity,rate*dt);

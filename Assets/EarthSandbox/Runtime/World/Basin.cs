@@ -117,6 +117,20 @@ namespace EarthSandbox
 
         public SurfaceSample Sample(Vector3 p) => ReadColumn(Ground,Water.Bed,Water.Cells,p);
 
+        // A dry or merely damp neighbourhood cannot quench a hot face.
+        // The same four columns and shoreline rule as the full sample are
+        // used whenever a body might be immersed.
+        internal bool SubmergedAt(Vector3 p)
+        {
+            var cells=Water.Cells;
+            int x=clamp((int)(p.x+Radius),0,Span-1),z=clamp((int)(p.z+Radius),0,Span-1);
+            int i=x+z*Side;
+            if (cells[i].Depth<=Film && cells[i+1].Depth<=Film &&
+                cells[i+Side].Depth<=Film && cells[i+Side+1].Depth<=Film) return false;
+            var water=Sample(p);
+            return water.Depth>.032f && water.Level>p.y-.013f;
+        }
+
         internal static SurfaceSample ReadColumn(NativeArray<float> ground,NativeArray<float> bed,
             NativeArray<Column> water,Vector3 p)
         {
