@@ -159,9 +159,16 @@ namespace EarthSandbox
         NativeArray<T> Buffer<T>() where T:struct =>
             new NativeArray<T>(water.Cells.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
 
-        public void Upload(long tick) => Upload(tick,0);
+        JobHandle packing;
+        bool pending;
 
-        internal void Upload(long tick,float back)
+        public void Upload(long tick)
+        {
+            Prepare(tick,0);
+            Commit();
+        }
+
+        internal void Prepare(long tick,float back)
         {
             BindRipples(tick*SimulationClock.StepSeconds-back*SimulationClock.StepSeconds);
             if (version == tick && lastBack==back)
@@ -182,12 +189,21 @@ namespace EarthSandbox
                     OldBed=earlierBed,Bed=water.Bed,OldFoam=earlierFoam,
                     Foam=aeration.Foam,Air=blendedFoam
                 }.Schedule(water.Cells.Length,512);
-            new Pack
+            packing=new Pack
             {
                 Bed=water.Bed,Cells=DrawCells,Output=field.GetRawTextureData<float4>(),
                 Froth=DrawFoam,Deposit=sediment.LayerDepth,Bank=bank,
                 Optics=foam.GetRawTextureData<Color32>()
-            }.Schedule(water.Cells.Length,512,blend).Complete();
+            }.Schedule(water.Cells.Length,512,blend);
+            pending=true;
+            JobHandle.ScheduleBatchedJobs();
+        }
+
+        internal void Commit()
+        {
+            if (!pending) return;
+            packing.Complete();
+            pending=false;
             field.Apply(false, false);
             foam.Apply(false, false);
             Shader.SetGlobalTexture("_ESOptics",foam);
@@ -269,6 +285,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (pending) packing.Complete();
             if (before.IsCreated) before.Dispose();
             if (blended.IsCreated) blended.Dispose();
             if (earlierBed.IsCreated) earlierBed.Dispose();

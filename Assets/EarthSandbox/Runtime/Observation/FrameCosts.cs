@@ -13,7 +13,7 @@ namespace EarthSandbox
         PreWater, Buoyancy, Crowns, Colliders, PhysX, HullPose, Occupation, WetFace, Rest, Displacement, Contacts, Flow, Camera,
         Display, Hud,
         // A breakdown of Display. These columns are already in its total.
-        Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover,
+        Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover, Materials,
         // Components of the particle batch. Included in both Particles and Display.
         Ejecta, Fire, PlumeHits, Foam,
         // Non-contiguous samples contained in Heating and Heat.

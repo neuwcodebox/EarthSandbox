@@ -171,27 +171,29 @@ namespace EarthSandbox
             [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float2> Flux;
             public int W,H,Count;
             [ReadOnly] public NativeArray<byte> Wet;
-            [WriteOnly,NativeDisableParallelForRestriction] public NativeArray<byte> Active;
+            [NativeDisableParallelForRestriction] public NativeArray<byte> Active;
             public float Damping,Dt,Dx;
 
-            float Discharge(float q, float ba, float da, int neighbour)
+            // Four independent faces share a neighbour load. Keep the same order
+            // of operations as the single-lane edge, including the donor limit.
+            float4 Discharge(float4 q,float4 ba,float4 da,float4 bb,float4 db)
             {
-                float db = Cells[neighbour].Depth;
-                if (da + db <= 0) return 0;
-                float bb = Bed[neighbour], a = ba + da, b = bb + db;
-                float h = math.max(a, b) - math.max(ba, bb);
-                if (h <= 1e-6f) return 0;
-                // A wall above both surfaces closes the face. Equal surfaces generate no current.
-                float drive = 9.81f * (Dt / Dx) * h * (a - b);
-                float drag = Damping * (1 + .08f * math.abs(q) / math.max(.0025f, h * h));
-                // Suppress hydraulic-jump ringing without damping small-amplitude reflected waves.
-                float bore = math.saturate((math.abs(a - b) - .045f * h) / (.32f * h));
-                drag += bore * math.sqrt(9.81f * h) / Dx;
-                float flux = (q + drive) / (1 + Dt * drag);
-                float donor = math.min(h, flux > 0 ? da : db);
-                float limit = donor * math.min(.45f * Dx / Dt, 1.12f * math.sqrt(9.81f * donor));
-                return math.clamp(flux, -limit, limit);
+                float4 a=ba+da,b=bb+db;
+                float4 h=math.max(a,b)-math.max(ba,bb);
+                bool4 open=(da+db>0) & (h>1e-6f);
+                if (!math.any(open)) return 0;
+                h=math.max(1e-6f,h);
+                float4 drive=9.81f*(Dt/Dx)*h*(a-b);
+                float4 drag=Damping*(1+.08f*math.abs(q)/math.max(.0025f,h*h));
+                float4 bore=math.saturate((math.abs(a-b)-.045f*h)/(.32f*h));
+                drag+=bore*math.sqrt(9.81f*h)/Dx;
+                float4 flux=(q+drive)/(1+Dt*drag);
+                float4 donor=math.min(h,math.select(db,da,flux>0));
+                float4 limit=donor*math.min(.45f*Dx/Dt,1.12f*math.sqrt(9.81f*donor));
+                return math.select(0,math.clamp(flux,-limit,limit),open);
             }
+
+            float4 Floors(int i) => new float4(Bed[i],Bed[i+1],Bed[i+2],Bed[i+3]);
 
             public void Execute(int z)
             {
@@ -202,20 +204,45 @@ namespace EarthSandbox
                     // the first time water reaches a previously dry row.
                     bool run=Wet[k]!=0 || strip>0 && Wet[k-1]!=0 || strip+1<Count && Wet[k+1]!=0 ||
                         z>0 && Wet[k-Count]!=0 || z+1<H && Wet[k+Count]!=0;
-                    Active[k]=(byte)(run ? 1 : 0);
-                    int begin=strip*Strip,end=math.min(begin+Strip,W);
+                    int begin=z*W+strip*Strip,end=math.min(begin+Strip,(z+1)*W);
                     if (!run)
                     {
-                        // A neighbouring active strip may read the old edge face.
-                        for (int j=z*W+begin;j<z*W+end;j++) Flux[j]=default;
+                        // Only the transition to dry needs a clear. A neighbour
+                        // still reads the shared edge while this strip sleeps.
+                        if (Active[k]!=0)
+                        {
+                            for (int j=begin;j<end;j++) Flux[j]=default;
+                            Active[k]=0;
+                        }
                         continue;
                     }
-                    for (int x=begin,i=z*W+begin;x<end;x++,i++)
+                    Active[k]=1;
+                    int i=begin;
+                    int rowEnd=(z+1)*W;
+                    if (z+1<H)
+                    {
+                        for (;i+3<end && i+4<rowEnd;i+=4)
+                        {
+                            Column a=Cells[i],b=Cells[i+1],c=Cells[i+2],d=Cells[i+3];
+                            float4 ground=Floors(i),depth=new float4(a.Depth,b.Depth,c.Depth,d.Depth);
+                            float4 across=new float4(b.Depth,c.Depth,d.Depth,Cells[i+4].Depth);
+                            float4 edge=new float4(ground.yzw,Bed[i+4]);
+                            int n=i+W;
+                            float4 above=new float4(Cells[n].Depth,Cells[n+1].Depth,Cells[n+2].Depth,Cells[n+3].Depth);
+                            float4 u=Discharge(new float4(a.X,b.X,c.X,d.X),ground,depth,edge,across);
+                            float4 v=Discharge(new float4(a.Z,b.Z,c.Z,d.Z),ground,depth,Floors(n),above);
+                            Flux[i]=new float2(u.x,v.x);
+                            Flux[i+1]=new float2(u.y,v.y);
+                            Flux[i+2]=new float2(u.z,v.z);
+                            Flux[i+3]=new float2(u.w,v.w);
+                        }
+                    }
+                    for (;i<end;i++)
                     {
                         var c=Cells[i];
                         float floor=Bed[i];
-                        float u=x+1<W ? Discharge(c.X,floor,c.Depth,i+1) : 0;
-                        float v=z+1<H ? Discharge(c.Z,floor,c.Depth,i+W) : 0;
+                        float u=i+1<rowEnd ? Discharge(c.X,floor,c.Depth,Bed[i+1],Cells[i+1].Depth).x : 0;
+                        float v=z+1<H ? Discharge(c.Z,floor,c.Depth,Bed[i+W],Cells[i+W].Depth).x : 0;
                         Flux[i]=new float2(u,v);
                     }
                 }
@@ -298,13 +325,14 @@ namespace EarthSandbox
                     int k=z*Count+strip;
                     if (Active[k]==0) continue;
                     int begin=strip*Strip,end=math.min(begin+Strip,W);
+                    int first=z*W+begin;
+                    float2 west=begin==0 ? default : Transport(Flux[first-1].x,first-1,first);
                     for (int x=begin,i=z*W+begin;x<end;x++,i++)
                     {
                         var c=Cells[i];
                         float2 f=Flux[i];
                         float2 east=Transport(f.x,i,i+1);
                         float2 north=Transport(f.y,i,i+W);
-                        float2 west=x==0 ? default : Transport(Flux[i-1].x,i-1,i);
                         float2 south=z==0 ? default : Transport(Flux[i-W].y,i-W,i);
                         float incoming=west.y+south.y;
                         if (Sea && z==0)
@@ -325,6 +353,7 @@ namespace EarthSandbox
                         c.Depth=math.max(0,c.Depth+Ratio*((west.x-east.x)+(south.x-north.x)));
                         deepest=math.max(deepest,c.Depth);
                         Cells[i]=c;
+                        west=east;
                     }
                 }
                 total.z=deepest;

@@ -112,7 +112,7 @@ namespace EarthSandbox
         // The live world never converts a rigid body back to an anchored shape.
         public bool Mobile => !Removed && Body is not null;
         internal byte RestTicks;
-        internal bool CoarseContact,SampledFluid,GroupedFluid,Dormant,Reduced;
+        internal bool CoarseContact,SampledFluid,GroupedFluid,Dormant,Reduced,PaintQueued;
         internal float WetReference,RestVolume;
         internal long LoadStep=-1;
         internal int LoadSlot;
@@ -293,7 +293,25 @@ namespace EarthSandbox
             return piece;
         }
 
-        public void Redraw(Piece piece) => piece.Paint(block);
+        // Physics can run several steps between two renders. Wetting, heat,
+        // breakage and support changes only need one property upload per piece.
+        readonly List<Piece> repaint=new List<Piece>();
+        public void Redraw(Piece piece)
+        {
+            if (piece.PaintQueued || piece.Removed || piece.Renderer is null) return;
+            piece.PaintQueued=true;
+            repaint.Add(piece);
+        }
+
+        internal void PaintChanges()
+        {
+            foreach (var p in repaint)
+            {
+                p.PaintQueued=false;
+                if (!p.Removed) p.Paint(block);
+            }
+            repaint.Clear();
+        }
 
         public void Dispose()
         {
