@@ -7,6 +7,7 @@ param(
     [int]$Width = 1920,
     [int]$Height = 1080,
     [switch]$SampleGpu,
+    [switch]$SampleLoad,
     [switch]$Window,
     [switch]$Isolated,
     [switch]$DefaultSize,
@@ -45,6 +46,7 @@ if (!$Isolated) { $arguments += @('-parentHWND', $hostWindow.Handle.ToInt64().To
 if (!$DefaultSize) { $arguments += @('-screen-fullscreen','0','-screen-width',"$Width",'-screen-height',"$Height") }
 $arguments += @('-earth-verify', $Test, '-earth-out', ('"' + $folder + '"'), '-logFile', ('"' + $log + '"'))
 if ($Window -or $Isolated) { $arguments += '-earth-window' }
+if ($SampleLoad) { $arguments += '-earth-load' }
 if ($D3D11) { $arguments += '-force-d3d11' }
 $privateDesktop = $null
 try {

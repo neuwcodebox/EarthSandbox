@@ -112,12 +112,14 @@ namespace EarthSandbox
         public void Before(float dt)
         {
             Trees.Step();
+            world.Costs?.Mark(Stage.Roots);
             var edits=world.Terrain;
             edits.Publish();
             world.Costs?.Mark(Stage.Tiles);
             Supports.BedChanged(edits.Dirty);
             world.Thermal.BedChanged(edits.Dirty);
             edits.Finish();
+            world.Costs?.Mark(Stage.Bed);
             Supports.Step(dt);
             world.Costs?.Mark(Stage.Support);
             Awake=0;
@@ -221,6 +223,7 @@ namespace EarthSandbox
                 if (stamp!=p.Damp.State.x || !Mathf.Approximately(old,p.Moisture)) world.Pieces.Redraw(p);
             }
             Water.Publish();
+            world.Costs?.Mark(Stage.Displacement);
             for (int i=0;i<impacts.Count;i++) Resolve(impacts[i]);
             impacts.Clear();
         }

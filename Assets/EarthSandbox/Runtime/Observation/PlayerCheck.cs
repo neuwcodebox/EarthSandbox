@@ -376,6 +376,7 @@ namespace EarthSandbox
             var durations = new List<double>(4096);
             var csv = new StringBuilder(615000);
             var costs=game.World.Costs=new FrameCosts();
+            var load=Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-load")>=0 ? new LoadSample() : null;
             // Coroutine samples span the previous render and this frame's
             // Update. Keep these intervals separate from the driver counters,
             // which may describe an earlier frame and occasionally report 0.
@@ -459,6 +460,7 @@ namespace EarthSandbox
                     Time.frameCount,collections-gc,probe,preCamera*1000,camera*1000,postCamera*1000,update*1000);
                 gc=collections;
                 costs.Append(row);
+                load?.Sample(w);
                 if (durations.Count%48==1)
                 {
                     ram = Math.Max(ram,Profiler.GetTotalAllocatedMemoryLong());
@@ -486,6 +488,7 @@ namespace EarthSandbox
             Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
             Note($"peakAwake={awake} peakQuads={quads} peakFire={burning} peakSmoke={smoke}");
             Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/Math.Max(1,gpuValid):F3} ms gpuSamples={gpuValid} allocatedMiB={ram>>20}");
+            if (load!=null) File.WriteAllText(Path.Combine(path,"load.csv"),load.ToString(),Encoding.UTF8);
             File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
         }
     }
