@@ -4,11 +4,11 @@ using static UnityEngine.Mathf;
 
 namespace EarthSandbox
 {
-    sealed partial class Traces
+    internal partial struct ParticleBatch
     {
         // Large blocks and water volume are advanced by the simulation. This represents
         // the unresolved spray and fines between them, including cooling incandescent grains.
-        void Ejecta(in Signal e,Vector3 travel,float age,float detail,ref Random random)
+        internal void Ejecta(in Signal e,Vector3 travel,float age,float detail,ref Random random)
         {
             bool wet=e.Depth>.01f;
             var wind=travel/Max(age,.016f);

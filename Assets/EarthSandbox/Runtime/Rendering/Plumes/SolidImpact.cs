@@ -3,23 +3,23 @@ using Random = Unity.Mathematics.Random;
 
 namespace EarthSandbox
 {
-    sealed partial class Traces
+    internal partial struct ParticleBatch
     {
         static readonly Color32 loam=new Color32(107,83,58,255);
         static readonly Color32 sand=new Color32(148,123,89,255);
         static readonly Color32 suspended=new Color32(59,55,36,255);
 
-        void Splinters(in Signal e,Piece p,float age,float detail,ref Random r)
+        void Splinters(in Signal e,in Source source,float age,float detail,ref Random r)
         {
             bool cracked=e.Kind==Occurrence.Break;
-            bool glass=p.Kind==PieceKind.Glass;
-            bool sparks=p.Kind==PieceKind.Metal;
+            bool glass=source.Material==PieceKind.Glass;
+            bool sparks=source.Material==PieceKind.Metal;
             float speed=e.Motion.magnitude;
             if (!cracked && (glass || speed<4.8f || e.Energy<120)) return;
-            int count=(int)(detail*(glass ? p.Splits==0 ? 114 : 18 : sparks ? 27 : 21)*
+            int count=(int)(detail*(glass ? !source.Secondary ? 114 : 18 : sparks ? 27 : 21)*
                 (cracked ? 1 : .17f));
             Vector3 axis=e.Motion.normalized;
-            Vector3 normal=p.Wood ? p.Node.up : e.Normal;
+            Vector3 normal=source.Normal;
             float size=Mathf.Min(.041f,.012f+e.Radius*.053f);
             for (int i=0;i<count && !Limited;i++)
             {

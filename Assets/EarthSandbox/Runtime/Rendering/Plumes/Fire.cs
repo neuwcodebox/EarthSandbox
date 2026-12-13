@@ -1,4 +1,5 @@
 using UnityEngine;
+using static EarthSandbox.ParticleBatch;
 using static UnityEngine.Mathf;
 using Random=Unity.Mathematics.Random;
 
@@ -134,7 +135,7 @@ namespace EarthSandbox
                 var pos=a.Position+next*a.Velocity;
                 float hot=Clamp01((a.Temperature-381)*.00161f);
                 if ((pos-eye).sqrMagnitude>144*144) continue;
-                Streak(Medium.Ember,pos,a.Velocity,.003f+hot*.006f,Alpha(new Color32(255,106,11,255),.22f+hot),hot,.009f);
+                batch.Streak(Medium.Ember,pos,a.Velocity,.003f+hot*.006f,Alpha(new Color32(255,106,11,255),.22f+hot),hot,.009f);
             }
         }
 
@@ -156,7 +157,7 @@ namespace EarthSandbox
             int sections=(basePoint-eye).sqrMagnitude<21*21 && Quads<Capacity*.61f ? 4 : 1;
             if (sections==1)
             {
-                Quad(Medium.Fire,basePoint+high*.92f,side*halfWidth,high,tint,phase);
+                batch.Quad(Medium.Fire,basePoint+high*.92f,side*halfWidth,high,tint,phase);
                 return;
             }
 
@@ -173,7 +174,7 @@ namespace EarthSandbox
                 Vector3 end=foot+high*(2*s)+drift*(size*.68f*s*(s-1))+side*curl;
                 var width=side*(halfWidth*(.86f+.14f*Sin(rate*.62f-s*6)));
                 Vector3 c=end+width,d=end-width;
-                Segment(Medium.Fire,a,b,c,d,-1,2,2f*(n-1)/sections-1,2f/sections,tint,phase);
+                batch.Segment(Medium.Fire,a,b,c,d,-1,2,2f*(n-1)/sections-1,2f/sections,tint,phase);
                 a=d;
                 b=c;
             }
@@ -196,7 +197,7 @@ namespace EarthSandbox
                 float turn=a.Seed*31+age*(.51f-a.Seed);
                 var u=right*Cos(turn)+up*Sin(turn);
                 var v=up*Cos(turn)-right*Sin(turn);
-                Quad(a.Pale ? Medium.Steam : Medium.Smoke,p,u*scale,v*scale*1.19f,
+                batch.Quad(a.Pale ? Medium.Steam : Medium.Smoke,p,u*scale,v*scale*1.19f,
                     Alpha(colour,opacity*(a.Pale ? .47f : .69f)),a.Seed);
             }
             var vapour=heat.Mist;
@@ -209,14 +210,14 @@ namespace EarthSandbox
                 if (q.Drops)
                 {
                     var water=new Color32(172,211,217,126);
-                    Streak(Medium.Droplet,p,q.Velocity,.012f,water,key,.028f);
+                    batch.Streak(Medium.Droplet,p,q.Velocity,.012f,water,key,.028f);
                 }
                 else
                 {
                     float size=.39f+age*.46f;
                     p+=Direction(q.Volume*16428)*(.16f+.21f*age);
                     float a=Clamp01(q.Volume*200)*.149f*Ease(age*4)*Clamp01((q.Temperature-298)*.04f);
-                    Cloud(Medium.Steam,p,size,Alpha(new Color32(219,229,232,255),a),Repeat(q.Volume*871,1));
+                    batch.Cloud(Medium.Steam,p,size,Alpha(new Color32(219,229,232,255),a),Repeat(q.Volume*871,1));
                 }
             }
         }

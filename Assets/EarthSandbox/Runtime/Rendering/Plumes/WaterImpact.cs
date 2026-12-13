@@ -3,7 +3,7 @@ using Random = Unity.Mathematics.Random;
 
 namespace EarthSandbox
 {
-    sealed partial class Traces
+    internal partial struct ParticleBatch
     {
         static readonly Color32 foam=new Color32(201,232,234,255);
         static readonly Color32 spray=new Color32(197,231,244,255);
@@ -13,7 +13,7 @@ namespace EarthSandbox
         // Short whitewater follows local foam and discharge. Each metre has
         // stable sub-cell phases, so a frozen frame can be inspected from
         // either side of the surface without restarting a particle system.
-        void Whitewater(Experiment w)
+        internal void Whitewater(Experiment w)
         {
             const int n=Basin.Side, bound=Basin.Radius-1;
             if (eye.y>90 || eye.y< -42) return;
@@ -319,7 +319,7 @@ namespace EarthSandbox
             }
         }
 
-        void Motes(float t)
+        internal void Motes(float t)
         {
             const float width=12;
             var rng=Random.CreateFromIndex(519);
