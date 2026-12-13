@@ -45,8 +45,9 @@ public static class CheckVillage
                 if (delta.sqrMagnitude>.001f) throw new Exception("Preview discrepancy");
             }
             for (int i=0;i<30;i++) g.AdvanceOne();
-            log.AppendLine($"{seed} sites {w.Settlement.Plots.Length}, piers {feet} ({min:F3}..{max:F3}), trees in plots {trees}, free {w.Dynamics.Bodies.Count}, {w.ConstructionMs:F0} ms");
-            if (trees>0 || feet!=preview.Length*6 || preview.Length==0 || w.Dynamics.Bodies.Count!=0)
+            int overlaps=Overlaps(w,log);
+            log.AppendLine($"{seed} overlaps {overlaps} sites {w.Settlement.Plots.Length}, piers {feet} ({min:F3}..{max:F3}), trees in plots {trees}, free {w.Dynamics.Bodies.Count}, {w.ConstructionMs:F0} ms");
+            if (overlaps>0 || trees>0 || feet!=preview.Length*6 || preview.Length==0 || w.Dynamics.Bodies.Count!=0)
                 throw new Exception(log.ToString());
         }
         g.Generate(WorldOptions.Default);
@@ -63,22 +64,27 @@ public static class CheckVillage
         var w=g.World;
         g.Eye.Visit(w,Lookout.Village);
         var sb=new StringBuilder();
+        int count=Overlaps(w,sb);
+        return $"{count} overlaps\n{sb}";
+    }
+
+    static int Overlaps(Experiment w,StringBuilder log)
+    {
         int errors=0;
-        foreach (var p in w.Pieces.All)
+        var built=new System.Collections.Generic.List<Piece>();
+        foreach (var p in w.Pieces.All) if (p.Finish!=Finishing.Natural) built.Add(p);
+        foreach (var p in built)
+        foreach (var q in built)
         {
-            if (p.Finish==Finishing.Natural || p.Variant!=0) continue;
-            foreach (var q in w.Pieces.All)
+            if (q.Id<=p.Id || p.Variant!=q.Variant || !p.Collider.bounds.Intersects(q.Collider.bounds)) continue;
+            if (Physics.ComputePenetration(p.Collider,p.Position,p.Rotation,q.Collider,q.Position,q.Rotation,
+                out var _,out float depth) && depth>.004f)
             {
-                if (q.Id<=p.Id || q.Finish==Finishing.Natural || q.Variant!=0) continue;
-                if (!p.Collider.bounds.Intersects(q.Collider.bounds)) continue;
-                if (Physics.ComputePenetration(p.Collider,p.Position,p.Rotation,q.Collider,q.Position,q.Rotation,
-                    out var _,out float depth) && depth>.004f)
-                {
-                    if (++errors<=14) sb.AppendLine($"#{p.Id} {p.Finish} + #{q.Id} {q.Finish}: {depth:F3}");
-                }
+                if (++errors<=14)
+                    log.AppendLine($"lot {p.Variant} #{p.Id} {p.Finish} + #{q.Id} {q.Finish} depth {depth:F4}");
             }
         }
-        return $"{errors} overlaps\n{sb}";
+        return errors;
     }
 
     public static string Bottom()
@@ -103,6 +109,27 @@ public static class CheckVillage
         return $"{below} below bed\n{sb}";
     }
 
+    // Diagnostic comparison of PhysX resting thresholds. Apply only after
+    // the initial collapse so the pile and contact history start identically.
+    public static string Pile(int seed,float threshold,float spin)
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var settings=WorldOptions.Default;
+        settings.Seed=seed;
+        g.Generate(settings);
+        Dig();
+        var w=g.World;
+        for (int k=0;k<516;k++) g.AdvanceOne();
+        foreach (var p in w.Dynamics.Bodies)
+        {
+            if (!p.Mobile || p.Finish==Finishing.Natural) continue;
+            p.Body.sleepThreshold=threshold;
+            p.Body.angularDamping=spin;
+        }
+        string result=Rest();
+        return $"seed {seed}, {threshold}, {spin}\n"+result;
+    }
+
     public static string Rest()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();
@@ -111,7 +138,10 @@ public static class CheckVillage
         int escaped=0;
         for (int step=0;step<5;step++)
         {
-            float vmax=0;
+            float vmax=0,spin=0,drift=0;
+            int creeping=0,above=0;
+            var initial=new Vector3[w.Pieces.Count];
+            foreach (var p in w.Dynamics.Bodies) if (p.Mobile) initial[p.Id]=p.Body.worldCenterOfMass;
             int folds=0;
             for (int j=0;j<150;j++)
             {
@@ -128,9 +158,17 @@ public static class CheckVillage
             {
                 if (!p.Mobile) continue;
                 if (p.Crease) folds++;
+                spin=Mathf.Max(spin,p.Body.angularVelocity.magnitude);
+                if (p.Id<initial.Length && initial[p.Id]!=Vector3.zero)
+                {
+                    float distance=Vector3.Distance(initial[p.Id],p.Body.worldCenterOfMass);
+                    drift=Mathf.Max(drift,distance);
+                    if (distance>.05f) creeping++;
+                    if (p.Body.linearVelocity.sqrMagnitude>.1f*.1f) above++;
+                }
                 vmax=Mathf.Max(vmax,p.Body.linearVelocity.magnitude);
             }
-            sb.AppendLine($"{w.Seconds:F1}s awake {w.Dynamics.Awake} v {vmax:F2} folds {folds/2} escaped {escaped} events {w.Events.Count}");
+            sb.AppendLine($"{w.Seconds:F1}s awake {w.Dynamics.Awake} v {vmax:F2} spin {spin:F2} drift {drift:F3} >5cm {creeping} >10cm/s {above} folds {folds/2} escaped {escaped} events {w.Events.Count}");
         }
         if (escaped!=0) throw new Exception(sb.ToString());
         return sb.ToString();
@@ -178,6 +216,8 @@ public static class CheckVillage
             case 6: g.Eye.SetView(Local(-4.42f,6.29f,-5.22f),Local(.81f,3.1f,-.65f),55); break;
             case 7: g.Eye.SetView(Local(.11f,-.78f,-5.62f),Local(3.2f,-1.03f,-2.49f),47); break;
             case 8: g.Eye.SetView(Local(-5.31f,1.28f,-2.28f),Local(-3.23f,1.6f,.37f),51); break;
+            case 10: g.Eye.SetView(Local(.76f,1.66f,-2.03f),Local(-1.68f,.94f,.33f),61); break;
+            case 11: g.Eye.SetView(Local(-1.12f,1.45f,1.88f),Local(-3.36f,1.51f,-.53f),55); break;
             case 9: g.Eye.SetView(Local(-1.59f,1.67f,-2.98f),Local(-1.42f,.38f,-2.46f),61); break;
         }
         if (radius>0)

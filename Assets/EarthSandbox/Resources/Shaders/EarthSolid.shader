@@ -194,23 +194,54 @@ Shader "EarthSandbox/Jointed rock and wood"
                     slope+=float3(joint.z*.15,joint.y*.52,joint.z*.43);
                     ao=lerp(.63,1,saturate(.68+mainN.y+grains*.31));
                 }
-                if (_ESDetail.x==5 || _ESDetail.x==6)
+                if (kind==3)
                 {
-                    float coat = Noise(p.xz*3.5+p.y*1.8+variation);
-                    float3 enamel = float3(.038,.048,.052);
+                    float2 panel=wt.y>.5 ? p.xz : wt.z>.5 ? p.xy : p.zy;
+                    float3 extents=_ESFormation.xyz*.5;
+                    float3 edgeDistance=max(0,extents-abs(p));
+                    float3 steelBevel=(1-smoothstep(.0004,.0043,edgeDistance))*sign(p)*(1-wt);
+                    float edge=max(abs(steelBevel.x),max(abs(steelBevel.y),abs(steelBevel.z)));
+                    float coat=Noise(panel*3.5+variation);
+                    float3 enamel=float3(.038,.048,.052);
+                    float weathering=Noise(panel*float2(22.7,1.48)+variation);
+                    float speck=Noise(panel*float2(158,131)+variation);
+                    float fade=saturate(.22+.28*coat+.45*weathering+.26*speck);
                     if (_ESDetail.x==6)
                     {
-                        float join = p.x*2.57;
-                        float a = abs(frac(join)-.5);
-                        float rib = 1-smoothstep(.009,.026+fwidth(join)*.45,a);
-                        slope.x += rib*(frac(join)>.5 ? .93 : -.87);
-                        enamel = lerp(float3(.059,.083,.094),float3(.263,.074,.036),step(.58,frac(.33*_ESDetail.y)));
-                        enamel *= 1-rib*.55;
+                        // Profile across the seam and the rolled lip on each side.
+                        float join=panel.x*2.57;
+                        float a=abs(frac(join)-.5);
+                        float rib=(1-smoothstep(.007,.019+fwidth(join)*.43,a))*saturate(mainN.y);
+                        slope.x+=rib*(frac(join)>.5 ? 1.21 : -.81);
+                        enamel=lerp(float3(.067,.087,.094),float3(.24,.067,.035),step(.58,frac(.33*_ESDetail.y)));
+                        enamel*=1-rib*.58;
+                        float oxidized=smoothstep(.79,.98,fade+.21*abs(panel.y/3.4)-.18)*saturate(mainN.y);
+                        enamel=lerp(enamel,float3(.124,.076,.037),oxidized);
                     }
-                    float exposed=smoothstep(.85,1.08,coat+.12*fine+.03*grains);
-                    col = enamel*(.48+.62*coat+.24*grains);
-                    col = lerp(col,float3(.29,.104,.026),exposed*.22);
-                    wet=max(.58,wet);
+                    else
+                    {
+                        float drip=smoothstep(.61,.93,weathering)*smoothstep(.42,.84,speck+.16*coat);
+                        float foot=1-smoothstep(.013,.31,p.y+extents.y);
+                        float wear=drip*(.19+.63*foot)+.29*edge*speck;
+                        enamel=lerp(enamel,float3(.28,.082,.022),wear);
+                    }
+                    col=enamel*(.68+.37*coat+.18*grains+.19*speck);
+                    col=lerp(col,float3(.168,.164,.155)*(.32+speck),.56*edge);
+                    slope+=steelBevel*.86;
+                    if (_ESDetail.x==9)
+                    {
+                        float2 q=panel/(_ESFormation.xy*.5);
+                        float2 trim=abs(q-float2(-.071,.24))-float2(.61,.38);
+                        float door=max(trim.x,trim.y);
+                        float rim=1-smoothstep(.008,.024,abs(door-.056));
+                        float insert=1-smoothstep(-.016,.013,door);
+                        float vent=step(-.72,q.y)*step(q.y,-.45)*step(abs(q.x),.63);
+                        vent*=1-smoothstep(.14,.23,abs(frac((q.x+.69)*7)-.5));
+                        float3 soot=lerp(col,col*.26+float3(.009,.008,.003),insert);
+                        soot=lerp(soot,float3(.056,.042,.031),rim);
+                        col=lerp(col,soot*(1-.93*vent),saturate(-mainN.z));
+                    }
+                    wet=max(.56,wet);
                 }
                 if (kind==6)
                 {
@@ -242,10 +273,22 @@ Shader "EarthSandbox/Jointed rock and wood"
                 }
                 if (kind==5)
                 {
-                    float2 form=float2(p.x+p.z,p.y);
-                    float formwork=abs(frac((form.y+variation)*3)-.5);
-                    col *= .82+.21*fine-.26*(1-smoothstep(.005,.015,formwork));
-                    col *= 1-.39*smoothstep(.75,.93,Noise(float2(form.x*38,form.y*2.1)+variation));
+                    float2 form=wt.z>.5 ? p.xy : wt.x>.5 ? p.zy : p.xz;
+                    float formJoint=abs(frac((form.y+variation)*3)-.5);
+                    float casting=1-smoothstep(.004,.015+fwidth(formJoint)*.32,formJoint);
+                    float lines=Noise(form*float2(51,2.5)+variation);
+                    float aggregate=Noise(form*92+variation*65);
+                    float running=Noise(form*float2(13,1.56)+variation*31);
+                    float pore=smoothstep(.74,.95,aggregate+.11*(fine-.53));
+                    float foot=1-smoothstep(.42,1.29,p.y+_ESLocal.w*.5+.24*(running-.5));
+                    float tide=foot*smoothstep(.27,.84,lines*.43+running*.57+foot*.16);
+                    float2 anchor=float2(form.x,frac((form.y+_ESLocal.w*.5)*1.5)-.5);
+                    float tie=(1-smoothstep(.012,.019,length(anchor)))*(1-wt.y);
+                    col*=.73+.22*fine+.18*lines-.17*casting-.22*pore;
+                    col*=1-.39*smoothstep(.72,.91,lines)*running-.61*tie;
+                    col=lerp(col,col*float3(.43,.448,.278),tide*.94);
+                    slope*=.29;
+                    slope+=float3(.12,.094,.065)*(pore-.26*lines+casting);
                 }
                 ao = lerp(.67,1,saturate(p.y / _ESSize.y + .59));
             }

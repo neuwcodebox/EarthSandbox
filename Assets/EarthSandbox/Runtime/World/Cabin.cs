@@ -32,6 +32,7 @@ namespace EarthSandbox
             float Height(float z) => 3.0f-slope*z;
             var posts=new Piece[3,2];
             var floor=new Piece[2];
+            var porch=new Piece[2];
             var sills=new Piece[2,2];
             var end=new Piece[2,2];
 
@@ -56,7 +57,7 @@ namespace EarthSandbox
             {
                 float x=(i-.5f)*span;
                 floor[i]=Put(Board,Deck,new Vector3(x,-.08f,0),new Vector3(3.33f,.16f,5.2f),sills[i,0],sills[i,1]);
-                Put(Board,Deck,new Vector3(x,-.08f,-3.13f),new Vector3(3.33f,.16f,1.05f),sills[i,0]);
+                porch[i]=Put(Board,Deck,new Vector3(x,-.08f,-3.13f),new Vector3(3.33f,.16f,1.05f),sills[i,0]);
                 Put(Beam,DarkWood,new Vector3(x,-.28f,-3.54f),new Vector3(3.31f,.235f,.16f),sills[i,0]);
             }
             for (int k=0;k<2;k++)
@@ -114,15 +115,47 @@ namespace EarthSandbox
                 float x=(2*i-1)*span;
                 const int panels=8;
                 float width=(depth*2-.2f)/panels;
+                var lintel=Put(Beam,DarkWood,new Vector3(x,Height(0)-.134f,0),
+                    new Vector3(.191f,.25f,depth*2-.287f),posts[i*2,0],posts[i*2,1],angle);
+                Put(Beam,DarkWood,new Vector3(x+(2*i-1)*.112f,Height(0)-.287f,0),
+                    new Vector3(.029f,.156f,depth*2+.167f),lintel,pitch:angle);
+                // Two bays look across the slope. Keep a real opening and
+                // narrow framing, with the sash carried by the sill and header.
+                int first=2+(i+lot)%3;
+                const int lights=3;
+                float low=.95f+.115f*((lot+i)%3);
+                float high=2.24f;
+                float centre=(first+(lights-panels)*.5f)*width;
+                float aperture=lights*width-.006f;
+                var lower=Put(Board,Siding,new Vector3(x,(low-.064f)*.5f,centre),
+                    new Vector3(aperture,low-.064f,.156f),floor[i],yaw:90);
+                var sill=Put(Beam,DarkWood,new Vector3(x,low-.032f,centre),
+                    new Vector3(aperture,.063f,.233f),lower,yaw:90);
+                var frame=Put(Beam,DarkWood,new Vector3(x,high+.032f,centre),
+                    new Vector3(aperture,.063f,.179f),lintel,yaw:90);
                 for (int j=0;j<panels;j++)
                 {
                     float z=(j-(panels-1)*.5f)*width;
                     float h=Height(z)-.264f-.5f*width*Abs(slope);
-                    Put(Board,Siding,new Vector3(x,h*.5f,z),new Vector3(width-.004f,h,.157f),
-                        posts[i*2,0],posts[i*2,1],yaw:90);
+                    if (j<first || j>=first+lights)
+                    {
+                        Put(Board,Siding,new Vector3(x,h*.5f,z),new Vector3(width-.004f,h,.157f),
+                            posts[i*2,0],posts[i*2,1],yaw:90);
+                        continue;
+                    }
+                    float top=high+.064f;
+                    Put(Board,Siding,new Vector3(x,(top+h)*.5f,z),
+                        new Vector3(width-.004f,h-top,.157f),lintel,yaw:90);
+                    float mid=(high+low)*.5f;
+                    void Mullion(float position) =>
+                        Put(Metal,Steel,new Vector3(x,mid,position),new Vector3(.044f,high-low-.003f,.116f),sill,frame,yaw:90);
+                    Mullion(z-width*.5f+(j==first ? .026f : 0));
+                    if (j==first+lights-1) Mullion(z+width*.5f-.026f);
+                    float a=z-width*.5f+(j==first ? .05f : .024f);
+                    float b=z+width*.5f-(j==first+lights-1 ? .05f : .024f);
+                    Put(Glass,Window,new Vector3(x,mid,(a+b)*.5f),
+                        new Vector3(b-a,high-low-.007f,.023f),sill,frame,yaw:90);
                 }
-                Put(Beam,DarkWood,new Vector3(x,Height(0)-.134f,0),
-                    new Vector3(.191f,.25f,depth*2-.287f),posts[i*2,0],posts[i*2,1],angle);
             }
             // Raised perimeter seams and oversailing eaves make the thin steel profile legible.
             for (int i=0;i<2;i++)
@@ -141,6 +174,41 @@ namespace EarthSandbox
                         new Vector3(.27f,.967f,.27f),roof);
                     Put(Metal,Steel,new Vector3(-2.01f,Height(1.24f)+1.188f,1.24f),
                         new Vector3(.41f,.093f,.41f),flue);
+                }
+            }
+
+            // Interior fittings are made of ordinary members, bolted to the
+            // same floor that gives way when the uphill foundation is lost.
+            void Trestle(float z,float length,float height,float breadth)
+            {
+                float x=lot%2==0 ? -1.55f : -1.83f;
+                var size=new Vector3(.081f,height-.055f,breadth-.124f);
+                float spread=length*.5f-.18f;
+                var a=Put(Beam,DarkWood,new Vector3(x-spread,size.y*.5f,z),size,floor[0]);
+                var b=Put(Beam,DarkWood,new Vector3(x+spread,size.y*.5f,z),size,floor[0]);
+                Put(Beam,DarkWood,new Vector3(x,.18f,z),new Vector3(2*spread-.083f,.098f,.083f),a,b);
+                Put(Board,Deck,new Vector3(x,height-.027f,z),new Vector3(length,.054f,breadth),a,b);
+            }
+            Trestle(-.56f,1.83f,.764f,.76f);
+            Trestle(-1.34f,1.71f,.448f,.35f);
+            if (lot%3!=1) Trestle(.22f,1.71f,.448f,.35f);
+            var leftSide=Put(Metal,Steel,new Vector3(.48f,.74f,2.04f),new Vector3(.041f,1.48f,.45f),floor[1]);
+            var rightSide=Put(Metal,Steel,new Vector3(2.78f,.74f,2.04f),leftSide.Size,floor[1]);
+            for (int j=0;j<4;j++)
+                Put(Board,Deck,new Vector3(1.63f,.156f+j*.43f,2.04f),
+                    new Vector3(2.255f,.049f,.434f),leftSide,rightSide);
+            var hearth=Put(Concrete,Cement,new Vector3(-2.01f,.049f,1.24f),new Vector3(.88f,.098f,.847f),floor[0]);
+            var stove=Put(Metal,Stove,new Vector3(-2.01f,.422f,1.24f),new Vector3(.573f,.648f,.426f),hearth);
+            Put(Metal,Steel,new Vector3(-1.805f,.493f,1.007f),new Vector3(.024f,.158f,.039f),stove);
+            float ceiling=Height(1.24f)-.014f;
+            Put(Metal,Steel,new Vector3(-2.01f,(ceiling+.746f)*.5f,1.24f),new Vector3(.15f,ceiling-.746f,.15f),stove);
+            if (lot%2==0)
+            {
+                for (int side=0;side<2;side++)
+                {
+                    float x=(side*2-1)*3.237f;
+                    float h=Height(-3.36f)-.015f;
+                    Put(Beam,DarkWood,new Vector3(x,h*.5f,-3.36f),new Vector3(.133f,h,.14f),porch[side]);
                 }
             }
 

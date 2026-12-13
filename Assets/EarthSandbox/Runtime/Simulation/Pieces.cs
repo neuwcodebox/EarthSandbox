@@ -5,7 +5,7 @@ using UnityEngine;
 namespace EarthSandbox
 {
     public enum PieceKind { Rock, Shingle, Clod, Log, Post, Beam, Board, Tree, Stump, Concrete, Metal, Glass, Ice }
-    public enum Finishing { Natural, DarkWood, Siding, Door, Deck, Steel, Seam, Window, Cement }
+    public enum Finishing { Natural, DarkWood, Siding, Door, Deck, Steel, Seam, Window, Cement, Stove }
     public enum Fixing { Free, Resting, Rooted, Fixed, Supported }
 
     /// <summary>Persistent identity and material state outlive the switch from attached to mobile.</summary>
@@ -23,7 +23,7 @@ namespace EarthSandbox
         readonly float density;
         public Finishing Finish;
         // A folded roof sheet and hollow steel sections do not fill their outer box.
-        public float Density => Finish==Finishing.Seam ? 128 : Finish==Finishing.Steel ? 1380 : density;
+        public float Density => Finish==Finishing.Seam ? 128 : (Finish==Finishing.Steel || Finish==Finishing.Stove) ? 1380 : density;
         public readonly Vector3 Origin;
         internal readonly Vector3 BornSize;
         public readonly bool Fragment;
@@ -126,7 +126,7 @@ namespace EarthSandbox
                 Crown=new Vector2(0,1);
                 Formation=new Vector4(position.x,position.y,position.z,1);
             }
-            if (kind==PieceKind.Board || kind==PieceKind.Beam) Formation=size;
+            if (kind==PieceKind.Board || kind==PieceKind.Beam || kind==PieceKind.Metal) Formation=size;
             Shape = geometry ?? shapes.For(kind, variant);
             Fragment=geometry!=null;
             density = kind switch
@@ -201,7 +201,7 @@ namespace EarthSandbox
             block.SetVector("_ESRecent",Damp.Recent);
             block.SetVector("_ESDeepest",Damp.Deepest);
             block.SetVector("_ESDipped",Damp.State);
-            if (finish<=2) block.SetVector("_ESFormation",Formation);
+            if (finish<=3) block.SetVector("_ESFormation",Formation);
             if (finish==4) block.SetVector("_ESCrack",PaneCrack);
             block.SetVector("_ESFinish", new Vector4(finish, (GrainId * .618034f) % 1, Moisture, Char));
             block.SetVector("_ESSize", new Vector4(Size.x, Size.y, Size.z, Temperature));
