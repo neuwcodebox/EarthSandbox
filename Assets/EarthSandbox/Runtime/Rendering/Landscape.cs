@@ -15,14 +15,21 @@ namespace EarthSandbox
     public sealed class Landscape : IDisposable
     {
         const int Tiles = 12, Detail = (Basin.GroundSide - 1) / Tiles;
+        // Recooking wakes bodies touching the whole collider. Keep its footprint
+        // small while retaining larger draw batches and the same triangle lattice.
+        const int Contacts = 48, Extent = (Basin.GroundSide - 1) / Contacts;
         const int RimSteps = 128, RimSamples = 384;
         readonly Mesh[] meshes = new Mesh[Tiles * Tiles + 4];
-        readonly MeshCollider[] colliders = new MeshCollider[Tiles * Tiles];
+        readonly MeshCollider[] colliders = new MeshCollider[Contacts * Contacts];
+        readonly Mesh[] physical = new Mesh[Contacts * Contacts];
+        readonly bool[] dirtyContact = new bool[Contacts * Contacts];
+        readonly int[] faces = Triangles(Extent, Extent);
         readonly Basin basin;
         readonly bool[] dirty = new bool[Tiles * Tiles];
         readonly int[] indices = Triangles(Detail, Detail);
         const MeshColliderCookingOptions Cooking=MeshColliderCookingOptions.UseFastMidphase;
-        readonly int[] updates=new int[Tiles*Tiles];
+        readonly int[] updates=new int[Contacts*Contacts];
+        NativeArray<float3> points;
         NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
 
@@ -44,11 +51,18 @@ namespace EarthSandbox
             basin = world.Basin;
             changed = new NativeArray<EntityId>(colliders.Length,Allocator.Persistent);
             scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
-            for (int t = 0; t < colliders.Length; t++)
+            points = new NativeArray<float3>((Extent + 1) * (Extent + 1), Allocator.Persistent);
+            for (int t = 0; t < dirty.Length; t++)
             {
                 Mesh mesh = meshes[t] = new Mesh { name = "Land" };
                 mesh.SetVertexBufferParams(scratch.Length, Layout);
                 Rebuild(t, true);
+                Attach(world.Root.transform, mesh, ground);
+            }
+            for (int t = 0; t < colliders.Length; t++)
+            {
+                Mesh mesh = physical[t] = new Mesh { name = "Bed" };
+                RebuildContact(t, true);
                 // Each grid point has a unique XZ and every face projects to exactly
                 // 0.125 m². This mesh needs neither welding nor triangle cleaning.
                 // Add the collider first to avoid cooking twice on creation.
@@ -57,7 +71,6 @@ namespace EarthSandbox
                 var collider = colliders[t] = tile.AddComponent<MeshCollider>();
                 collider.cookingOptions = Cooking;
                 QueueBake(t,t);
-                AddSurface(tile, mesh, ground, true);
             }
             Publish(colliders.Length);
             MakeHorizon(world.Root.transform, ground);
@@ -101,6 +114,10 @@ namespace EarthSandbox
             for (int z = max(0, gz - 2) / Detail; z <= min(Tiles - 1, (gz + 1) / Detail); ++z)
             for (int x = max(0, gx - 2) / Detail; x <= min(Tiles - 1, (gx + 1) / Detail); ++x)
                 dirty[z * Tiles + x] = true;
+
+            for (int z = max(0, gz - 1) / Extent; z <= min(Contacts - 1, gz / Extent); ++z)
+            for (int x = max(0, gx - 1) / Extent; x <= min(Contacts - 1, gx / Extent); ++x)
+                dirtyContact[z * Contacts + x] = true;
         }
 
         // Each tile occurs once in this list. Access components and publish the
@@ -114,7 +131,7 @@ namespace EarthSandbox
         void QueueBake(int index, int tile)
         {
             updates[index]=tile;
-            changed[index]=meshes[tile].GetEntityId();
+            changed[index]=physical[tile].GetEntityId();
         }
 
         void Publish(int count)
@@ -123,7 +140,7 @@ namespace EarthSandbox
             for (int i=0;i<count;i++)
             {
                 int tile=updates[i];
-                colliders[tile].sharedMesh=meshes[tile];
+                colliders[tile].sharedMesh=physical[tile];
             }
         }
 
@@ -134,10 +151,44 @@ namespace EarthSandbox
             {
                 if (!dirty[i]) continue;
                 Rebuild(i, false);
-                QueueBake(count++,i);
                 dirty[i] = false;
             }
+            for (int i = 0; i < dirtyContact.Length; ++i)
+            {
+                if (!dirtyContact[i]) continue;
+                RebuildContact(i, false);
+                QueueBake(count++,i);
+                dirtyContact[i] = false;
+            }
             Publish(count);
+        }
+
+        void RebuildContact(int t, bool first)
+        {
+            new BuildContact
+            {
+                X = t % Contacts * Extent, Z = t / Contacts * Extent,
+                Heights = basin.Ground, Points = points
+            }.Run();
+
+            var mesh = physical[t];
+            mesh.SetVertices(points);
+            if (first) mesh.triangles = faces;
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct BuildContact : IJob
+        {
+            public int X, Z;
+            [ReadOnly] public NativeArray<float> Heights;
+            [WriteOnly] public NativeArray<float3> Points;
+            public void Execute()
+            {
+                for (int z = Z, k = 0; z <= Z + Extent; ++z)
+                for (int x = X; x <= X + Extent; ++x, ++k)
+                    Points[k] = new float3(x * Basin.Interval - Basin.Radius,
+                        Heights[x + z * Basin.GroundSide], z * Basin.Interval - Basin.Radius);
+            }
         }
 
         void Rebuild(int t, bool first)
@@ -194,7 +245,7 @@ namespace EarthSandbox
                 mesh.triangles = faces;
                 mesh.RecalculateBounds();
                 Attach(root, mesh, mat, false);
-                meshes[colliders.Length + side] = mesh;
+                meshes[dirty.Length + side] = mesh;
             }
         }
 
@@ -227,6 +278,8 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (changed.IsCreated) changed.Dispose();
+            if (points.IsCreated) points.Dispose();
+            foreach (Mesh mesh in physical) if (mesh) Object.Destroy(mesh);
             if (scratch.IsCreated) scratch.Dispose();
             foreach (Mesh mesh in meshes) if (mesh) Object.Destroy(mesh);
         }

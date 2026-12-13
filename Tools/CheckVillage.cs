@@ -109,6 +109,62 @@ public static class CheckVillage
         return $"{below} below bed\n{sb}";
     }
 
+    // Match a secondary release to the nearest surface change.
+    public static string Wake(int seed)
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var settings=WorldOptions.Default;
+        settings.Seed=seed;
+        g.Generate(settings);
+        Dig();
+        var w=g.World;
+        for (int k=0;k<785;k++) g.AdvanceOne();
+        var p0=w.Settlement.Footing.Position;
+        var heights=w.Basin.Ground;
+        int n=Basin.GroundSide;
+        var original=heights.ToArray();
+        int previous=w.Dynamics.Awake,events=w.Events.Count;
+        var sb=new StringBuilder();
+        int revision=w.Terrain.Revision;
+        int lastEdit=-1;
+        float lastRange=0;
+        Vector2 point=default;
+        string tiles="";
+        int wakes=0;
+        for (int step=0;step<810;step++)
+        {
+            g.AdvanceOne();
+            if (revision!=w.Terrain.Revision)
+            {
+                revision=w.Terrain.Revision;
+                lastEdit=step;
+                float best=float.MaxValue;
+                tiles="";
+                for (int j=0;j<heights.Length;j++)
+                {
+                    float height=heights[j];
+                    if (height==original[j]) continue;
+                    original[j]=height;
+                    int x=j%n,z=j/n;
+                    int tile=x/16+48*(z/16);
+                    if (!tiles.Contains(" "+tile+" ")) tiles+=" "+tile+" ";
+                    var p=new Vector2((x-n/2)*.5f,(z-n/2)*.5f);
+                    float d=(p-new Vector2(p0.x,p0.z)).sqrMagnitude;
+                    if (d>=best) continue;
+                    best=d;
+                    point=p;
+                }
+                lastRange=Mathf.Sqrt(best);
+            }
+            int awake=w.Dynamics.Awake;
+            if (Mathf.Abs(awake-previous)>38 && ++wakes<42)
+                sb.AppendLine($"{w.Tick} {previous}->{awake} events {w.Events.Count-events} terrain {step-lastEdit} ago, {point} d{lastRange:F2} tiles {tiles}");
+            previous=awake;
+            events=w.Events.Count;
+        }
+        return $"{seed} wake/sleep transitions {wakes} near {p0}\n"+sb;
+    }
+
     // Diagnostic comparison of PhysX resting thresholds. Apply only after
     // the initial collapse so the pile and contact history start identically.
     public static string Pile(int seed,float threshold,float spin)

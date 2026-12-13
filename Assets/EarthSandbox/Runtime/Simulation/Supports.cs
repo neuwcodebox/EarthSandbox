@@ -96,7 +96,7 @@ namespace EarthSandbox
             for (int i=0;i<n;i++)
             {
                 Piece p=world.Pieces[i];
-                if (p.Removed || p.Support==Fixing.Supported) continue;
+                if (p.Removed) continue;
                 Vector3 pos=p.Support==Fixing.Free ? p.Position : p.Origin;
                 float span=Mathf.Max(p.Size.x,p.Size.z)*.77f+1.2f;
                 if (p.Kind==PieceKind.Tree) span+=1.6f;
@@ -104,6 +104,7 @@ namespace EarthSandbox
                 for (int j=0;j<areas.Count;j++)
                     if (areas[j].Near(pos,span)) { changed=true; break; }
                 if (!changed) continue;
+                if (p.Support==Fixing.Supported) { loaded=true; continue; }
                 if (p.Mobile)
                 {
                     p.Body.WakeUp();
@@ -112,7 +113,6 @@ namespace EarthSandbox
                 if (HasBase(p)) continue;
                 movement.Release(p);
             }
-            loaded=true;
         }
 
         public void Invalidate() => loaded=true;
@@ -139,7 +139,9 @@ namespace EarthSandbox
                     if (item.Damage>=1) { item.LeftBroken=true; item.RightBroken=true; }
                 }
             }
-            item.Node.SetPositionAndRotation(pos,rot);
+            // Do not dirty a settled collider during an unrelated bed edit.
+            if (!item.Position.Equals(pos) || !item.Rotation.Equals(rot))
+                item.Node.SetPositionAndRotation(pos,rot);
         }
 
         public float Clearance(Piece item,Vector3 pos,Quaternion rot)

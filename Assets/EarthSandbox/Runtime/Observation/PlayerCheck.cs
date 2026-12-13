@@ -163,6 +163,14 @@ namespace EarthSandbox
                 case "wildfire":
                     game.Eye.Visit(world,Lookout.Pines);
                     yield return Measure(240,1440,()=>Examples.Begin(game,Example.Wildfire)); break;
+                case "cabin":
+                    game.Eye.Visit(world,Lookout.Village);
+                    yield return Measure(240,1440,()=>
+                    {
+                        world.Weather.Set(new Vector2(9,5),1,1);
+                        world.Actions.Submit(new Intervention(Tool.Dig,world.Settlement.Footing.Origin,1.93f,3.73f));
+                    });
+                    break;
                 case "melt":
                     var rock=world.Pieces.Headstone;
                     game.Eye.Visit(world,Lookout.Cliff);
