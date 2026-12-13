@@ -112,11 +112,22 @@ namespace EarthSandbox
                 float speed=-Vector3.Dot(v,n);
                 float force=Mathf.Clamp(sink*31+speed*4.21f,0,28);
                 body.AddForceAtPosition(n*(force*tree.Mass),tip);
-                if (scattered>=5 || speed<2 && sink<length*.36f) continue;
+                if (speed<2 && sink<length*.36f) continue;
                 if (speed+sink*2<2.3f*factor) continue;
+                bool crowded=world.Dynamics.Load>=192;
+                if (!crowded && scattered>=5) continue;
                 tree.BrokenBoughs|=1<<k;
                 float diameter=Mathf.Clamp(tree.InitialSize.x*.16f,.03f,.12f);
                 Vector3 contact=new Vector3(tip.x,y,tip.z);
+                if (crowded)
+                {
+                    // Small sprays break off as litter, outside the load-bearing graph.
+                    if (scattered<8)
+                        world.Events.Add(Occurrence.Break,contact,v,length*.27f,
+                            310*diameter*diameter*length*(speed*speed+4),tree.Id,n);
+                    scattered++;
+                    continue;
+                }
                 Vector3 pos=basePoint+dir*(length*.57f)+n*Mathf.Max(0,sink+.035f);
                 Quaternion orientation=Quaternion.FromToRotation(Vector3.up,dir);
                 var branch=world.Dynamics.Spawn(PieceKind.Log,pos,new Vector3(diameter,length*.84f,diameter),

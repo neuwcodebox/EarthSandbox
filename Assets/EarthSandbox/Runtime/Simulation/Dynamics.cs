@@ -24,6 +24,10 @@ namespace EarthSandbox
         public readonly TreeLoads Trees;
         public IReadOnlyList<Piece> Bodies => moving;
         public int Awake { get; private set; }
+        int previous;
+        // Count live physical work, independent of the renderer and time scale.
+        // During the pass over bodies Awake is a partial count.
+        internal int Load => Mathf.Max(previous,Awake);
 
         public Dynamics(Experiment world)
         {
@@ -122,6 +126,7 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.Bed);
             Supports.Step(dt);
             world.Costs?.Mark(Stage.Support);
+            previous=Awake;
             Awake=0;
             for (int j=0;j<moving.Count;++j)
             {

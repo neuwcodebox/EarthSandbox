@@ -98,7 +98,16 @@ namespace EarthSandbox
             if (p==null || p.Removed || p.Mass<.04f) return false;
             bool torn=energy>0;
             if (budgetTick!=world.Tick) { budgetTick=world.Tick; breaks=0; }
-            if (torn && (breaks>=7 || p.Splits>=(p.Kind==PieceKind.Glass ? 3 : 2) || p.Mass<.6f)) return false;
+            if (torn)
+            {
+                // Under a debris shower retain the existing bodies and their damage.
+                // Spend new collision hulls on first failures, not on splintering splinters.
+                int load=world.Dynamics.Load;
+                if (p.Bough || p.Mass<.6f || p.Splits>=(p.Kind==PieceKind.Glass ? 3 : 2)) return false;
+                if (breaks>=(load<160 ? 7 : load<320 ? 3 : 1)) return false;
+                if (load>=160 && p.Splits>0) return false;
+                if (load>=320 && !p.Attached && p.Kind!=PieceKind.Ice) return false;
+            }
             Plane plane=Section(p,at,normal);
             if (!ShapeLibrary.Split(p.Shape,plane.normal,-plane.distance,torn,
                 out var lower,out var lo,out var upper,out var hi)) return false;
@@ -244,7 +253,7 @@ namespace EarthSandbox
                 if (p.PaneCrack.z==0 || !p.Fragment && (stress>p.PaneCrack.z || p.Damage>=1))
                     MarkGlass(p,hit,p.Damage);
             }
-            world.Dynamics.Supports.Invalidate();
+            if (p.Attached) world.Dynamics.Supports.Invalidate();
             world.Pieces.Redraw(p);
             if (p.Damage<1) return false;
             Vector3 dir=Vector3.Cross(normal,Quaternion.Euler(11,p.Id*61%180,7)*Vector3.right);
