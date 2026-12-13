@@ -73,6 +73,42 @@ Shader "EarthSandbox/Suspended material"
                     }
                     else alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
                 }
+                else if (medium==16) // Spilling lip of a moving crest.
+                {
+                    // Merge short neighbouring strips in world space. The
+                    // thinnest ends separate into channels and then spray.
+                    float time=_ESView.x;
+                    float2 q=p.xz*.48+float2(.37*p.y,.29*p.y)-time*.061;
+                    float3 roll=CloudNoise(q,.43);
+                    float3 streak=CloudNoise(q*2.06+roll.xy*.12-float2(0,.14*time),.34);
+                    float3 holes=CloudNoise(q*5.2+.28*streak.xy+.27*st.y-.12*time,.48);
+                    float fleck=dot(float3(roll.z,streak.x,holes.y),float3(.34,.35,.31));
+                    float tongue=sin(3.14159*st.x);
+                    float sheet=smoothstep(.19,.68,fleck+.25*tongue-.17*st.y);
+                    float crest=smoothstep(.27,.64,st.y+.18*(streak.y-.5));
+                    float4 surface=WaterAt(p.xz);
+                    float seam=p.y-surface.x;
+                    float3 front=float3(surface.z,.0,surface.w);
+                    float3 n=normalize(float3(0,1,0)+front*(st.y-.29)*2.1+
+                        plane*.18+float3(roll.x-.5,streak.x-.5,roll.z-.5)*1.61);
+                    float3 top=reflect(-v,n);
+                    float grazing=1-abs(dot(v,n));
+                    float3 glass=lerp(float3(.018,.126,.134),SkyGradient(top),.22+.41*grazing);
+                    float air=smoothstep(.43,.79,fleck+.22*crest+.16*phase+.12*(holes.x-.5));
+                    float3 white=i.tint.rgb*(ambient+light*(.48+.32*scatter+.22*n.y));
+                    result=lerp(glass,white*(.56+.57*streak.y+.28*holes.z),air);
+                    result+=sun*float3(1.82,1.66,1.32)*pow(saturate(dot(top,_Sunward)),139);
+                    float fray=.53*(streak.z-.5)+.41*(holes.y-.5);
+                    float thin=st.y+.19*fray;
+                    // Seen from the back most of the lip lies behind the crest.
+                    // Avoid a flat overlap when the camera skims that boundary.
+                    float facing=dot(v,front)/max(.02,length(front));
+                    alpha*=lerp(.071,.86,smoothstep(-.37,.32,facing+.17*abs(v.y)));
+                    alpha*=smoothstep(0,.49,1-abs(st.x*2-1))*smoothstep(.24,.77,sheet);
+                    alpha*=smoothstep(.035,.81,tongue+.32*fray)*smoothstep(.06,.42,thin)*
+                        (1-smoothstep(.57,.975,thin))*(.15+.76*sheet)*smoothstep(0,.066,gap)*
+                        smoothstep(-.041,.105,seam+.068*fray);
+                }
                 else if (medium==15) // Thin curtain beneath a rising hull.
                 {
                     // Holes form first in the stretched middle of the film.
@@ -260,7 +296,19 @@ Shader "EarthSandbox/Suspended material"
                     if (medium==2)
                     {
                         result *= ambient+light*(.68+.43*edge+.47*scatter);
-                        alpha *= .54+smoothstep(.55,.83,micro)*2.65;
+                        if (_ESView.y>.5)
+                        {
+                            // The camera depth texture omits transparent water.
+                            // Fade bubble clouds against the surface explicitly
+                            // before the depth test cuts a large quad in half.
+                            float4 water=WaterAt(p.xz);
+                            alpha*=smoothstep(-.033,.23,water.x-p.y)*smoothstep(.012,.16,water.y);
+                            float mottled=dot(float3(f.y,fine,micro),float3(.38,.37,.25));
+                            float specks=CloudNoise(13.3*tex+f.xy*.08-phase,.37).y;
+                            result=lerp(result,float3(.23,.53,.56),.51-.34*specks);
+                            alpha *= .69+.82*mottled+1.15*smoothstep(.62,.89,specks);
+                        }
+                        else alpha *= .54+smoothstep(.55,.83,micro)*2.65;
                     }
                     else if (medium==4)
                     {

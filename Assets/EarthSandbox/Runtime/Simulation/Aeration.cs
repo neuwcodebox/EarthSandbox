@@ -32,7 +32,7 @@ namespace EarthSandbox
                 (previous,Foam)=(Foam,previous);
                 new Carry
                 {
-                    Cells=water.Cells, From=previous, To=Foam, Bank=bank, Dry=tick%(Stride*2)==0
+                    Cells=water.Cells, Bed=water.Bed, From=previous, To=Foam, Bank=bank, Dry=tick%(Stride*2)==0
                 }.Schedule(N*N,768).Complete();
             }
             for (int k=first;k<events.Count;k++)
@@ -67,11 +67,39 @@ namespace EarthSandbox
             }
         }
 
+        // Face discharges give the rate of rise of this one-metre column.
+        // A wave curls on the convex, advancing side. A retreating face,
+        // a fixed bank and a pond filling evenly should not throw spray.
+        internal static float Breaker(NativeArray<Column> cells,NativeArray<float> bed,
+            int i,float2 current,float rise,out float2 down,out float bend)
+        {
+            down=0;
+            bend=0;
+            var depth=cells[i].Depth;
+            if (rise<=.13f || depth<=.11f || depth>=4.8f || lengthsq(current)<=.0529f) return 0;
+            float y=bed[i]+depth;
+            float l=Drop(cells,bed,i-1,y),r=Drop(cells,bed,i+1,y);
+            float s=Drop(cells,bed,i-N,y),n=Drop(cells,bed,i+N,y);
+            down=.5f*new float2(r-l,n-s);
+            bend=l+r+s+n;
+            float head=dot(current,down);
+            if (bend<-.02f || head<=.013f) return 0;
+            float shape=smoothstep(-.02f,.146f,bend)*smoothstep(.013f,.088f,head);
+            float sweep=smoothstep(.23f,.71f,length(current))*smoothstep(.13f,.66f,rise);
+            return shape*sweep*smoothstep(.11f,.49f,depth)*(1-smoothstep(2.9f,4.8f,depth));
+        }
+
+        static float Drop(NativeArray<Column> cells,NativeArray<float> bed,int i,float y)
+        {
+            float wet=cells[i].Depth;
+            return wet<=Basin.Film ? 0 : clamp(y-wet-bed[i],-.68f,.68f);
+        }
+
         [BurstCompile(CompileSynchronously = true)]
         struct Carry : IJobParallelFor
         {
             [ReadOnly] public NativeArray<Column> Cells;
-            [ReadOnly] public NativeArray<float> From;
+            [ReadOnly] public NativeArray<float> From,Bed;
             [WriteOnly] public NativeArray<float> To;
             public NativeArray<byte> Bank;
             public bool Dry;
@@ -102,6 +130,8 @@ namespace EarthSandbox
                 float froude=rate*rsqrt(9.81f*max(.08f,c.Depth));
                 float surf=smoothstep(.094f,.54f,piling)*smoothstep(.19f,.58f,froude);
                 surf*=smoothstep(.034f,.145f,c.Depth);
+                float front=Breaker(Cells,Bed,i,v,piling,out _,out _);
+                surf=max(surf,.91f*front);
                 float spread=(From[i-N]+From[i+N]+From[i-1]+From[i+1])*.25f;
                 float fraction=lerp(lerp(a,b,abs(dx.y)),spread,.047f);
                 To[i]=min(1.62f,max(0,fraction*.981f-.00083f)+entrain*.136f+surf*.31f);

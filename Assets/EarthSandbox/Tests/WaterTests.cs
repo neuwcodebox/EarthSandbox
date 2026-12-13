@@ -10,6 +10,43 @@ namespace EarthSandbox.Tests
         const float Dt = SimulationClock.StepSeconds;
 
         [Test]
+        public void RisingCrestEntrainsAirBeforeItReachesTheBank()
+        {
+            using var basin=new Basin(WorldOptions.Default);
+            using var air=new Aeration(basin);
+            var sea=basin.Water;
+            var events=new Signals(basin,null);
+            // Same depth and speed at each centre. Compare both horizontal
+            // directions with a uniform current, a falling front and a trough.
+            int coast=Sample(0,Basin.Side,1.54f,1.11f,.62f);
+            int channel=Sample(9,1,1.54f,1.11f,.62f);
+            int flat=Sample(18,Basin.Side,1.5f,1.5f,0);
+            int receding=Sample(27,Basin.Side,1.54f,1.11f,-.62f);
+            int hollow=Sample(36,Basin.Side,1.94f,1.31f,.62f);
+            double volume=sea.Volume();
+            air.Step(3,events,0);
+            Assert.Greater(air.Foam[coast],0);
+            Assert.AreEqual(air.Foam[coast],air.Foam[channel],.00001f);
+            foreach (int k in new[] {flat,receding,hollow}) Assert.Zero(air.Foam[k]);
+            Assert.AreEqual(volume,sea.Volume());
+
+            int Sample(int x,int axis,float behind,float ahead,float rise)
+            {
+                int k=Basin.Cell(x,0);
+                for (int z=-2;z<=2;z++)
+                for (int j=-2;j<=2;j++)
+                {
+                    int i=k+j+z*Basin.Side;
+                    sea.Bed[i]=-1.5f;
+                    float d=i==k-axis ? behind : i==k+axis ? ahead : 1.5f;
+                    float flux=1.05f+(i==k-axis ? .5f*rise : -.5f*rise);
+                    sea.Cells[i]=new Column { Depth=d,X=axis==1 ? flux : 0,Z=axis==1 ? 0 : flux };
+                }
+                return k;
+            }
+        }
+
+        [Test]
         public void ClosedSteppedBasinStaysStillForAMinute()
         {
             using var grid = new WaterGrid(24, 13, .25f);

@@ -66,6 +66,18 @@ public static class CheckCoast
             eye=new Vector3(x,2.74f,-189);
             aim=new Vector3(x+4,.24f,-201);
         }
+        else if (angle==6)
+        {
+            eye=p+new Vector3(5.4f,1.04f,1.3f);
+            aim=p+new Vector3(-3.5f,.12f,-3.7f);
+            field=37;
+        }
+        else if (angle==7)
+        {
+            eye=p+new Vector3(5.4f,1.38f,-5.6f);
+            aim=p+new Vector3(-4.3f,.07f,.14f);
+            field=36;
+        }
         else
         {
             eye=p+new Vector3(3,-.63f,-8);
@@ -74,6 +86,54 @@ public static class CheckCoast
         eye.y=Mathf.Max(eye.y,b.Height(eye.x,eye.z)+.48f);
         g.Eye.SetView(eye,aim,field);
         return $"beach={p:F2} eye={eye:F2} aim={aim:F2}";
+    }
+
+    // Compare pressure buildup at the approaching front against the return
+    // flow. Discard the survey on invalid state, not on small or absent waves.
+    public static async Task<string> Profile(int seed,int wind,int metres,int ticks)
+    {
+        var g=Start(seed,wind);
+        var w=g.World;
+        var sea=w.Basin.Water;
+        var p=Beach(w.Basin,metres);
+        var log=new StringBuilder();
+        log.AppendLine("tick,x,z,y,depth,ux,uz,rise,dx,dz,bend,air");
+        int shore=Mathf.RoundToInt(p.z);
+        var c=sea.Cells;
+        const int n=Basin.Side;
+        double initial=sea.Volume();
+        float most=0;
+        int when=0;
+        for (int i=1;i<=ticks;i++)
+        {
+            g.AdvanceOne();
+            if (i%60==0) await Task.Yield();
+            if (i<500 || i%4!=0) continue;
+            for (int x=metres-9;x<=metres+3;x++)
+            for (int dz=-13;dz<=3;dz++)
+            {
+                int z=shore+dz;
+                int k=Basin.Cell(x,z);
+                var a=c[k];
+                if (a.Depth<.036f) continue;
+                float y=sea.Surface(k);
+                float left=Surface(k-1,y),right=Surface(k+1,y);
+                float south=Surface(k-n,y),north=Surface(k+n,y);
+                float rise=c[k-1].X+c[k-n].Z-a.X-a.Z;
+                float u=(a.X+c[k-1].X)*.5f/Mathf.Max(.09f,a.Depth);
+                float v=(a.Z+c[k-n].Z)*.5f/Mathf.Max(.09f,a.Depth);
+                float bend=4*y-left-right-south-north;
+                if (!float.IsFinite(y+rise+u+v+bend)) throw new Exception($"profile {i} cell {k}");
+                log.AppendLine(FormattableString.Invariant($"{i},{x},{z},{y:F4},{a.Depth:F4},{u:F4},{v:F4},{rise:F4},{(left-right)*.5f:F4},{(south-north)*.5f:F4},{bend:F4},{w.Aeration.Foam[k]:F4}"));
+                if (rise>most) { most=rise; when=i; }
+            }
+        }
+        string file=Path.Combine("Artifacts",$"Profile{seed}_{wind}_{metres}.csv");
+        File.WriteAllText(file,log.ToString());
+        double error=sea.Volume()+w.Thermal.HeldWater-sea.BoundaryVolume-w.Basin.SpringVolume-w.Weather.RainVolume-initial;
+        return $"{file} shore={p:F2} peak rise={most:F3} at {when}, residual={error:F6}";
+
+        float Surface(int k,float y) => c[k].Depth>.024f ? sea.Surface(k) : y;
     }
 
     public static async Task<string> Survey(int seed,int wind,int x,string file)

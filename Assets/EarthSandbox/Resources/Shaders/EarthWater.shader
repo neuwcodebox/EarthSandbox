@@ -74,7 +74,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float distance=length(p-join);
                 float fade=1-smoothstep(245,624,distance);
                 float level=dot(_ESSeaH,a)*fade;
-                float4 slope=_ESSeaH*b;
+                float4 slope=_ESSeaH*b*fade;
                 waveN=normalize(float3(dot(slope,_ESSeaX),1,dot(slope,_ESSeaZ)));
                 [branch] if (distance<24 && WaterAt(join).y>=0)
                 {
@@ -145,6 +145,10 @@ Shader "EarthSandbox/Inland and coastal water"
                 // above the occluder. Never reflect the foreground behind us.
                 [branch] if (blocked.y>0)
                 {
+                    // Thin foreground blades must not pull a strip of
+                    // submerged shore into every step along the reflected ray.
+                    const float2 next=float2(.009,0);
+                    if (min(SceneDistance(blocked-next),SceneDistance(blocked+next))>=z-.04) return sky;
                     float signY=sign(ComputeNormalizedDeviceCoordinates(origin+float3(0,.25,0),UNITY_MATRIX_VP).y-
                                      ComputeNormalizedDeviceCoordinates(origin,UNITY_MATRIX_VP).y);
                     float skip=.012;
@@ -164,7 +168,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 return colour;
             }
 
-            float2 Slopes(float2 p, float t, float2 flow, float2 wind)
+            float2 Slopes(float2 p, float t, float2 flow, float2 wind,float footprint)
             {
                 // Keep all phases in world space. Rotating a distant UV by the local
                 // wind would give a visible kink at every flow-grid boundary.
@@ -174,16 +178,19 @@ Shader "EarthSandbox/Inland and coastal water"
                 // A repeated square in the normal map reads as converging
                 // stripes in a view that skims the sea.
                 float2 local=float2(.889*q.x+.457*q.y,.889*q.y-.457*q.x);
-                float2 gust=CloudNoise(local*float2(.0193,.0149)-t*.004,1.02).zy-.5;
-                float2 curl = CloudNoise(local*.086+gust*.24-t*.014,1.12).xy - .5;
+                // Filter individual bands across a foreshortened footprint.
+                // A horizontal strip near the horizon spans several wavelets.
+                float baseLod=log2(.001+footprint*256);
+                float2 gust=CloudNoise(local*float2(.0193,.0149)-t*.004,max(1.02,baseLod-5.69)).zy-.5;
+                float2 curl = CloudNoise(local*.086+gust*.24-t*.014,max(1.12,baseLod-3.54)).xy - .5;
                 float2 drift = q + curl*.57+gust*2.93;
-                float2 broad = CloudNoise(drift*float2(.139,.187) + t*.004,.62).xy-.5;
-                float2 cap = CloudNoise(drift*.674 - _ESCloud.xy*.021,.17).xy-.5;
-                float2 jitter = CloudNoise(p*1.732+t*.116,.42).xy-.5;
+                float2 broad = CloudNoise(drift*float2(.139,.187) + t*.004,max(.62,baseLod-2.42)).xy-.5;
+                float2 cap = CloudNoise(drift*.674 - _ESCloud.xy*.021,max(.17,baseLod-.57)).xy-.5;
+                float2 jitter = CloudNoise(p*1.732+t*.116,max(.42,baseLod+.79)).xy-.5;
                 float2 a = broad*1.68 + .92*cap + .69*jitter;
                 float phaseA = dot(drift,float2(6.3,4.7)) + 3*broad.x - t*.88;
                 float phaseB = dot(drift,float2(3.16,-8.1)) + 4*curl.y + t*1.84;
-                a += sin(phaseA)*float2(.31,.17)+cos(phaseB)*float2(.075,-.133);
+                a += (sin(phaseA)*float2(.31,.17)+cos(phaseB)*float2(.075,-.133))*(1-smoothstep(.083,.55,footprint));
                 return a + d*dot(a,d)*.29 + curl*1.05 + gust*.91;
             }
 
@@ -272,7 +279,9 @@ Shader "EarthSandbox/Inland and coastal water"
                     dirt*=lerp(.71,1.29,saturate(swirls.y+.54*swirls.x+.56*turbulence.z-.54));
                     agitation=max(agitation,.72*spilling);
                 }
-                float2 ripple = Slopes(p.xz, t, column.zw, wind);
+                float dx=length(ddx(p.xz)),dy=length(ddy(p.xz));
+                float footprint=max(.18*max(dx,dy),sqrt(dx*dy));
+                float2 ripple = Slopes(p.xz, t, column.zw, wind,footprint);
                 if (rain>.005 && range < 75)
                 {
                     float2 raindrop = p.xz*3.9;
@@ -311,10 +320,21 @@ Shader "EarthSandbox/Inland and coastal water"
 
                 float3 r = reflect(-v, n);
                 float3 sky = SkyGradient(r);
-                float3 reflected = Reflection(i.rws + float3(0,.055,0), r, sky);
+                // A downward reflected ray strikes the back of the next wave.
+                // The opaque depth buffer only contains the distant seabed
+                // there. Use the horizon and attenuate the second bounce.
+                float3 reflected=sky;
+                float farReflection=smoothstep(14,33,range)*smoothstep(.43,2.3,column.y);
+                float useRay=lerp(1,smoothstep(-.016,.019,r.y),farReflection);
+                [branch] if (useRay>.001)
+                {
+                    float3 hit=Reflection(i.rws+float3(0,.055,0),r,sky);
+                    reflected=lerp(sky,hit,useRay);
+                }
                 float fresnel = .029 + .89 * pow(1 - cosine, 5);
                 float pool = smoothstep(.021,.135, column.y);
-                fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y);
+                fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y)*
+                    lerp(1-.74*farReflection,1,smoothstep(-.132,.003,r.y));
                 float3 deep = lerp(float3(.011,.109,.119),float3(.004,.061,.085),saturate(column.y / 13));
                 deep *= lerp(.53,1.27,shadow);
                 float dense=saturate(.16*swirls.z+.98*dirt);
