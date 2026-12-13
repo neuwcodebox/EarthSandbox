@@ -347,7 +347,7 @@ namespace EarthSandbox
                     var e=strikes[i];
                     float age=now-e.Time;
                     float size=Max(1.7f,e.Radius);
-                    float t=age/(.33f+size*.026f);
+                    float t=age/(.27f+size*.019f);
                     if (t<0 || t>=1) continue;
                     if (e.Depth>.04f && e.At.y<e.Surface-.04f)
                     {
@@ -358,8 +358,9 @@ namespace EarthSandbox
                         Flare(boil,size*.77f,strength*.52f,e.Sequence*.17f,6,phase:t);
                         continue;
                     }
-                    float rise=.052f+.64f*Sqrt(t);
-                    float width=size*(.68f+1.52f*Sqrt(t));
+                    // Keep the early hot core inside the rapidly expanding air.
+                    float width=Min(size*(.42f+1.84f*Sqrt(1-Exp(-5.3f*t))),size*.14f+age*265);
+                    float rise=Min(.052f+.73f*Sqrt(t),.32f*width/size);
                     float bright=Clamp01((Log10(e.Energy)-6)*.22f)*(1-SmoothStep(0,1,t));
                     Flare(e.At+Vector3.up*(rise*size),width,bright,e.Sequence*.0037f,3,phase:t);
                 }

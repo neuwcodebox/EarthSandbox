@@ -37,7 +37,7 @@ namespace EarthSandbox
                 {
                     var drift=flow.Drift(e);
                     if(age<8.6f) Ejecta(e,drift,age,detail,ref r);
-                    if(e.Depth<.01f && e.Radius>2.4f) Column(e,drift,age,detail,ref r);
+                    if(e.Depth<.01f && e.Radius>2.4f) Column(e,drift,age,detail);
                 }
             }
         }
@@ -105,32 +105,56 @@ namespace EarthSandbox
             }
         }
 
-        // Rising hot core feeds a rolling cap while the cooler outer curtain
-        // settles and is carried away by wind. Bounded even for a dense shower.
-        void Column(in Signal e,Vector3 drift,float t,float detail,ref Random rand)
+        // The low, fast skirt entrains soil while the much slower head
+        // overturns and draws material up the stem. Keep parcels attached
+        // to the moving plume across detail changes.
+        void Column(in Signal e,Vector3 drift,float t,float detail)
         {
-            float scale=Min(45,e.Radius);
+            var rand=new Random(unchecked((uint)(e.Sequence*7477+1283))|1u);
+            float scale=Min(54,e.Radius);
             float life=Min(17,7+1.73f*Sqrt(scale));
             if (t>=life) return;
-            float rise=Sqrt(scale)*t*(.89f+12.7f/(1+.58f*t));
-            float swell=1-Exp(-t*2.8f);
             float age=t/life;
-            float opacity=Ease(t*4.1f)*(1-Ease((age-.23f)*1.3f));
-            int n=16+(int)(53*detail);
+            float rise=Sqrt(scale)*t*(1.17f+14.7f/(1+.57f*t));
+            float swell=1-Exp(-t*5.3f);
+            float opacity=Ease(t*7.2f)*(1-Ease((age-.27f)*1.37f));
+            float spin=2.4f*t/(1+.32f*t);
+            float baseAngle=e.Sequence*1.723f;
+            int n=26+(int)(46*detail);
             for(int j=0;j<n && !Limited;j++)
             {
                 float seed=rand.NextFloat(), r=rand.NextFloat();
-                var radial=Direction(j*2.4f+seed*.4f);
-                bool cap=j%3!=0;
-                float curl=t*1.43f/(1+.27f*t)+r*3.9f;
-                float height=cap ? .82f+.23f*seed+.14f*Sin(curl) : .08f+.74f*seed;
-                float radius=cap ? .18f+r*.57f+.18f*Cos(curl) : .08f+.28f*r;
-                var p=e.At+Vector3.up*(rise*height)+radial*(scale*swell*radius*(1+1.51f*age))
+                float theta=baseAngle+j*2.4f+seed*.31f;
+                var radial=Direction(theta);
+                bool cap=j%4!=0;
+                float curl=spin+6.28f*r;
+                float bulge=.91f+.16f*Sin(theta*3+1)+.12f*Sin(theta*7);
+                float height=cap ? .94f+.17f*Sin(curl)+.18f*seed : .09f+.8f*seed;
+                float ring=cap ? (.53f+.24f*Cos(curl)+.17f*seed)*bulge : .08f+.22f*r;
+                var p=e.At+Vector3.up*(rise*height)+radial*(scale*swell*ring*(1+1.47f*age))
                     +drift*(.19f+height*.62f);
-                float width=(.19f+seed*.24f+age*.53f)*scale*swell;
-                byte c=(byte)(62+r*51+age*38);
-                var col=new Color32((byte)(c+19),c,(byte)(c-9),255);
-                Cloud(cap ? Medium.Smoke : Medium.Dust,p,width,Alpha(col,opacity*.66f),seed+curl*.083f);
+                float width=(.28f+seed*.25f+age*.49f)*scale*swell;
+                byte c=(byte)(49+r*43+age*65+height*19);
+                // Soot entrained around a hot core cools into brown dust.
+                float warmth=(1-Ease(t*.94f))*(.5f+.5f*seed);
+                var col=new Color32((byte)(c+22+warmth*44),(byte)(c*(1-.41f*warmth)),
+                    (byte)((c-12)*(1-.54f*warmth)),255);
+                Cloud(Medium.Billow,p,width,Alpha(col,opacity*(cap ? .88f : .62f)),seed*9+spin*.079f);
+            }
+
+            if(t>6) return;
+            rand=new Random(unchecked((uint)(e.Sequence*3791+937))|1u);
+            float advance=t/(.28f+.68f*t);
+            float fade=Ease(t*8)*(1-Ease((t-.75f)/5.25f));
+            for(int j=0;j<n && !Limited;j++)
+            {
+                float angle=baseAngle+j*2.4f;
+                float s=rand.NextFloat(),r=rand.NextFloat();
+                float spread=scale*advance*(1.26f+.46f*r+.22f*Cos(5*angle)+.16f*Sin(3*angle));
+                var p=e.At+Direction(angle)*spread+drift*.38f+Vector3.up*(.16f*spread*s);
+                float width=scale*swell*(.18f+.28f*s+.076f*t);
+                Quad(Medium.Billow,p,right*width,up*(width*.72f),
+                    Alpha(new Color32(161,136,111,255),fade*(.31f+.42f*r)),r*11+advance*.23f);
             }
         }
 
@@ -160,7 +184,7 @@ namespace EarthSandbox
                 float width=size*growth*(.09f+phase*.17f+.39f*f);
                 float fade=Ease(age*7)*(1-Ease(f))*(1-Ease(f*1.34f-phase));
                 byte c=(byte)(74+phase*57+f*29);
-                Cloud(Medium.Smoke,centre,width,Alpha(new Color32(c,(byte)(c-5),(byte)(c-9),255),
+                Cloud(Medium.Billow,centre,width,Alpha(new Color32(c,(byte)(c-5),(byte)(c-9),255),
                     fade*.68f*Ease(age/flash*1.85f)),phase+arc*.13f);
                 if (age>flash || k%3!=0) continue;
                 var v=radial+(phase-.47f)*Vector3.up;

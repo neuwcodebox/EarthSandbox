@@ -66,11 +66,14 @@ Shader "EarthSandbox/Condensing air"
                     float phase=crest+.51*(cloud.x-.5)+.18*(eddy.z-.5);
                     float swell=smoothstep(.026,.24,phase)*(1-smoothstep(.55,1,phase));
                     float vapor=.53*cloud.r+.23*cloud.g+.24*eddy.x+.12*(eddy.y-.5);
-                    float tear=.12+.39*progress-.09*_ESMistPhase.z;
-                    float amount=swell*smoothstep(tear,tear+.415,vapor);
-                    float alpha=1-exp2(-amount*stepLength/width*_ESMistPhase.x*1.42);
-                    float lighting=saturate(.48+dot(local,_Sunward)*.5+.37*(cloud.b-.46));
-                    float3 colour=float3(.31,.385,.47)+sun*(.37+lighting*.91+halo*.85);
+                    float tear=.08+.53*progress*progress-.12*_ESMistPhase.z;
+                    float breakup=smoothstep(.34,.84,progress);
+                    // Uneven saturation leaves transient gaps at different heights.
+                    float layer=sin(local.y*13+.89*cloud.b+start.y)*.092;
+                    float amount=swell*smoothstep(tear,tear+.34,vapor+layer+.22*(cloud.b-.46)*breakup);
+                    float alpha=1-exp2(-amount*stepLength/width*_ESMistPhase.x*(3.82-2.85*breakup));
+                    float lighting=saturate(.41+dot(local,_Sunward)*.61+.57*(cloud.b-.46)+.31*(eddy.z-.5));
+                    float3 colour=float3(.32,.42,.54)+sun*(.32+lighting*1.32+halo*.85);
                     colour*=.93+.21*(eddy.x-.47)-.18*amount;
                     float weight=(1-sum.w)*alpha;
                     sum+=float4(colour,1)*weight;
@@ -88,7 +91,7 @@ Shader "EarthSandbox/Condensing air"
                 float square=dot(perpendicular,perpendicular);
                 if (square>=radius*radius) discard;
                 float farSide=sqrt(max(0,radius*radius-square));
-                float width=radius*(.145+.177*_ESMistPhase.z+.056*_ESMistPhase.y);
+                float width=radius*(.186+.26*_ESMistPhase.z+.08*(1-_ESMistPhase.y));
                 float inner=radius-width;
                 float nearSide=sqrt(max(0,inner*inner-square));
                 float2 uv=i.pos.xy*_ScreenSize.zw;

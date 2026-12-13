@@ -200,15 +200,19 @@ Shader "EarthSandbox/Entry wake"
                     float3 fine=CloudNoise(local*1.17+roll.yz*.28+seed*3.17,.2);
                     float3 lobe=CloudNoise(local*2.82+fine.yz*.29+float2(.19,-.23)*age,.54);
                     float pockets=.46*roll.r+.35*fine.g+.19*lobe.b;
-                    float rim=r+.27*(.55-pockets)+.13*(.49-roll.b);
-                    float plume=1-smoothstep(.18,.57,rim+age*.16);
+                    float rim=r+.47*(.55-pockets)+.19*(.49-roll.b);
+                    float folds=smoothstep(.27,.74,pockets+.41*(lobe.g-.5));
+                    float plume=(1-smoothstep(.34,.55,rim+age*.16))*(1-smoothstep(.58,.95,r));
                     float edge=smoothstep(-.58,-.05,uv.y+roll.g*.17);
                     float tongues=smoothstep(.26,.75,pockets+.37*(fine.b-.5));
-                    float core=saturate(1.18-age*2.2-rim*1.7);
+                    float core=saturate(1.4-age*9-rim*2.31);
                     float3 hot=lerp(float3(1.32,.067,.004),float3(3.7,1.19,.136),tongues);
                     hot*=lerp(float3(1,1,1),float3(1.27,.61,.39),smoothstep(.07,.62,age));
                     hot=lerp(hot,float3(4.3,3.66,2.4),core);
-                    c=hot*plume*(.43+1.3*tongues)*edge;
+                    float cooling=smoothstep(.031,.38,age);
+                    float gaps=lerp(1,smoothstep(.19,.74,folds+.23*core),cooling);
+                    c=hot*plume*(.24+1.54*tongues)*edge*gaps;
+                    c+=float3(2.2,.31,.022)*smoothstep(.68,.88,lobe.x)*plume*folds;
                     c+=float3(1.81,.53,.13)*exp2(-r2*8)*fading*(1-age)*.48;
                     c+=float3(4.7,4.2,3.7)*exp2(-r2*56-age*14)*fading;
                 }

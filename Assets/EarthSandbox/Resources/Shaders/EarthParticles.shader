@@ -169,6 +169,24 @@ Shader "EarthSandbox/Suspended material"
                     result=lerp(float3(1.42,.049,.004),float3(3.57,.439,.013),filament);
                     result+=float3(2.75,1.12,.104)*core;
                 }
+                else if (medium==17)
+                {
+                    // Shaded, rolling dust and soot. Sample a deformed hemisphere
+                    // so each lobe has a lit shoulder and a turbulent silhouette.
+                    clip(1-r);
+                    float h=sqrt(saturate(1-r));
+                    float3 q=float3(st,h)*.29+float3(phase,.26*phase,-.73*phase);
+                    float3 big=_ESBillows.SampleLevel(sampler_ESFractus,q,.5).rgb;
+                    float3 fine=_ESBillows.SampleLevel(sampler_ESFractus,q*3.63+big*.24,.8).rgb;
+                    float ridges=.58*big.r+.29*fine.b+.13*fine.r;
+                    float edge=1-r+.86*(ridges-.58)+.26*(big.b-.55);
+                    alpha*=smoothstep(.04,.67,edge)*saturate(gap*.71)*(1-smoothstep(.71,1,r));
+                    float3 normal=normalize(v*h+UNITY_MATRIX_V[0].xyz*st.x+UNITY_MATRIX_V[1].xyz*st.y
+                        +1.17*(big-.5)+.56*(fine-.5));
+                    float wrap=saturate(.43+.51*dot(normal,_Sunward)+.19*st.y+.37*(ridges-.5));
+                    result*=ambient*(.49+.4*wrap)+light*(.12+1.4*wrap*wrap+.25*scatter);
+                    result*=.61+.79*ridges;
+                }
                 else if (medium==8 || medium==11)
                 {
                     clip(1-r);

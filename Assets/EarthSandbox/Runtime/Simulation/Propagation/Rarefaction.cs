@@ -20,7 +20,7 @@ namespace EarthSandbox
             // The condensation appears only in expanding air behind the
             // compression. Its outer edge must not lead the measured wave.
             radius=distance-Width*(.19f+.16f*progress);
-            float mature=SmoothStep(0,1,(radius-Width*.14f)/Width);
+            float mature=SmoothStep(0,1,(radius-Width*.72f)/(Width*1.42f));
             float evaporation=1-SmoothStep(0,1,(progress-.34f)*1.5152f);
             strength=Gain*mature*evaporation;
             return strength>.006f && radius>0;
