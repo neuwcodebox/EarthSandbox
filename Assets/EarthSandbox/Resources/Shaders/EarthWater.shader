@@ -276,6 +276,11 @@ Shader "EarthSandbox/Inland and coastal water"
                 float dirt = SuspendedMineral(surface.g,column.y);
                 float speed=length(column.zw);
                 float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
+                // Wind ripples ride on the surface, but only the moving,
+                // forward-leaning lip entrains air between the one-metre columns.
+                float bore=smoothstep(2.4,4.5,column.y)*smoothstep(.08,.35,1-waveN.y)
+                    *smoothstep(.18,1.04,dot(column.zw,waveN.xz))*smoothstep(.01,.48,i.crestHeight);
+                spilling=max(spilling,bore);
                 float3 swirls=.5;
                 [branch] if (spilling+agitation+dirt>.004)
                 {
@@ -382,7 +387,8 @@ Shader "EarthSandbox/Inland and coastal water"
                     float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
                     float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);
                     float bubbles=smoothstep(.47,.99,holes+.42*wake.z+.46*(cell-.5)+.31*(rippleMask-.5));
-                    foam=max(foam,max(breaking,wake.z*bubbles));
+                    float froth=bore*smoothstep(.23,.83,holes+.48*(swirls.z-.43)+.36*(rippleMask-.53));
+                    foam=max(foam,max(froth,max(breaking,wake.z*bubbles)));
                     result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.49+.29*swirls.y));
                 }
                 // Broken foam still transmits light through the water below it.

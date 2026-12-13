@@ -123,11 +123,15 @@ namespace EarthSandbox
             opacity*=.37f+.69f*group;
             roll*=.68f+.46f*group;
             run*=.67f+.47f*group;
+            // The rapidly lifting crest in deep water throws spray. A
+            // continuous curled sheet would show its folds above the swash.
+            float sprayShare=Ease((depth-2.82f)/1.78f);
+            float film=opacity*(1-sprayShare);
             var lateral=peak-across*width;
             Vector3 left=default,leftTop=default,leftLip=default,leftEnd=default;
             int pieces=distance<.37f ? 6 : distance<.62f ? 3 : 2;
             float step=1f/pieces;
-            for (int j=0;j<=pieces && Quads+3<end;j++)
+            for (int j=0;j<=pieces && film>.005f && Quads+3<end;j++)
             {
                 float u=step*j;
                 var centre=lateral+across*(width*2*u);
@@ -144,7 +148,7 @@ namespace EarthSandbox
                 var finish=centre+travel*(length*.82f)-Vector3.up*dropOff;
                 if (j>0)
                 {
-                    var colour=Alpha(foam,opacity);
+                    var colour=Alpha(foam,film);
                     Segment(Medium.Breaker,left,start,top,leftTop,u-step,step,0,.36f,colour,shear);
                     Segment(Medium.Breaker,leftTop,top,lip,leftLip,u-step,step,.36f,.26f,colour,shear);
                     Segment(Medium.Breaker,leftLip,lip,finish,leftEnd,u-step,step,.62f,.38f,colour,shear);
@@ -156,23 +160,26 @@ namespace EarthSandbox
             }
 
             var r=new Random(unchecked((uint)(seed*73981+137))|1u);
-            float amount=31f/(1+13*distance*distance);
+            float amount=(31f+19f*sprayShare)/(1+13*distance*distance);
+            float kickUp=sprayShare*Ease((rise-.38f)*.32f);
             for (int i=0;i<amount && Quads<end;i++)
             {
                 float u=r.NextFloat(-1,1);
                 float bead=r.NextFloat();
                 float start=r.NextFloat();
                 float drift=r.NextFloat(-.85f,.85f);
-                float rate=2.6f+1.38f*bead;
+                float rate=2.6f+1.38f*bead-kickUp*.74f;
                 float t=Mathf.Repeat(now*rate+start,1);
                 float age=t/rate;
                 float lifting=(.63f+1.49f*bead*bead)*(.51f+.53f*group)*(.6f+.44f*shear);
-                var launch=travel*(shear+Mathf.Min(1.6f,rise)*.57f)+across*drift+Vector3.up*lifting;
+                lifting+=kickUp*(.78f+.73f*bead);
+                var launch=travel*(shear+Mathf.Min(1.6f,rise)*.57f+kickUp*1.03f)+across*drift+Vector3.up*lifting;
                 var q=peak+travel*(run*(.32f+.5f*start))+across*(u*width)+Vector3.up*(.32f*roll);
                 q+=launch*age+age*age*(wind*.52f-Vector3.up*(Gravity*.5f));
                 float fade=opacity*Ease(1.4f*(1-Mathf.Abs(u)))*Ease(1.2f-t)*Ease(t*9)*Mathf.Min(1,amount-i);
-                if (i%4==0)
-                    Cloud(Medium.Spray,q,.13f+.14f*t,Alpha(foam,.41f*fade),bead);
+                if (i%4==0 || (i%2==0 && start<sprayShare))
+                    Cloud(Medium.Spray,q,.13f+.14f*t+kickUp*(.16f+.23f*bead),
+                        Alpha(foam,(.41f+.29f*kickUp)*fade),bead);
                 else
                     Streak(Medium.Droplet,q,launch-Vector3.up*(Gravity*age),.0025f+.006f*start,
                         Alpha(spray,.86f*fade),bead,.005f);

@@ -136,6 +136,60 @@ public static class CheckCoast
         float Surface(int k,float y) => c[k].Depth>.024f ? sea.Surface(k) : y;
     }
 
+    // Traverse the advancing side of the deep wave and its return. Retain
+    // the surface slope and the face fluxes used by the whitewater models.
+    public static async Task<string> BasinProfile(int seed,int source)
+    {
+        var g=Start(seed,0);
+        var w=g.World;
+        if (source==1) Examples.Begin(g,Example.Entry);
+        else if (source==2) Examples.Begin(g,Example.Quake);
+        else if (source==3) Examples.Begin(g,Example.Rockfall);
+        var sea=w.Basin.Water;
+        var c=sea.Cells;
+        const int n=Basin.Side;
+        string file=Path.Combine("Artifacts",$"Wave{seed}_{source}.csv");
+        double initial=sea.Volume();
+        int first=source==1 ? 612 : source==3 ? 180 : 0;
+        int centre=Mathf.RoundToInt(w.Basin.Lake.x);
+        int z0=Mathf.RoundToInt(w.Basin.Lake.z);
+        int wet=0;
+        float high=0;
+        using (var data=new StreamWriter(file))
+        {
+            data.WriteLine("tick,x,z,y,depth,ux,uz,rise,dx,dz,bend,air");
+            for (int i=1;i<=first+312;i++)
+            {
+                g.AdvanceOne();
+                if (i%60==0) await Task.Yield();
+                if (i<first || i%6!=0) continue;
+                for (int x=centre-55;x<=centre+48;x++)
+                for (int z=z0-39;z<=z0+25;z++)
+                {
+                    int k=Basin.Cell(x,z);
+                    var a=c[k];
+                    if (a.Depth<=.24f) continue;
+                    wet++;
+                    float y=sea.Surface(k);
+                    high=Mathf.Max(high,y-w.Basin.Lake.y);
+                    float left=Surface(k-1,y),right=Surface(k+1,y);
+                    float south=Surface(k-n,y),north=Surface(k+n,y);
+                    float rise=c[k-1].X+c[k-n].Z-a.X-a.Z;
+                    float u=(a.X+c[k-1].X)*.5f/a.Depth;
+                    float v=(a.Z+c[k-n].Z)*.5f/a.Depth;
+                    float bend=4*y-left-right-south-north;
+                    if (!float.IsFinite(y+rise+u+v+bend)) throw new Exception($"profile {i} cell {k}");
+                    if (Math.Abs(rise)<.09f && w.Aeration.Foam[k]<.012f) continue;
+                    data.WriteLine(FormattableString.Invariant($"{i},{x},{z},{y:F4},{a.Depth:F4},{u:F4},{v:F4},{rise:F4},{(left-right)*.5f:F4},{(south-north)*.5f:F4},{bend:F4},{w.Aeration.Foam[k]:F4}"));
+                }
+            }
+        }
+        double error=sea.Volume()+w.Thermal.HeldWater-sea.BoundaryVolume-w.Basin.SpringVolume-w.Weather.RainVolume-initial;
+        return $"{file} {wet} wet, height {high:F4}, residual={error:F6}";
+
+        float Surface(int k,float y) => c[k].Depth>Basin.Film ? sea.Surface(k) : y;
+    }
+
     public static async Task<string> Survey(int seed,int wind,int x,string file)
     {
         var g=Start(seed,wind);

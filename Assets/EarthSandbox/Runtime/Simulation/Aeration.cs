@@ -76,7 +76,8 @@ namespace EarthSandbox
             down=0;
             bend=0;
             var depth=cells[i].Depth;
-            if (rise<=.13f || depth<=.11f || depth>=4.8f || lengthsq(current)<=.0529f) return 0;
+            if (rise<=.13f || depth<=.11f || lengthsq(current)<=.0529f) return 0;
+            if (depth>=4.8f && rise<.6f) return 0;
             float y=bed[i]+depth;
             float l=Drop(cells,bed,i-1,y),r=Drop(cells,bed,i+1,y);
             float s=Drop(cells,bed,i-N,y),n=Drop(cells,bed,i+N,y);
@@ -86,7 +87,15 @@ namespace EarthSandbox
             if (bend<-.02f || head<=.013f) return 0;
             float shape=smoothstep(-.02f,.146f,bend)*smoothstep(.013f,.088f,head);
             float sweep=smoothstep(.23f,.71f,length(current))*smoothstep(.13f,.66f,rise);
-            return shape*sweep*smoothstep(.11f,.49f,depth)*(1-smoothstep(2.9f,4.8f,depth));
+            float shoal=shape*sweep*smoothstep(.11f,.49f,depth)*(1-smoothstep(2.9f,4.8f,depth));
+            // A steep impulse can overturn before it reaches the shoal.
+            // Test upward speed against local wave speed and require flow
+            // down the advancing face. Long deep swells remain transparent.
+            if (depth<2.4f || rise<.6f || head<.096f) return shoal;
+            float pitch=smoothstep(.18f,.58f,length(down));
+            float lift=smoothstep(.12f,.56f,rise*rsqrt(9.81f*depth));
+            float front=pitch*lift*smoothstep(.096f,.62f,head)*smoothstep(-.02f,.26f,bend);
+            return max(shoal,front*smoothstep(2.4f,4.5f,depth));
         }
 
         static float Drop(NativeArray<Column> cells,NativeArray<float> bed,int i,float y)

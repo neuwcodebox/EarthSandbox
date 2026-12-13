@@ -47,6 +47,40 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void ASteepDeepWaveSpillsOnTheLeadingFaceOnly()
+        {
+            using var basin=new Basin(WorldOptions.Default);
+            using var air=new Aeration(basin);
+            var water=basin.Water;
+            int front=Profile(0,1,1,7);
+            int trough=Profile(9,1,-1,7);
+            int drawdown=Profile(18,1,1,-7);
+            int swell=Profile(27,1,.05f,1);
+            int opposed=Profile(36,-1,1,7);
+            double volume=water.Volume();
+            air.Step(3,new Signals(basin,null),0);
+            Assert.Greater(air.Foam[front],0);
+            foreach (int cell in new[] {trough,drawdown,swell,opposed})
+                Assert.Zero(air.Foam[cell]);
+            Assert.AreEqual(volume,water.Volume());
+
+            int Profile(int x,float velocity,float slope,float rise)
+            {
+                int k=Basin.Cell(x,0);
+                for (int z=-1;z<=1;z++)
+                for (int j=-1;j<=1;j++)
+                {
+                    int i=k+j+z*Basin.Side;
+                    water.Bed[i]=-10;
+                    float offset=j==-1 ? .25f : j==1 ? -1.21f : 0;
+                    float flux=velocity*10+(j<0 ? .5f : -.5f)*rise;
+                    water.Cells[i]=new Column { Depth=10+offset*slope, X=flux };
+                }
+                return k;
+            }
+        }
+
+        [Test]
         public void ClosedSteppedBasinStaysStillForAMinute()
         {
             using var grid = new WaterGrid(24, 13, .25f);
