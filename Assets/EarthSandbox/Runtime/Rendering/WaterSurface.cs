@@ -95,7 +95,8 @@ namespace EarthSandbox
                 var e=contacts[j];
                 float age=seconds-e.Time;
                 if (age>3.2f) break;
-                if (e.Kind!=Occurrence.Entry || age<=0 || e.Depth<.04f) continue;
+                bool drain=e.Kind==Occurrence.Exit;
+                if ((!drain && e.Kind!=Occurrence.Entry) || age<=0 || e.Depth<.04f) continue;
                 var entry=new WaterEntry(e,age);
                 // Resolve only the packet close to the entry. Larger wakes and
                 // depth-dependent travel times come from the fluid solver.
@@ -103,6 +104,7 @@ namespace EarthSandbox
                 float falloff=saturate((3.2f-age)*1.85f)/(1+age*age*1.63f);
                 float force=saturate(entry.Kick*.134f)*saturate(entry.Radius*4.3f)
                     *falloff*(1-smoothstep(1.35f,3.7f,entry.Radius));
+                if (drain) force*=.62f;
                 if (force<.007f) continue;
                 int slot=count;
                 while (slot>0 && wakes[slot-1].w<force)
@@ -117,6 +119,7 @@ namespace EarthSandbox
                 if (slot>=RippleLimit) continue;
                 count=min(count+1,RippleLimit);
                 var p=entry.Centre;
+                if (drain) p.y=e.At.y;
                 wakes[slot]=new Vector4(p.x,p.z,age,force);
                 sections[slot]=new Vector4(entry.Half.x,entry.Half.z,size,p.y);
             }

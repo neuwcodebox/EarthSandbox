@@ -87,6 +87,7 @@ namespace EarthSandbox
             }
             Burning(world);
             if (!Limited) batch.Contacts(world);
+            batch.Drainage(world);
             if (!Limited) batch.Whitewater(world);
             if (submerged) batch.Motes(world.Seconds);
             else batch.Drips(world);

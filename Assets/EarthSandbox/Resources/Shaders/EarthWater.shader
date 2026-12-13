@@ -116,25 +116,50 @@ Shader "EarthSandbox/Inland and coastal water"
                 float3 viewDir = TransformWorldToViewDir(ray);
                 float z = -TransformWorldToView(origin).z;
                 float3 colour = sky;
+                float2 blocked=0;
                 [loop] for (int k = 0; k < 19; ++k)
                 {
                     float3 q = origin + ray * travel;
                     float2 uv = ComputeNormalizedDeviceCoordinates(q,UNITY_MATRIX_VP);
-                    // A short reflected continuation at the lateral viewport
-                    // boundary avoids turning both shores into vertical strips
-                    // of sky. Fade to the environment as the ray leaves view.
                     float2 side=abs(uv-.5);
                     if (side.y>.499 || side.x>.65) break;
                     uv.x-=2*sign(uv.x-.5)*max(0,side.x-.489);
                     float scene = SceneDistance(uv);
-                    float gap = z - viewDir.z * travel - scene;
-                    if (gap > 0 && gap < .48 + travel * .29)
+                    float expected=z-viewDir.z*travel;
+                    float gap=expected-scene;
+                    if (gap>0)
                     {
-                        float2 fade=1-smoothstep(float2(.465,.43),float2(.65,.5),side);
-                        colour = lerp(sky, SampleCameraColor(uv), fade.x*fade.y*.91);
-                        break;
+                        // A thin object can hide a whole row of distant forest.
+                        // A large depth jump between steps can still be a hit
+                        // when it lies *ahead* of the reflecting point.
+                        if (gap<.48+travel*.29 || (scene>z-.04 && viewDir.z<-.03))
+                        {
+                            float2 fade=1-smoothstep(float2(.465,.43),float2(.65,.5),side);
+                            return lerp(sky, SampleCameraColor(uv), fade.x*fade.y*.91);
+                        }
+                        if (ray.y<.39 && viewDir.z<-.13) blocked=uv;
                     }
                     travel = travel * 1.36 + .12;
+                }
+                // Complete a missing background using the first band visible
+                // above the occluder. Never reflect the foreground behind us.
+                [branch] if (blocked.y>0)
+                {
+                    float signY=sign(ComputeNormalizedDeviceCoordinates(origin+float3(0,.25,0),UNITY_MATRIX_VP).y-
+                                     ComputeNormalizedDeviceCoordinates(origin,UNITY_MATRIX_VP).y);
+                    float skip=.012;
+                    [unroll] for (int j=0;j<5;j++)
+                    {
+                        float2 uv=blocked+float2(0,skip*signY);
+                        if (uv.y<.004 || uv.y>.996) break;
+                        float scene=SceneDistance(uv);
+                        if (scene>z+.46)
+                        {
+                            colour=lerp(sky,SampleCameraColor(uv),.89-skip);
+                            break;
+                        }
+                        skip*=1.88;
+                    }
                 }
                 return colour;
             }

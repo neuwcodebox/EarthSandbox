@@ -307,18 +307,6 @@ namespace EarthSandbox
             }
         }
 
-        void Drips(in Signal e,float t,float detail,ref Random rng)
-        {
-            for (int i=0;i<(int)(115*detail) && !Limited;i++)
-            {
-                var d=Direction(rng.NextFloat(0,6.2831853f));
-                var velocity=e.Motion*rng.NextFloat(.22f,.89f)+d*rng.NextFloat(.12f,1.84f);
-                var p=e.At+velocity*t+d*(e.Radius*rng.NextFloat(.25f,1))+Vector3.down*(4.905f*t*t);
-                if (p.y<=e.At.y) continue;
-                Streak(Medium.Droplet,p,velocity-Vector3.up*(9.81f*t),.016f,Alpha(foam,.57f),.31f);
-            }
-        }
-
         internal void Motes(float t)
         {
             const float width=12;

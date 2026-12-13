@@ -172,6 +172,11 @@ public static class CheckPlayback
         void Prime()
         {
             if (tag=="coast") w.Weather.Set(new Vector2(-12,5),.41f,0);
+            if (tag=="rain") Examples.Begin(g,Example.Storm);
+            if (tag=="dam") Examples.Begin(g,Example.Flood);
+            if (tag=="lift")
+                Require(w.Actions.Submit(new Intervention(Tool.Log,b.Lake+Vector3.up*.53f,1.47f)
+                    {Rotation=Quaternion.Euler(0,12,90)}),"float log");
             if (tag=="cliff") Examples.Begin(g,Example.Rockfall);
             if (tag=="pier") Examples.Begin(g,Example.Pier);
             if (tag=="sky") Examples.Begin(g,Example.Entry);
@@ -202,6 +207,12 @@ public static class CheckPlayback
         {
             if (tick>0)
             {
+                if (tag=="lift" && tick==241)
+                {
+                    var log=w.Actions.LastPlacement;
+                    Require(w.Actions.Submit(new Intervention(Tool.Hand,log.Position,.51f)
+                        {Target=log.Id,Direction=log.Position+Vector3.up*1.03f,Duration=.24f}),"lift log");
+                }
                 if (tag=="cover")
                 {
                     if (tick==9) g.Plant(.07f);
@@ -268,6 +279,9 @@ public static class CheckPlayback
         return result;
     }
 
+    public static Task<string> Lift()=>Compare("lift",1729,new[]{0,16,61,131,240,242,244,245,248,251,256,269,296,302,341},240);
+    public static Task<string> Rain()=>Compare("rain",6021,new[]{0,1,12,54,60,90,172,300,359,406,492,582,661},300);
+    public static Task<string> Dam()=>Compare("dam",4283,new[]{0,1,3,24,80,102,183,220,300,315,381,489,600,714},300);
     public static Task<string> Lodge()=>Compare("lodge",1729,new[]{0,2,23,42,63,90,121,167,207,217,245,299,300,341,409,490},300);
     public static Task<string> Glass()=>Compare("glass",4283,new[]{0,11,14,15,16,18,23,34,49,60,69,79,93,126,160},60);
     public static Task<string> Pier()=>Compare("pier",1729,new[]{0,7,23,29,39,60,61,99,120,139,164,224},60);

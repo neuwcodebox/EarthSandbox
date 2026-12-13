@@ -73,6 +73,33 @@ Shader "EarthSandbox/Suspended material"
                     }
                     else alpha *= saturate((1-r)*5.4)*(.46+.54*rim+glint);
                 }
+                else if (medium==15) // Thin curtain beneath a rising hull.
+                {
+                    // Holes form first in the stretched middle of the film.
+                    // Keep the drainage channels coherent as the hull moves.
+                    float h=st.y;
+                    float pinch=4*h*(1-h);
+                    float2 tc=float2(st.x*.57+.041*p.z,.139*h+.096*phase);
+                    float3 streams=CloudNoise(tc,.29);
+                    float2 veins=tc*float2(4.21,1.96)+.064*streams.yz;
+                    float3 fine=CloudNoise(veins,.28);
+                    float3 mist=CloudNoise(veins*float2(2.76,2.86)+.048*fine.xy,.41);
+                    float thread=saturate(2.11*(.51*fine.y+.28*streams.z+.21*mist.y-.279));
+                    float fill=.35*streams.x+.25*streams.z+.24*fine.x+.16*mist.x;
+                    float limit=.262+.32*phase+.136*pinch-.061*thread;
+                    float holes=smoothstep(limit-.058,limit+.069,fill);
+                    float3 normal=normalize(plane+float3(streams.z-.5,fine.x-.37,streams.x-.5)*1.32);
+                    float edge=1-saturate(abs(dot(normal,v)));
+                    float3 ray=reflect(-v,normal);
+                    float3 skyColour=SkyGradient(ray)*(.26+.53*sun);
+                    float3 deep=float3(.022,.112,.134);
+                    float foam=smoothstep(.55,1.02,.47*streams.y+.51*fine.z+.18*(1-h)+.08*mist.x);
+                    result=lerp(deep,skyColour,.29+.43*edge+.27*thread);
+                    result=lerp(result,i.tint.rgb*(ambient+.79*light),saturate(.17*thread+.48*foam));
+                    result+=sun*float3(2.1,1.9,1.7)*pow(saturate(dot(ray,_Sunward)),147);
+                    alpha*=(.29+.67*thread)*holes*(1-smoothstep(.918,1,h))*
+                        smoothstep(.001,.024,gap)*smoothstep(0,.071,st.y);
+                }
                 else if (medium==9)
                 {
                     clip(1-r);

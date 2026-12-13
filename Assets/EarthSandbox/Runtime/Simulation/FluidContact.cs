@@ -256,7 +256,7 @@ namespace EarthSandbox
             }
         }
 
-        static Vector3 LongAxis(Piece piece)
+        internal static Vector3 LongAxis(Piece piece)
         {
             var d=piece.Size;
             if (d.y>2.45f*Mathf.Max(d.x,d.z)) return piece.Rotation*Vector3.up*(.5f*d.y);
@@ -333,7 +333,7 @@ namespace EarthSandbox
                     piece.InWater=false;
                     if (gap<float.MaxValue && piece.Body.linearVelocity.y>.42f)
                         log.Add(Occurrence.Exit,point,piece.Body.linearVelocity,Mathf.Pow(piece.Volume,.333f)*.5f,
-                            .5f*piece.Mass*piece.Body.linearVelocity.sqrMagnitude,piece.Id);
+                            .5f*piece.Mass*piece.Body.linearVelocity.sqrMagnitude,piece.Id,Vector3.up,1,centre-point,LongAxis(piece));
                 }
             }
             // A slowly tipping large rock touches the strand before the broad face
