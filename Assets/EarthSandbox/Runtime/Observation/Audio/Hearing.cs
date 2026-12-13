@@ -55,7 +55,7 @@ namespace EarthSandbox
                 Direct=Echoes=Absorbed=0;
             }
             SurfaceSample surface=Swell.Observe(w,ear);
-            bool below=surface.Depth>.01f && ear.y<surface.Level;
+            bool below=surface.HasSurface && ear.y<surface.Level;
             float now=w.Seconds;
             if (speed!=rate || underwater!=below || muted!=(Master<.0001f)) epoch++;
             muted=Master<.0001f;

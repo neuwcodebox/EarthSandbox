@@ -12,11 +12,16 @@ namespace EarthSandbox
     {
         public float Level, Depth, Silt;
         public Vector3 Current;
+        public bool HasSurface => Depth>Basin.Film;
     }
 
     /// <summary>Shared, editable bed and hydraulic domain. Origin is the centre of the catchment.</summary>
     public sealed class Basin : IDisposable
     {
+        // Below this thickness water wets the bed and still flows.
+        // It does not form a separate sheet for hulls, rays or the eye.
+        public const float Film=.029f;
+        internal const float ShoreTolerance=.043f;
         public const int Radius = 192, Span = Radius * 2, Side = Span + 1;
         public const int GroundSide = Span * 2 + 1;
         public const float Interval = .5f;
@@ -118,27 +123,53 @@ namespace EarthSandbox
             float gx = clamp(p.x + Radius, 0, Span), gz = clamp(p.z + Radius, 0, Span);
             int ix = min((int)gx, Span - 1), iz = min((int)gz, Span - 1), i = ix + iz * Side;
             float u = gx - ix, v = gz - iz;
-            float weight = 0, level = 0;
+            float weight=0, level=0, thickness=0, low=float.MaxValue;
             float floor = TerrainAt(ground,p.x,p.z);
             for (int j = 0; j < 4; ++j)
             {
                 int k = i + (j & 1) + (j >> 1) * Side;
-                if (water[k].Depth < .0005f) continue;
                 float w = ((j & 1) == 0 ? 1 - u : u) * (j < 2 ? 1 - v : v);
-                level += w * (bed[k]+water[k].Depth);
+                if (w<=0) continue;
+                float h=water[k].Depth;
+                thickness+=w*h;
+                if (h<=Film)
+                {
+                    low=min(low,bed[k]);
+                    continue;
+                }
+                level += w * (bed[k]+h);
                 weight += w;
             }
-            if (weight < .001f) return new SurfaceSample { Level = floor };
-            level /= weight;
-            float depth = max(0, level - floor);
+            // Do not interpolate the absolute elevations of thin rain films.
+            // On a steep slope that would bridge a cut with invisible water.
+            float depth;
+            if (weight<.001f)
+            {
+                depth=min(Film,thickness);
+                level=floor+depth;
+            }
+            else
+            {
+                level/=weight;
+                depth=level-floor;
+                // A pool can meet a rising bank at a level waterline. If the
+                // neighbouring cell is lower and still dry, the advancing
+                // front can supply only its local share of the water column.
+                if (low+ShoreTolerance<level && depth>thickness)
+                {
+                    depth=thickness;
+                    level=floor+depth;
+                }
+            }
+            if (depth<=0) return new SurfaceSample { Level=floor };
             int index = Cell(p.x, p.z);
             Column c = water[index];
             float scale = .5f / max(.09f, c.Depth);
             return new SurfaceSample
             {
                 Level = level, Depth = depth, Silt = c.Silt / max(.01f, c.Depth),
-                Current = new Vector3(c.X + water[max(0, index - 1)].X, 0,
-                    c.Z + water[max(0, index - Side)].Z) * scale
+                Current = new Vector3(c.X + (index%Side==0 ? 0 : water[index-1].X), 0,
+                    c.Z + (index<Side ? 0 : water[index-Side].Z)) * scale
             };
         }
 

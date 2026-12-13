@@ -48,7 +48,7 @@ namespace EarthSandbox
             if (r<24)
             {
                 var border=b.Sample(new Vector3(edge.x,0,edge.y));
-                if (border.Depth>.029f)
+                if (border.HasSurface)
                     h+=(border.Level-swell.Level(edge))*(1-smoothstep(0,24,r));
             }
             return new SurfaceSample { Level=h,Depth=max(0,h-b.Shape.Elevation(p)) };

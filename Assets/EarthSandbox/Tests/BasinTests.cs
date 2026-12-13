@@ -29,6 +29,48 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void ThinRunoffFollowsTheCutInsteadOfBridgingIt()
+        {
+            using var basin=new Basin(WorldOptions.Default);
+            // Four equally wet corners sit 1.3 metres above the middle of
+            // an excavated patch. A film cannot suspend a body over that cut.
+            const float thin=.0016f;
+            for (int x=0;x<2;x++)
+            for (int z=0;z<2;z++)
+            {
+                int i=Basin.Cell(x,z);
+                basin.Water.Bed[i]=4;
+                basin.Water.Cells[i]=new Column { Depth=thin };
+            }
+            int mid=Basin.GroundSide/2+1;
+            basin.Ground[mid*Basin.GroundSide+mid]=2.7f;
+            var at=new UnityEngine.Vector3(.5f,4,.5f);
+            var film=basin.Sample(at);
+            Assert.AreEqual(thin,film.Depth,1e-6f);
+            Assert.AreEqual(2.7f+thin,film.Level,1e-6f);
+
+            int corner=Basin.Cell(0,0);
+            basin.Water.Bed[corner]=4.32f;
+            basin.Water.Cells[corner]=new Column { Depth=.032f };
+            var edge=basin.Sample(at);
+            Assert.IsFalse(edge.HasSurface);
+            Assert.AreEqual((.032f+thin*3)*.25f,edge.Depth,1e-6f);
+            basin.Water.Bed[corner]=4;
+            for (int x=0;x<2;x++)
+            for (int z=0;z<2;z++)
+                basin.Water.Cells[Basin.Cell(x,z)]=new Column { Depth=.48f };
+            var pool=basin.Sample(at);
+            Assert.AreEqual(4.48f,pool.Level,1e-5f);
+            Assert.AreEqual(1.78f,pool.Depth,1e-5f);
+
+            basin.Water.Bed[corner]=4.78f;
+            basin.Water.Cells[corner]=default;
+            var bank=basin.Sample(at);
+            Assert.AreEqual(4.48f,bank.Level,1e-5f);
+            Assert.AreEqual(1.78f,bank.Depth,1e-5f);
+        }
+
+        [Test]
         public void NegativeOneDoesNotAliasTheZeroSeed()
         {
             var options = WorldOptions.Default;

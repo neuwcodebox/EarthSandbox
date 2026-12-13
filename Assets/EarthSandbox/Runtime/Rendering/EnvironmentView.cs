@@ -92,7 +92,7 @@ namespace EarthSandbox
         public void Present(Experiment world, Vector3 eye)
         {
             var water = Swell.Observe(world,eye);
-            Submerged = water.Depth > .01f && eye.y < water.Level;
+            Submerged = water.HasSurface && eye.y < water.Level;
             // Prime the actual HDRP vertex layouts, blend states and targets
             // during startup. Empty quads never cover a pixel or enter history.
             bool prime=Time.frameCount==firstFrame;

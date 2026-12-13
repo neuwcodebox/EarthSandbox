@@ -102,7 +102,7 @@ namespace EarthSandbox
             wet=false;
             if (at.y>210 || !Basin.Contains(at.x,at.z)) return false;
             SurfaceSample s=basin.Sample(at);
-            wet=!f.Submerged && s.Depth>.001f;
+            wet=!f.Submerged && s.HasSurface;
             at.y=wet ? s.Level : s.Level-s.Depth;
             return f.Centre.y-f.Radius<=at.y;
         }

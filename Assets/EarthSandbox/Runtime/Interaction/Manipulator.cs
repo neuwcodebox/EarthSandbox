@@ -146,14 +146,14 @@ namespace EarthSandbox
                 Vector3 p=ray.GetPoint(d);
                 if (!Basin.Contains(p.x,p.z)) continue;
                 var c=w.Basin.Sample(p);
-                if (c.Depth<.028f || p.y>c.Level) continue;
+                if (!c.HasSurface || p.y>c.Level) continue;
                 float a=Mathf.Max(0,d-.65f),b=d;
                 for (int j=0;j<9;++j)
                 {
                     float m=(a+b)*.5f;
                     var q=ray.GetPoint(m);
                     var s=w.Basin.Sample(q);
-                    if (s.Depth>=.028f && q.y<=s.Level) b=m;
+                    if (s.HasSurface && q.y<=s.Level) b=m;
                     else a=m;
                 }
                 return new AimPoint(ray.GetPoint(b),Vector3.up,null,true);

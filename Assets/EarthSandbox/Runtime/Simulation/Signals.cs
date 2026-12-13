@@ -64,7 +64,8 @@ namespace EarthSandbox
             Vector3 normal=default,float phase=1,Vector3 offset=default,Vector3 axis=default,int target=-1)
         {
             var column=basin.Sample(at);
-            float wet=column.Depth>.028f && at.y<=column.Level+.016f ? 1 : atmosphere.At(at).z;
+            float wet=column.HasSurface && at.y<=column.Level+.016f ? 1 :
+                atmosphere.Roofs.Overhead(at) ? 0 : atmosphere.At(at).z;
             if (wet<1 && Basin.Contains(at.x,at.z) && at.y<=basin.Height(at.x,at.z)+.17f)
                 wet=Mathf.Max(wet,basin.BankWetness[Basin.Cell(at.x,at.z)]/255f);
             entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,

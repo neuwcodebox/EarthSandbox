@@ -213,7 +213,7 @@ namespace EarthSandbox
                     {
                         float3 d=new float3(x.Depth-p.Water.Depth,x.X-p.Water.X,x.Z-p.Water.Z);
                         if (math.all(math.abs(d)<new float3(.00025f,.0008f,.0008f)) &&
-                            (p.Water.Depth>.029f)==(x.Depth>.029f)) continue;
+                            (p.Water.Depth>Basin.Film)==(x.Depth>Basin.Film)) continue;
                         // Preserve shallow wet / dry transitions and large jumps exactly.
                         if (x.Depth>.05f && math.all(math.abs(d)<new float3(1.99f,31.99f,31.99f)))
                         {

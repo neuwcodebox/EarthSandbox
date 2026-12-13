@@ -164,7 +164,7 @@ namespace EarthSandbox
             {
                 // Millimetric runoff belongs to the damp soil response. A separate free
                 // surface at this spacing would bridge neighbouring hollows on a slope.
-                const float film = .029f;
+                const float film = Basin.Film;
                 var c = Cells[i];
                 float mineral = c.Silt>0 ? 1-exp(-338*c.Silt/max(.01f,c.Depth)) : 0;
                 // Erosion and deposition are opposite signs of the same layer.
@@ -190,7 +190,7 @@ namespace EarthSandbox
                     int j = i + dx + dz * Basin.Side;
                     if (x + dx < 0 || x + dx >= Basin.Side || j < 0 || j >= Cells.Length || Cells[j].Depth <= film) continue;
                     float stage = Cells[j].Depth + Bed[j];
-                    if (Bed[i] + .043f < stage) continue;
+                    if (Bed[i] + Basin.ShoreTolerance < stage) continue;
                     level += stage;
                     ++count;
                 }

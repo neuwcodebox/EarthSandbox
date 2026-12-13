@@ -63,6 +63,101 @@ public static class CheckWaterImpact
         return $"{w.Tick} steps, {contact} dry contacts, no entry, no spray";
     }
 
+    // Compare the water present in the four columns with what a body
+    // experiences between samples on a sloping, freshly cut bank.
+    static float Deepest(Basin b,Vector3 p)
+    {
+        int x=Mathf.FloorToInt(p.x);
+        int z=Mathf.FloorToInt(p.z);
+        float h=0;
+        for (int i=0;i<4;i++)
+            h=Mathf.Max(h,b.Water.Cells[Basin.Cell(x+(i&1),z+(i>>1))].Depth);
+        return h;
+    }
+
+    public static async Task<string> Film(int seed)
+    {
+        var g=Game;
+        var options=WorldOptions.Default;
+        options.Seed=seed;
+        g.Generate(options);
+        g.Clock.Pause(true);
+        g.SetRecording(false);
+        var w=g.World;
+        var b=w.Basin;
+        g.Eye.Visit(w,Lookout.Village);
+        for (int i=0;i<240;i++) g.AdvanceOne();
+        w.Weather.Set(new Vector2(9,5),1,1);
+        var foot=w.Settlement.Footing;
+        var pivot=foot.Origin;
+        w.Actions.Submit(new Intervention(Tool.Dig,pivot,1.93f,3.73f));
+        int events=w.Events.Count;
+        float mixed=0,near=0;
+        int fields=0;
+        string record="";
+        float film=0,ghost=0,peak=0;
+        Vector3 location=default;
+        int airborne=0,mistakes=0,submerged=0,samples=0;
+        var log=new StringBuilder();
+        for (int tick=1;tick<=1440;tick++)
+        {
+            g.AdvanceOne();
+            for (;events<w.Events.Count;events++)
+            {
+                var e=w.Events[events];
+                if (e.Kind!=Occurrence.Entry && e.Kind!=Occurrence.BedHit && e.Kind!=Occurrence.Wash) continue;
+                airborne++;
+                float actual=Deepest(b,e.At);
+                if (actual>Basin.Film) continue;
+                if (mistakes++<4)
+                    log.AppendLine($"{w.Tick} {e.Kind} {e.At:F2} depth {e.Depth:F4} max column {actual:F5} m");
+            }
+            if (tick%30!=0) continue;
+            float local=0;
+            for (int x=-36;x<=36;x++)
+            for (int z=-36;z<=36;z++)
+            {
+                var p=pivot+new Vector3(.5f*x,0,.5f*z);
+                float d=Deepest(b,p);
+                float h=b.Sample(p).Depth;
+                if (d>Basin.Film)
+                {
+                    fields++;
+                    if (h-d>mixed)
+                    {
+                        mixed=h-d;
+                        near=d;
+                        record=$"tick {w.Tick} p {p:F2} ground {b.Height(p.x,p.z):F4} depth {h:F5} cells";
+                        for (int j=0;j<4;j++)
+                        {
+                            int k=Basin.Cell(Mathf.FloorToInt(p.x)+(j&1),Mathf.FloorToInt(p.z)+(j>>1));
+                            record+=$" {b.Water.Bed[k]:F3} + {b.Water.Cells[k].Depth:F4}";
+                        }
+                    }
+                    continue;
+                }
+                if (d<=0) continue;
+                local=Mathf.Max(local,h);
+                samples++;
+                if (h-d<=ghost) continue;
+                location=p;
+                ghost=h-d;
+                film=d;
+            }
+            foreach (var p in w.Dynamics.Bodies)
+                if (!p.Removed && p.InWater && p.Finish!=Finishing.Natural && Deepest(b,p.Position)<=Basin.Film) submerged++;
+            peak=Mathf.Max(peak,local);
+            if (tick%360==0)
+                log.AppendLine($"{w.Tick} film only, deepest sample {local:F5}, occupied {w.Dynamics.Water.Displacement:F6}, awake {w.Dynamics.Awake}");
+            await Task.Yield();
+        }
+        g.SetRecording(true);
+        log.AppendLine($"{seed} {fields} pool samples, excess {mixed:F5} for {near:F5} m, {record}");
+        log.AppendLine($"{seed} {samples} film samples, max {peak:F5}, excess {ghost:F5} at {location:F2} with {film:F5} m, thin centre flags {submerged}, events {mistakes}/{airborne} in film");
+        if (samples==0 || ghost>.00001f || mistakes!=0) throw new Exception(log.ToString());
+        return log.ToString();
+    }
+
     public static async Task<string> Run()
     {
         var g=Game;

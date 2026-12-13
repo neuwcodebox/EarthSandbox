@@ -61,7 +61,7 @@ namespace EarthSandbox
                     Vector3 p=Pose.MultiplyPoint3x4(Nodes[i]);
                     if (!Basin.Contains(p.x,p.z)) continue;
                     var c=Basin.ReadColumn(Ground,Bed,Water,p);
-                    if (c.Depth<.001f || c.Level<p.y-.5f*Span) continue;
+                    if (!c.HasSurface || c.Level<p.y-.5f*Span) continue;
                     Points[n++]=new Immersed
                     {
                         Point=p,Current=c.Current,Level=c.Level,Fraction=Immersion(c.Level,p.y,Span)
@@ -119,10 +119,17 @@ namespace EarthSandbox
             float x=m.m03+Basin.Radius, z=m.m23+Basin.Radius;
             int x0=Mathf.Max(0,Mathf.FloorToInt(x-dx)), x1=Mathf.Min(N-1,Mathf.CeilToInt(x+dx));
             int z0=Mathf.Max(0,Mathf.FloorToInt(z-dz)), z1=Mathf.Min(N-1,Mathf.CeilToInt(z+dz));
+            float lower=m.m13-Mathf.Abs(m.m10)*h.x-Mathf.Abs(m.m11)*h.y-Mathf.Abs(m.m12)*h.z
+                -.5f*HeightSpan(p,m)-.001f;
             var water=basin.Water.Cells;
+            var bed=basin.Water.Bed;
             for (int j=z0;j<=z1;j++)
             for (int i=x0;i<=x1;i++)
-                if (water[i+j*N].Depth>=.0005f) return true;
+            {
+                int k=i+j*N;
+                float d=water[k].Depth;
+                if (d>Basin.Film && bed[k]+d>=lower) return true;
+            }
             return false;
         }
 
@@ -240,7 +247,7 @@ namespace EarthSandbox
                 var p=m.MultiplyPoint3x4(v);
                 if (!Basin.Contains(p.x,p.z)) continue;
                 var c=basin.Sample(p);
-                if (c.Depth>.025f && p.y<=c.Level)
+                if (c.HasSurface && p.y<=c.Level)
                 {
                     piece.InWater=true;
                     piece.WetAt(c.Level,0,log.Tick);
@@ -299,7 +306,7 @@ namespace EarthSandbox
                     var p = m.MultiplyPoint3x4(v);
                     if (!Basin.Contains(p.x,p.z)) continue;
                     var c = basin.Sample(p);
-                    if (c.Depth <= .025f || p.y-c.Level >= gap) continue;
+                    if (!c.HasSurface || p.y-c.Level >= gap) continue;
                     gap = p.y-c.Level;
                     point = new Vector3(p.x,c.Level,p.z);
                 }
