@@ -59,7 +59,10 @@ public static class CheckRevisions
 
     // Scalar volume integral over the published bed. Try oblique poses, including
     // a body whose centre is outside the water and a hull straddling the shore.
-    public static string Lattice()
+    public static string Lattice() => CheckLattice(false);
+    public static string Pile() => CheckLattice(true);
+
+    static string CheckLattice(bool pile)
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();
         g.Generate(WorldOptions.Default);
@@ -67,10 +70,31 @@ public static class CheckRevisions
         var w=g.World;
         var b=w.Basin;
         int total=0,dry=0,wet=0,partial=0;
+        double errorSum=0,bias=0;
         float maxFraction=0;
-        foreach (var kind in new[]{PieceKind.Log,PieceKind.Rock,PieceKind.Tree,PieceKind.Beam})
+        string worst="";
+        if (pile)
         {
-            var p=w.Dynamics.Spawn(kind,b.Lake,new Vector3(1.3f,4.2f,1.14f),Quaternion.identity);
+            // A cloud of independent bodies above the lake is enough to engage
+            // the busy-scene path without altering any sampled water column.
+            for (int j=0;j<144;j++)
+                w.Dynamics.Spawn(PieceKind.Rock,b.Lake+new Vector3(j%12,62,j/12),Vector3.one*.23f,Quaternion.identity);
+            g.AdvanceOne();
+            if (w.Dynamics.Awake<144) throw new Exception("Missing load");
+        }
+        var kinds=pile ? new[]{PieceKind.Rock,PieceKind.Tree,PieceKind.Beam,PieceKind.Board,
+            PieceKind.Shingle,PieceKind.Clod,PieceKind.Metal,PieceKind.Glass} :
+            new[]{PieceKind.Log,PieceKind.Rock,PieceKind.Tree,PieceKind.Beam};
+        foreach (var kind in kinds)
+        {
+            Vector3 size=pile ? kind switch
+            {
+                PieceKind.Tree => new Vector3(.29f,8.3f,.29f),
+                PieceKind.Beam => new Vector3(3.9f,.19f,.15f),
+                PieceKind.Glass or PieceKind.Board or PieceKind.Metal => new Vector3(2.3f,.068f,1.5f),
+                _ => new Vector3(.91f,.69f,.83f)
+            } : new Vector3(1.3f,4.2f,1.14f);
+            var p=w.Dynamics.Spawn(kind,b.Lake,size,Quaternion.identity);
             for (int k=0;k<250;k++)
             {
                 float x=k/25*8-32;
@@ -87,14 +111,21 @@ public static class CheckRevisions
                 {
                     var point=m.MultiplyPoint3x4(a);
                     var c=b.Sample(point);
-                    if (c.Depth<.001f) continue;
+                    // A thin film wets the rock but provides no buoyant surface.
+                    if (!c.HasSurface) continue;
                     volume+=Mathf.Clamp01(.5f+(c.Level-point.y)/span);
                 }
                 volume/=p.Shape.Samples.Length;
                 w.Dynamics.Water.Measure(p);
                 float error=Mathf.Abs((float)volume-p.Submerged/p.Volume);
-                maxFraction=Mathf.Max(error,maxFraction);
-                if (error>.0001f) throw new Exception($"{kind} {k} error={error}");
+                if (error>maxFraction)
+                {
+                    maxFraction=error;
+                    worst=$"{kind} {k} {origin:F3} full {volume:F4} actual {p.Submerged/p.Volume:F4}";
+                }
+                if (!float.IsFinite(error) || !pile && error>.0001f) throw new Exception($"{kind} {k} error={error}");
+                errorSum+=error;
+                bias+=p.Submerged/p.Volume-volume;
                 if (volume==0) dry++;
                 else if (volume>=.99999) wet++;
                 else partial++;
@@ -103,7 +134,10 @@ public static class CheckRevisions
         }
         g.Restart();
         g.Clock.Pause(true);
-        return $"{total} poses, dry {dry} wet {wet} partial {partial}, max fraction error {maxFraction:F8}";
+        string result=$"{total} poses, dry {dry} wet {wet} partial {partial}, max fraction error {maxFraction:F8}, mean {errorSum/total:F7}, bias {bias/total:F7} worst {worst}";
+        if (pile && (errorSum/total>.01 || Math.Abs(bias/total)>.003 || maxFraction>.18))
+            throw new Exception(result);
+        return result;
     }
 
     public static async Task<string> Mixed()

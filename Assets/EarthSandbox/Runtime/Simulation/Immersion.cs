@@ -23,6 +23,7 @@ namespace EarthSandbox
         struct Range
         {
             public int Start,Hull,End;
+            public bool Grouped;
         }
 
         struct HullState
@@ -38,7 +39,9 @@ namespace EarthSandbox
 
         readonly List<Piece> pending=new List<Piece>();
         readonly Dictionary<ShapeLibrary.Shape,Range> locations=new Dictionary<ShapeLibrary.Shape,Range>();
-        NativeList<Vector3> nodes;
+        readonly Dictionary<ShapeLibrary.Shape,Range> reduced=new Dictionary<ShapeLibrary.Shape,Range>();
+        NativeList<Vector4> nodes;
+        NativeList<Vector3> widths;
         NativeList<HullState> inputs;
         NativeList<Result> results;
         NativeArray<float> kernel,next;
@@ -50,7 +53,8 @@ namespace EarthSandbox
             kernel=new NativeArray<float>(Width*Width+2*Width,Allocator.Persistent);
             inputs=new NativeList<HullState>(64,Allocator.Persistent);
             results=new NativeList<Result>(64,Allocator.Persistent);
-            nodes=new NativeList<Vector3>(8192,Allocator.Persistent);
+            nodes=new NativeList<Vector4>(8192,Allocator.Persistent);
+            widths=new NativeList<Vector3>(8192,Allocator.Persistent);
             next=new NativeArray<float>(N*N,Allocator.Persistent);
             touched=new NativeArray<int>(N*N,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
@@ -58,6 +62,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (nodes.IsCreated) nodes.Dispose();
+            if (widths.IsCreated) widths.Dispose();
             if (inputs.IsCreated) inputs.Dispose();
             if (results.IsCreated) results.Dispose();
             if (kernel.IsCreated) kernel.Dispose();
@@ -65,18 +70,60 @@ namespace EarthSandbox
             if (touched.IsCreated) touched.Dispose();
         }
 
-        // Mesh geometry is immutable, including after a uniform melt. Cache its
-        // sampling rule once per shape. A split installs two new rules.
-        Range Locate(ShapeLibrary.Shape shape)
+        // Cluster neighbouring nodes only when a pile enters the water. The
+        // original volume and first moment survive, including cut corners.
+        // Long shafts retain multiple sections and the full outer hull still
+        // determines first contact. Keep the chosen rule for this body's life.
+        internal bool Crowded { get; set; }
+        const int Limit=8*9*8;
+        readonly Vector4[] cells=new Vector4[Limit];
+        readonly Vector3[] lower=new Vector3[Limit],upper=new Vector3[Limit];
+
+        Range Locate(ShapeLibrary.Shape shape,bool grouped)
         {
-            if (locations.TryGetValue(shape,out var range)) return range;
+            var index=grouped ? reduced : locations;
+            if (index.TryGetValue(shape,out var range)) return range;
+            range.Grouped=grouped;
             range.Start=nodes.Length;
-            range.Hull=range.Start+shape.Samples.Length;
-            range.End=range.Hull+shape.Hull.Length;
-            nodes.ResizeUninitialized(range.End);
-            NativeArray<Vector3>.Copy(shape.Samples,0,nodes.AsArray(),range.Start,shape.Samples.Length);
-            NativeArray<Vector3>.Copy(shape.Hull,0,nodes.AsArray(),range.Hull,shape.Hull.Length);
-            locations.Add(shape,range);
+            if (grouped)
+            {
+                int x=shape.Slice.x<.16f ? RoundToInt(1/shape.Slice.x) : 2;
+                int y=shape.Slice.y<.16f ? RoundToInt(1/shape.Slice.y) : 2;
+                int z=shape.Slice.z<.16f || x>4 ? RoundToInt(1/shape.Slice.z) : 2;
+                System.Array.Clear(cells,0,x*y*z);
+                foreach (var s in shape.Samples)
+                {
+                    int ix=Clamp((int)((s.x+.5f)*x),0,x-1);
+                    int iy=Clamp((int)((s.y+.5f)*y),0,y-1);
+                    int iz=Clamp((int)((s.z+.5f)*z),0,z-1);
+                    int slot=ix+x*(iy+y*iz);
+                    if (cells[slot].w==0) lower[slot]=upper[slot]=s;
+                    else
+                    {
+                        lower[slot]=Vector3.Min(lower[slot],s);
+                        upper[slot]=Vector3.Max(upper[slot],s);
+                    }
+                    cells[slot]+=new Vector4(s.x,s.y,s.z,1);
+                }
+                for (int j=0;j<x*y*z;j++)
+                {
+                    Vector4 c=cells[j];
+                    if (c.w==0) continue;
+                    Vector3 at=new Vector3(c.x/c.w,c.y/c.w,c.z/c.w);
+                    nodes.Add(new Vector4(at.x,at.y,at.z,c.w));
+                    // Restrict the footprint at sloped cut faces.
+                    widths.Add(shape.Slice+2*Vector3.Min(at-lower[j],upper[j]-at));
+                }
+            }
+            else
+            {
+                foreach (var s in shape.Samples) nodes.Add(new Vector4(s.x,s.y,s.z,1));
+            }
+            range.Hull=nodes.Length;
+            foreach (var s in shape.Hull) nodes.Add(new Vector4(s.x,s.y,s.z,0));
+            range.End=nodes.Length;
+            widths.ResizeUninitialized(range.End);
+            index.Add(shape,range);
             return range;
         }
 
@@ -85,9 +132,16 @@ namespace EarthSandbox
             var pose=piece.Node.localToWorldMatrix;
             if ((!measure || !piece.InWater && piece.Submerged==0) && !MayTouch(piece,pose)) return;
             var shape=piece.Shape;
+            if (!piece.SampledFluid)
+            {
+                piece.GroupedFluid=Crowded && piece.OriginalVolume<1.15f &&
+                    piece.Kind!=PieceKind.Ice && piece.Kind!=PieceKind.Log && shape.Samples.Length>24;
+                piece.SampledFluid=true;
+            }
+            var rule=Locate(shape,piece.GroupedFluid);
             var state=new HullState {
-                Range=Locate(shape),Pose=pose,
-                Span=HeightSpan(piece,pose),Unit=piece.Volume/shape.Samples.Length,Volume=piece.Volume,
+                Range=rule,Pose=pose,
+                Span=HeightSpan(shape.Slice,pose),Unit=piece.Volume/shape.Samples.Length,Volume=piece.Volume,
                 WasWet=piece.InWater,Occupied=piece.Submerged>0
             };
             if (!measure)
@@ -110,7 +164,7 @@ namespace EarthSandbox
         {
             results.ResizeUninitialized(inputs.Length);
             new Integrate {
-                Nodes=nodes.AsArray(),Input=inputs.AsArray(),Output=results.AsArray(),
+                Nodes=nodes.AsArray(),Widths=widths.AsArray(),Input=inputs.AsArray(),Output=results.AsArray(),
                 Ground=basin.Ground,Bed=basin.Water.Bed,Water=basin.Water.Cells,
                 Measurement=measure,Kernel=kernel,Next=next,Touched=touched,Count=count,Dt=dt
             }.Run();
@@ -121,7 +175,8 @@ namespace EarthSandbox
         [BurstCompile(CompileSynchronously=true,FloatMode=FloatMode.Strict)]
         struct Integrate : IJob
         {
-            [ReadOnly] public NativeArray<Vector3> Nodes;
+            [ReadOnly] public NativeArray<Vector4> Nodes;
+            [ReadOnly] public NativeArray<Vector3> Widths;
             [ReadOnly] public NativeArray<float> Ground,Bed;
             [ReadOnly] public NativeArray<HullState> Input;
             public NativeArray<Column> Water;
@@ -167,17 +222,20 @@ namespace EarthSandbox
                 float scale=Measurement && state.Unit>.054f ? Clamp(.58f*Pow(state.Volume,1f/3f),1,MaxReach*.5f) : 0;
                 for (int i=state.Range.Start;i<state.Range.Hull;i++)
                 {
-                    Vector3 p=state.Pose.MultiplyPoint3x4(Nodes[i]);
+                    var node=Nodes[i];
+                    Vector3 p=state.Pose.MultiplyPoint3x4(node);
                     if (!Basin.Contains(p.x,p.z)) continue;
                     var c=Basin.ReadColumn(Ground,Bed,Water,p);
-                    if (!c.HasSurface || c.Level<p.y-.5f*state.Span) continue;
-                    float f=Immersion(c.Level,p.y,state.Span);
-                    float v=state.Unit*f;
+                    if (!c.HasSurface) continue;
+                    float span=state.Range.Grouped ? HeightSpan(Widths[i],state.Pose) : state.Span;
+                    if (c.Level<p.y-.5f*span) continue;
+                    float f=Immersion(c.Level,p.y,span);
+                    float v=state.Unit*node.w*f;
                     if (Measurement)
                     {
                         if (f<1)
                         {
-                            float weight=f*(1-f);
+                            float weight=f*(1-f)*node.w;
                             sum.Cut+=new Vector3(p.x,c.Level,p.z)*weight;
                             sum.Weight+=weight;
                         }
@@ -186,7 +244,7 @@ namespace EarthSandbox
                     }
                     else
                     {
-                        p.y-=(1-f)*.5f*state.Span;
+                        p.y-=(1-f)*.5f*span;
                         Vector3 r=p-state.Centre;
                         Vector3 velocity=state.Linear+Vector3.Cross(state.Angular,r)-c.Current;
                         Vector3 drag=-velocity*(v*Drag(velocity,state.Inverse,state.Size,state.Material,Dt));

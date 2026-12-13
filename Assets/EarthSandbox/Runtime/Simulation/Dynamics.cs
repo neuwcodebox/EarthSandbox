@@ -133,6 +133,7 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.Support);
             previous=Awake;
             Awake=0;
+            Water.Crowded=Load>=128;
             for (int j=0;j<moving.Count;++j)
             {
                 var p=moving[j];
@@ -249,6 +250,7 @@ namespace EarthSandbox
 
         public void After()
         {
+            Water.Crowded=Load>=128;
             int n=moving.Count;
             for (int i=0;i<n;i++)
             {

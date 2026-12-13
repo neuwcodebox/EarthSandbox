@@ -21,9 +21,8 @@ namespace EarthSandbox
             Allocate();
         }
 
-        static float HeightSpan(Piece piece, Matrix4x4 pose)
+        static float HeightSpan(Vector3 d, Matrix4x4 pose)
         {
-            Vector3 d = piece.Shape.Slice;
             return Mathf.Max(.008f,Mathf.Abs(pose.m10)*d.x + Mathf.Abs(pose.m11)*d.y + Mathf.Abs(pose.m12)*d.z);
         }
 
@@ -51,7 +50,7 @@ namespace EarthSandbox
             int x0=Mathf.Max(0,Mathf.FloorToInt(x-dx)), x1=Mathf.Min(N-1,Mathf.CeilToInt(x+dx));
             int z0=Mathf.Max(0,Mathf.FloorToInt(z-dz)), z1=Mathf.Min(N-1,Mathf.CeilToInt(z+dz));
             float lower=m.m13-Mathf.Abs(m.m10)*h.x-Mathf.Abs(m.m11)*h.y-Mathf.Abs(m.m12)*h.z
-                -.5f*HeightSpan(p,m)-.001f;
+                -.5f*HeightSpan(p.Shape.Slice,m)-.001f;
             var water=basin.Water.Cells;
             var bed=basin.Water.Bed;
             for (int j=z0;j<=z1;j++)
@@ -123,7 +122,7 @@ namespace EarthSandbox
                 float moisture=piece.Moisture, stamp=piece.Damp.State.x;
                 var sum=results[i];
                 SurfaceContact(piece,in sum);
-                if (stamp!=piece.Damp.State.x || !Mathf.Approximately(moisture,piece.Moisture)) store?.Redraw(piece);
+                if (stamp!=piece.Damp.State.x || moisture!=piece.Moisture && piece.HeatChanged) store?.Redraw(piece);
             }
             pending.Clear();
         }
