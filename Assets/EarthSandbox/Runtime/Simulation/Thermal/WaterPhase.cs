@@ -11,6 +11,8 @@ namespace EarthSandbox
             public Vector3 Position,Velocity;
             public float Volume,Temperature,Age;
             public bool Drops;
+            internal int Source;
+            internal float Phase;
         }
         const int MaxParcels=480;
         readonly List<Parcel> mist=new List<Parcel>();
@@ -61,16 +63,42 @@ namespace EarthSandbox
             cell.Heat.Temperature=temperature;
         }
 
-        void ReleaseVapour(Vector3 at,ref Cell c)
+        // Broad boiling regions share young parcels. Otherwise the first
+        // few hundred cells monopolize transport until their rain lands.
+        const int Block=6, Blocks=(N+Block-1)/Block;
+        readonly int[] sources=new int[Blocks*Blocks];
+        readonly List<int> rainCells=new List<int>();
+
+        void ReleaseVapour(int cell,Vector3 at,ref Cell c)
         {
             if (c.Vapour<=0 || c.Vapour<.0031f && c.Steam>0) return;
+            int source=-1;
+            if (Active>512 || mist.Count>MaxParcels/2)
+            {
+                source=cell%N/Block+cell/N/Block*Blocks;
+                int slot=sources[source];
+                if (slot<mist.Count)
+                {
+                    var q=mist[slot];
+                    if (q.Source==source && !q.Drops && q.Age<.93f && Abs(q.Position.y-at.y)<3)
+                    {
+                        q.Volume+=c.Vapour;
+                        q.Position=Vector3.Lerp(q.Position,at+Vector3.up*.05f,c.Vapour/q.Volume);
+                        mist[slot]=q;
+                        c.Vapour=0;
+                        return;
+                    }
+                }
+            }
             if (mist.Count>=MaxParcels)
             {
                 // Keep the excess mass at its source until a transport slot opens.
                 return;
             }
+            if (source>=0) sources[source]=mist.Count;
             mist.Add(new Parcel
             {
+                Source=source,Phase=Repeat(.341f*at.x+.577f*at.z+.017f*(world.Tick%997),1),
                 Position=at+Vector3.up*.05f,Volume=c.Vapour,Temperature=HeatTransfer.Boiling,
                 Velocity=Vector3.up*2.14f
             });
@@ -99,12 +127,53 @@ namespace EarthSandbox
                 q.Position.z=Clamp(q.Position.z,-Edge+1,Edge-1);
                 if (q.Drops && q.Position.y<=basin.Sample(q.Position).Level)
                 {
-                    ReturnWater(q.Position,q.Volume);
-                    Condensed+=q.Volume;
-                    mist[i]=mist[^1];
-                    mist.RemoveAt(mist.Count-1);
+                    RainFootprint(q);
+                    int last=mist.Count-1;
+                    mist[i]=mist[last];
+                    int source=mist[i].Source;
+                    if (source>=0 && sources[source]==last) sources[source]=i;
+                    mist.RemoveAt(last);
                 }
                 else mist[i]=q;
+            }
+        }
+
+        // A packet represents a shower, not a column of solid water.
+        // The separable tent sums to radius^4, including at domain edges.
+        void RainFootprint(Parcel q)
+        {
+            int r=q.Source>=0 ? Block : q.Volume>.1f ? 4 : 2;
+            int centre=Basin.Cell(q.Position.x,q.Position.z);
+            int cx=centre%N,cz=centre/N;
+            float weight=q.Volume/(r*r*r*r);
+            for(int z=1-r;z<r;z++)
+            for(int x=1-r;x<r;x++)
+            {
+                int i=Clamp(cx+x,0,N-1)+N*Clamp(cz+z,0,N-1);
+                ref var c=ref ground[i];
+                if(c.RainPending==0) rainCells.Add(i);
+                c.RainPending+=weight*(r-Abs(x))*(r-Abs(z));
+            }
+        }
+
+        // Feed only the receiving cells, every physics step. Outstanding
+        // droplets remain in HeldWater until they actually enter the grid.
+        void LandRain()
+        {
+            var water=basin.Water.Cells;
+            for(int k=rainCells.Count-1;k>=0;k--)
+            {
+                int i=rainCells[k];
+                ref float remaining=ref ground[i].RainPending;
+                float dose=Min(remaining,Clamp(remaining*.032f,.00024f,.009f));
+                var col=water[i];
+                col.Depth+=dose;
+                water[i]=col;
+                Condensed+=dose;
+                remaining-=dose;
+                if(remaining>0) continue;
+                rainCells[k]=rainCells[^1];
+                rainCells.RemoveAt(rainCells.Count-1);
             }
         }
 

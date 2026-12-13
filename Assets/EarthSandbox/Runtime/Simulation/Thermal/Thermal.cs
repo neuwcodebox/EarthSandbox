@@ -37,6 +37,7 @@ namespace EarthSandbox
         {
             public HeatState Heat;
             public float Energy, Liquid, Crust, Exposed, Steam, Frost, Vapour;
+            internal float RainPending;
             public float MaterialHeight;
             internal int Lamp;
             public bool Active,Pending;
@@ -211,6 +212,7 @@ namespace EarthSandbox
         public void Step(long tick)
         {
             iceBudget=3;
+            if (rainCells.Count>0) LandRain();
             if (weather.State.TargetRain>.001f || weather.State.ShowerTime>0 || weather.State.Rain>.01f)
                 lastRain=tick;
             bool rained=tick-lastRain<60*130;
@@ -352,7 +354,7 @@ namespace EarthSandbox
                 c.Steam=Clamp01(c.Steam+gone*4);
                 Pool(i,p,ref c,dt);
             }
-            if (c.Vapour>0) ReleaseVapour(p,ref c);
+            if (c.Vapour>0) ReleaseVapour(i,p,ref c);
             if (was!=c.Heat.Burning)
             {
                 Burning+=c.Heat.Burning ? 1 : -1;

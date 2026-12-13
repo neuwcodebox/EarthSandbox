@@ -92,6 +92,51 @@ public static class CheckThermal
         w.Actions.Submit(new Intervention(Tool.Heat,w.Basin.Lake,5.28f,.65f){Duration=3});
         return Status();
     }
+    // Broad sustained heating must not turn returning rain into a one-cell jet.
+    public static async Task<string> HotLake()
+    {
+        var g=Game;
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var water=w.Basin.Water;
+        var p=w.Basin.Lake;
+        int centre=Basin.Cell(p.x,p.z);
+        var t=w.Thermal;
+        double initial=water.Volume();
+        var log=new StringBuilder();
+        for(int n=0;n<3;n++)
+            if(!w.Actions.Submit(new Intervention(Tool.Heat,p,29,4){Duration=4})) throw new Exception("Heat");
+        float bump=0,peak=0,packet=0,surge=0;
+        var last=new float[81*81];
+        for(int tick=1;tick<=1800;tick++)
+        {
+            g.AdvanceOne();
+            foreach(var parcel in t.Mist) packet=Mathf.Max(packet,parcel.Volume);
+            for(int z=-40,k=0;z<=40;z++)
+            for(int x=-40;x<=40;x++,k++)
+            {
+                int i=centre+x+z*Basin.Side;
+                float h=water.Surface(i);
+                if(tick>1) surge=Mathf.Max(surge,h-last[k]);
+                last[k]=h;
+                if(water.Cells[i].Depth<2) continue;
+                peak=Mathf.Max(peak,h-p.y);
+                float around=.25f*(water.Surface(i+1)+water.Surface(i-1)+water.Surface(i+Basin.Side)+water.Surface(i-Basin.Side));
+                bump=Mathf.Max(bump,h-around);
+            }
+            if(tick%60==0)
+            {
+                double residual=water.Volume()+t.HeldWater-initial-w.Basin.SpringVolume-water.BoundaryVolume-w.Weather.RainVolume;
+                log.AppendLine($"time={tick/60} vapour={t.Evaporated:F2}/{t.Condensed:F2} packets={t.Mist.Count} max={packet:F3} jump={surge:F3} crest={peak:F3} bump={bump:F3} err={residual:F4}");
+                if (surge>.15f || bump>.15f || Math.Abs(residual)>.15) throw new Exception(log.ToString());
+                bump=peak=packet=surge=0;
+            }
+            if(tick%30==0) await Task.Yield();
+        }
+        if (t.Evaporated<100 || t.HeldWater>.01) throw new Exception(log.ToString());
+        return log.ToString();
+    }
 
     public static string Status()
     {

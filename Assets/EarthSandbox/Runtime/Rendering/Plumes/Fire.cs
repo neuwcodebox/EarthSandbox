@@ -125,7 +125,7 @@ namespace EarthSandbox
             for (int i=0;i<vapour.Count;i++)
             {
                 var q=vapour[i];
-                float key=Repeat(39*q.Volume+.79f*q.Age,1);
+                float key=q.Phase;
                 float age=q.Age+next;
                 Vector3 p=q.Position+next*q.Velocity;
                 if (q.Drops)
@@ -135,10 +135,15 @@ namespace EarthSandbox
                 }
                 else
                 {
-                    float size=.39f+age*.46f;
-                    p+=Direction(q.Volume*16428)*(.16f+.21f*age);
-                    float a=Clamp01(q.Volume*200)*.149f*Ease(age*4)*Clamp01((q.Temperature-298)*.04f);
-                    batch.Cloud(Medium.Steam,p,size,Alpha(new Color32(219,229,232,255),a),Repeat(q.Volume*871,1));
+                    // A cloud's volume can grow as neighbouring cells boil.
+                    // Keep a persistent orientation so merging never shuffles it.
+                    float spread=Min(1,Sqrt(q.Volume)*.54f);
+                    float size=(.39f+age*.46f)*(1+2.84f*spread);
+                    float angle=key*2*PI;
+                    p+=Direction(angle+age*.31f)*(.16f+.21f*age+spread*1.28f);
+                    p.y+=spread*(.42f+age*.44f);
+                    float a=Clamp01(q.Volume*200)*(.149f+.27f*spread)*Ease(age*3.2f)*Clamp01((q.Temperature-298)*.04f);
+                    batch.Cloud(Medium.Steam,p,size,Alpha(new Color32(219,229,232,255),a),key+age*.027f);
                 }
             }
         }
