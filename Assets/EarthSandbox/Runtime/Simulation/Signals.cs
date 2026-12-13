@@ -45,7 +45,7 @@ namespace EarthSandbox
     /// <summary>Monotonic IDs let sound, particles and instruments consume the same physical facts.</summary>
     public sealed class Signals
     {
-        const int Slots = 4096;
+        internal const int Slots = 4096;
         readonly Signal[] entries = new Signal[Slots];
         readonly Basin basin;
         readonly Weather atmosphere;

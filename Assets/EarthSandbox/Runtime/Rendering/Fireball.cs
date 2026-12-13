@@ -1,5 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
@@ -30,7 +33,10 @@ namespace EarthSandbox
             }
         }
 
-        readonly Point[] points=new Point[Slots*4];
+        NativeArray<Point> points=new NativeArray<Point>(Slots*4,Allocator.Persistent);
+        NativeArray<Condensation> parcels=new NativeArray<Condensation>(FlightPath.Length,Allocator.Persistent);
+        NativeReference<int> drawn=new NativeReference<int>(Allocator.Persistent);
+        int generation,next;
         readonly Mesh mesh;
         readonly Material material;
         readonly GameObject ribbon;
@@ -76,6 +82,9 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (points.IsCreated) points.Dispose();
+            if (parcels.IsCreated) parcels.Dispose();
+            if (drawn.IsCreated) drawn.Dispose();
             if (source) source.transform.rotation=day;
             Object.Destroy(mesh);
             Object.Destroy(material);
@@ -106,70 +115,110 @@ namespace EarthSandbox
             points[i+3]=new Point(p-r+u,-1,1,aspect,intensity,kind,seed);
         }
 
-        static Vector3 Drift(in TrainPoint q,float age,float seed)
+        // A parcel keeps its wind and endpoints for its entire life. A long
+        // trail only adds the new endpoints to the job's buffer each frame.
+        void Train(Experiment world,float now)
         {
-            var p=q.Position;
-            float turn=p.y*.0057f+seed*7.3f+p.x*.00031f;
-            float knots=Sin(turn*.47f+1.25f);
-            var eddy=new Vector3(Sin(turn+knots),Cos(turn*.68f)*.45f,Sin(turn*.76f+knots));
-            return p+(q.Wind+eddy*(2.4f+1.9f*q.Light))*age;
-        }
-
-        // The sheath expands rapidly before the colder dust fans out.
-        // Decrease contrast for debris whose apparent width is mostly pixel coverage.
-        static float Span(float r,float power,float age,float range)
-        {
-            float column=Min(2.3f,Sqrt(r));
-            float air=Sqrt(Max(0,age))*(2.8f+10.1f*power)+Min(1,age*7)*3.6f*power;
-            return r*(1.2f+2.17f*power)+column*air+range*.00134f;
-        }
-
-        void Trail(Condensation q,float now)
-        {
-            float age=now-q.B.Time;
-            if (age>40 || count>=Slots || now<q.A.Time) return;
-            if (age<0)
+            var path=world.Entry.Path;
+            if (path.WakeCount==0) return;
+            if (generation!=world.Generation || next<path.First || next>path.WakeCount)
             {
-                float u=InverseLerp(q.A.Time,q.B.Time,now);
-                q.B.Position=Vector3.Lerp(q.A.Position,q.B.Position,u);
-                q.B.Light=Lerp(q.A.Light,q.B.Light,u);
-                q.B.Clearance=Lerp(q.A.Clearance,q.B.Clearance,u);
-                q.B.Width=Lerp(q.A.Width,q.B.Width,u);
-                q.B.Time=now;
-                age=0;
+                generation=world.Generation;
+                next=path.First;
             }
-            float seed=q.Body*.2371f;
-            float old=now-q.A.Time;
-            var start=Drift(q.A,old,seed);
-            var end=Drift(q.B,age,seed);
-            if (Vector3.Dot(end-eye,gaze)<-470) return;
-            var direction=q.B.Position-q.A.Position;
-            float da=Vector3.Distance(eye,start),db=Vector3.Distance(eye,end);
-            float d=Min(da,db);
-            int steps=d<1600 && age<.08f ? 14 : d<4000 && age<.29f ? 4 : 1;
-            var a=start;
-            var sideA=Vector3.Cross(direction,eye-start).normalized*Span(q.A.Width,q.A.Light,old,da);
-            float t=old;
-            float va=q.A.Time;
-            float la=q.A.Light*Min(1,.32f+.51f*q.A.Width)*q.A.Clearance;
-            for (int j=0;j<steps && count<Slots;j++)
+            for (;next<path.WakeCount;next++) parcels[next%parcels.Length]=path.Wake(next);
+            new Project {
+                First=path.First,End=next,Time=now,eye=eye,gaze=gaze,
+                Path=parcels,points=points,Drawn=drawn
+            }.Run();
+            count=drawn.Value;
+        }
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct Project : IJob
+        {
+            public int First,End;
+            public float Time;
+            public Vector3 eye,gaze;
+            [ReadOnly] public NativeArray<Condensation> Path;
+            [WriteOnly] public NativeArray<Point> points;
+            public NativeReference<int> Drawn;
+            int count;
+
+            public void Execute()
             {
-                float f=(j+1f)/steps;
-                float vb=Lerp(q.A.Time,q.B.Time,f),s=now-vb;
-                float radius=Lerp(q.A.Width,q.B.Width,f),power=Lerp(q.A.Light,q.B.Light,f);
-                var b=Vector3.Lerp(start,end,f);
-                var sideB=Vector3.Cross(direction,eye-b).normalized*Span(radius,power,s,Lerp(da,db,f));
-                float lb=power*Min(1,.32f+.51f*radius)*Lerp(q.A.Clearance,q.B.Clearance,f);
-                int i=4*count++;
-                points[i]=new Point(a-sideA,-1,va,t,la,0,seed);
-                points[i+1]=new Point(a+sideA,1,va,t,la,0,seed);
-                points[i+2]=new Point(b+sideB,1,vb,s,lb,0,seed);
-                points[i+3]=new Point(b-sideB,-1,vb,s,lb,0,seed);
-                a=b;
-                sideA=sideB;
-                t=s;
-                va=vb;
-                la=lb;
+                int first=First;
+                for (int i=End-1;i>=first;i--)
+                    if (Time-Path[i%Path.Length].B.Time>40) { first=i+1; break; }
+                for (int i=first;i<End && count<Slots;i++) Trail(Path[i%Path.Length],Time);
+                Drawn.Value=count;
+            }
+
+            static Vector3 Drift(in TrainPoint q,float age,float seed)
+            {
+                var p=q.Position;
+                float turn=p.y*.0057f+seed*7.3f+p.x*.00031f;
+                float knots=Sin(turn*.47f+1.25f);
+                var eddy=new Vector3(Sin(turn+knots),Cos(turn*.68f)*.45f,Sin(turn*.76f+knots));
+                return p+(q.Wind+eddy*(2.4f+1.9f*q.Light))*age;
+            }
+
+            // The sheath expands rapidly before the colder dust fans out.
+            // Decrease contrast for debris whose apparent width is mostly pixel coverage.
+            static float Span(float r,float power,float age,float range)
+            {
+                float column=Min(2.3f,Sqrt(r));
+                float air=Sqrt(Max(0,age))*(2.8f+10.1f*power)+Min(1,age*7)*3.6f*power;
+                return r*(1.2f+2.17f*power)+column*air+range*.00134f;
+            }
+
+            void Trail(Condensation q,float now)
+            {
+                float age=now-q.B.Time;
+                if (age>40 || count>=Slots || now<q.A.Time) return;
+                if (age<0)
+                {
+                    float u=InverseLerp(q.A.Time,q.B.Time,now);
+                    q.B.Position=Vector3.Lerp(q.A.Position,q.B.Position,u);
+                    q.B.Light=Lerp(q.A.Light,q.B.Light,u);
+                    q.B.Clearance=Lerp(q.A.Clearance,q.B.Clearance,u);
+                    q.B.Width=Lerp(q.A.Width,q.B.Width,u);
+                    q.B.Time=now;
+                    age=0;
+                }
+                float seed=q.Body*.2371f;
+                float old=now-q.A.Time;
+                var start=Drift(q.A,old,seed);
+                var end=Drift(q.B,age,seed);
+                if (Vector3.Dot(end-eye,gaze)<-470) return;
+                var direction=q.B.Position-q.A.Position;
+                float da=Vector3.Distance(eye,start),db=Vector3.Distance(eye,end);
+                float d=Min(da,db);
+                int steps=d<1600 && age<.08f ? 14 : d<4000 && age<.29f ? 4 : 1;
+                var a=start;
+                var sideA=Vector3.Cross(direction,eye-start).normalized*Span(q.A.Width,q.A.Light,old,da);
+                float t=old;
+                float va=q.A.Time;
+                float la=q.A.Light*Min(1,.32f+.51f*q.A.Width)*q.A.Clearance;
+                for (int j=0;j<steps && count<Slots;j++)
+                {
+                    float f=(j+1f)/steps;
+                    float vb=Lerp(q.A.Time,q.B.Time,f),s=now-vb;
+                    float radius=Lerp(q.A.Width,q.B.Width,f),power=Lerp(q.A.Light,q.B.Light,f);
+                    var b=Vector3.Lerp(start,end,f);
+                    var sideB=Vector3.Cross(direction,eye-b).normalized*Span(radius,power,s,Lerp(da,db,f));
+                    float lb=power*Min(1,.32f+.51f*radius)*Lerp(q.A.Clearance,q.B.Clearance,f);
+                    int i=4*count++;
+                    points[i]=new Point(a-sideA,-1,va,t,la,0,seed);
+                    points[i+1]=new Point(a+sideA,1,va,t,la,0,seed);
+                    points[i+2]=new Point(b+sideB,1,vb,s,lb,0,seed);
+                    points[i+3]=new Point(b-sideB,-1,vb,s,lb,0,seed);
+                    a=b;
+                    sideA=sideB;
+                    t=s;
+                    va=vb;
+                    la=lb;
+                }
             }
         }
 
@@ -221,12 +270,7 @@ namespace EarthSandbox
                 right=tr.right;
                 up=tr.up;
                 gaze=tr.forward;
-                int first=path.First;
-                for (int i=path.WakeCount-1;i>=first;i--)
-                {
-                    if (now-path.Wake(i).B.Time>40) { first=i+1;break; }
-                }
-                for (int i=first;i<path.WakeCount;i++) Trail(path.Wake(i),now);
+                Train(w,now);
                 for (int i=0;i<path.Active.Count;i++)
                 {
                     var f=path.Active[i];

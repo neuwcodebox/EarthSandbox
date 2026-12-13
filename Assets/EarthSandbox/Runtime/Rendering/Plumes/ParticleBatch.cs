@@ -30,20 +30,23 @@ namespace EarthSandbox
             }
         }
 
-        // Resolve references while still on the main thread. Only the
-        // visible contacts and the data needed to expand them cross into
-        // the job. Show the newest interactions first.
+        // Resolve material and splinter orientation once. The same impact can
+        // still be viewed from either side of the water in the following frames.
         struct Source
         {
             public Signal Event;
-            public float Age,Detail;
-            public Vector3 Drift,Normal;
+            public Vector3 Normal;
             public PieceKind Material;
             public bool Splinter,Secondary;
         }
 
         internal NativeArray<Vertex> Buffer;
-        NativeList<Source> events;
+        NativeArray<Source> events;
+        NativeList<Signal> jets;
+        Weather.DustField flow;
+        int generation,next,first;
+        bool impacts;
+        float now;
         NativeReference<int4> result;
         internal Vector3 eye,right,up,forward;
         internal bool submerged;
@@ -53,7 +56,8 @@ namespace EarthSandbox
         internal void Allocate()
         {
             Buffer=new NativeArray<Vertex>(Capacity*4,Allocator.Persistent);
-            events=new NativeList<Source>(512,Allocator.Persistent);
+            events=new NativeArray<Source>(Signals.Slots,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            jets=new NativeList<Signal>(64,Allocator.Persistent);
             result=new NativeReference<int4>(Allocator.Persistent);
         }
 
@@ -61,11 +65,14 @@ namespace EarthSandbox
         {
             Buffer.Dispose();
             events.Dispose();
+            jets.Dispose();
             result.Dispose();
         }
 
-        internal void Begin(Transform pose,bool underwater)
+        internal void Begin(Transform pose,bool underwater,Experiment world)
         {
+            flow=world.Weather.Airborne;
+            now=world.ScreenTime;
             Quads=ActiveHits=Sprays=SiltClouds=0;
             eye=pose.position;
             right=pose.right;
@@ -74,68 +81,42 @@ namespace EarthSandbox
             submerged=underwater;
         }
 
+        static Source Describe(PieceStore pieces,in Signal e)
+        {
+            var source=new Source { Event=e };
+            if (e.Energy<.5f || e.Kind!=Occurrence.Break && e.Kind!=Occurrence.Contact ||
+                e.Depth>.055f && e.At.y<e.Surface-.035f) return source;
+            Piece p=pieces[e.Source],q=pieces[e.Target];
+            if (q==null && e.Kind==Occurrence.Contact && p?.Kind!=PieceKind.Glass && p?.Kind!=PieceKind.Metal)
+                return source;
+            Piece surface=q?.Wood==true || q?.Kind==PieceKind.Metal || q?.Kind==PieceKind.Glass ? q : p;
+            if (surface!=null && (surface.Wood || surface.Kind==PieceKind.Glass || surface.Kind==PieceKind.Metal))
+            {
+                source.Splinter=true;
+                source.Material=surface.Kind;
+                source.Normal=surface.Wood ? surface.Node.up : e.Normal;
+                source.Secondary=surface.Splits!=0;
+            }
+            return source;
+        }
+
         internal void Contacts(Experiment world)
         {
-            events.Clear();
             var log=world.Events;
-            float now=world.ScreenTime;
-            for (int j=log.Count-1;j>=log.First;j--)
+            first=log.First;
+            if (generation!=world.Generation || next<first || next>log.Count)
             {
-                var e=log[j];
-                float age=now-e.Time;
-                if (age>9.1f) break;
-                if (age<0 || e.Energy<.5f) continue;
-                var relative=e.At-eye;
-                float d=relative.magnitude;
-                if (d>165+128*e.Radius || Vector3.Dot(forward,relative)<-24-6*e.Radius) continue;
-                var source=new Source { Event=e, Age=age, Detail=Mathf.Clamp01((20+42*e.Radius)/(d+.3f)) };
-                switch (e.Kind)
-                {
-                    case Occurrence.Entry:
-                        if (age>=(submerged ? 7 : 4.6f)) continue;
-                        break;
-                    case Occurrence.Wash:
-                        if (age>=2.6f) continue;
-                        break;
-                    case Occurrence.Exit:
-                        if (submerged || age>=1.3f) continue;
-                        break;
-                    case Occurrence.BedHit:
-                        if (!submerged || age>=9) continue;
-                        break;
-                    case Occurrence.Break:
-                    case Occurrence.Rattle:
-                    case Occurrence.Excavate:
-                    case Occurrence.Raise:
-                    case Occurrence.Contact:
-                        bool wet=e.Depth>.055f && e.At.y<e.Surface-.035f;
-                        if (!wet && !submerged && (e.Kind==Occurrence.Contact || e.Kind==Occurrence.Break))
-                        {
-                            Piece p=world.Pieces[e.Source],q=world.Pieces[e.Target];
-                            bool terrain=q==null && e.Kind==Occurrence.Contact;
-                            if (!terrain || p?.Kind==PieceKind.Glass || p?.Kind==PieceKind.Metal)
-                            {
-                                Piece surface=q?.Wood==true || q?.Kind==PieceKind.Metal || q?.Kind==PieceKind.Glass ? q : p;
-                                if (surface!=null && (surface.Wood || surface.Kind==PieceKind.Glass || surface.Kind==PieceKind.Metal))
-                                {
-                                    if (age>=1.45f) continue;
-                                    source.Splinter=true;
-                                    source.Material=surface.Kind;
-                                    source.Normal=surface.Wood ? surface.Node.up : e.Normal;
-                                    source.Secondary=surface.Splits!=0;
-                                    break;
-                                }
-                            }
-                        }
-                        if (wet!=submerged || age>=(wet?8:4.8f) || (!wet && e.Wetness>=.98f && e.Kind!=Occurrence.Break))
-                            continue;
-                        if (!wet) source.Drift=world.Weather.Drift(e);
-                        break;
-                    default: continue;
-                }
-                events.Add(source);
+                generation=world.Generation;
+                next=first;
             }
-            if (events.Length==0) return;
+            for (;next<log.Count;next++)
+                events[next%Signals.Slots]=Describe(world.Pieces,log[next]);
+            if (next==first || now-log[next-1].Time>9.1f) return;
+            RunSources();
+        }
+
+        void RunSources()
+        {
             this.Run();
             var counts=result.Value;
             Quads=counts.x;
@@ -146,35 +127,64 @@ namespace EarthSandbox
 
         public void Execute()
         {
-            for (int index=0;index<events.Length && !Limited;index++)
+            if (impacts)
             {
-                var source=events[index];
+                Sheets();
+                result.Value=new int4(Quads,ActiveHits,Sprays,SiltClouds);
+                return;
+            }
+            for (int index=next-1;index>=first && !Limited;index--)
+            {
+                var source=events[index%Signals.Slots];
                 var e=source.Event;
-                float age=source.Age,detail=source.Detail;
+                float age=now-e.Time;
+                if (age>9.1f) break;
+                if (age<0 || e.Energy<.5f) continue;
+                var relative=e.At-eye;
+                float d=relative.magnitude;
+                if (d>165+128*e.Radius || Vector3.Dot(forward,relative)<-24-6*e.Radius) continue;
+                float detail=Mathf.Clamp01((20+42*e.Radius)/(d+.3f));
                 var r=new Random(unchecked((uint)(e.Sequence*937+e.Source*29+3791))|1u);
                 int before=Quads;
                 switch (e.Kind)
                 {
                     case Occurrence.Entry:
+                        if (age>=(submerged ? 7 : 4.6f)) continue;
                         if (submerged) Entrained(e,age,detail,ref r);
                         else Splash(e,age,detail,ref r);
                         if (!submerged && Quads>before) Sprays++;
                         break;
                     case Occurrence.Wash:
+                        if (age>=2.6f) continue;
                         Wash(e,age,detail,ref r);
                         if (!submerged && Quads>before) Sprays++;
                         break;
                     case Occurrence.Exit:
+                        if (submerged || age>=1.3f) continue;
                         Drips(e,age,detail,ref r);
                         break;
                     case Occurrence.BedHit:
+                        if (!submerged || age>=9) continue;
                         Impact(e,Vector3.zero,age,detail,true,ref r);
                         if (Quads>before) SiltClouds++;
                         break;
-                    default:
-                        if (source.Splinter) Splinters(e,source,age,detail,ref r);
-                        else Impact(e,source.Drift,age,detail,submerged,ref r);
+                    case Occurrence.Break:
+                    case Occurrence.Rattle:
+                    case Occurrence.Excavate:
+                    case Occurrence.Raise:
+                    case Occurrence.Contact:
+                        if (source.Splinter)
+                        {
+                            if (submerged || age>=1.45f) continue;
+                            Splinters(e,source,age,detail,ref r);
+                            break;
+                        }
+                        bool wet=e.Depth>.055f && e.At.y<e.Surface-.035f;
+                        if (wet!=submerged || age>=(wet?8:4.8f) || (!wet && e.Wetness>=.98f && e.Kind!=Occurrence.Break))
+                            continue;
+                        Impact(e,wet ? Vector3.zero : flow.Drift(e),age,detail,submerged,ref r);
                         break;
+                    default: continue;
                 }
                 if (before!=Quads) ActiveHits++;
             }

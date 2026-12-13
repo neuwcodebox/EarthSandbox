@@ -151,19 +151,29 @@ namespace EarthSandbox
             return new Vector2(s.x,s.y);
         }
 
-        internal Vector2 TravelAt(Vector3 p)
-        {
-            var s=dust[Index(p.x,p.z)];
-            var offset=s.zw+s.xy*((currentTick%Stride)*SimulationClock.StepSeconds);
-            return new Vector2(offset.x,offset.y);
-        }
+        internal DustField Airborne => new DustField { Cells=dust,Step=currentTick };
+        internal Vector2 TravelAt(Vector3 p) => Airborne.TravelAt(p);
+        public Vector3 Drift(in Signal e) => Airborne.Drift(e);
 
-        public Vector3 Drift(in Signal e)
+        internal struct DustField
         {
-            var travel=TravelAt(e.At)-e.Travel;
-            // Even at maximum wind, the lifetime of all displayed particles
-            // fits within half a period, so the nearest difference is unique.
-            return new Vector3(travel.x-Period*round(travel.x/Period),0,travel.y-Period*round(travel.y/Period));
+            [ReadOnly] public NativeArray<float4> Cells;
+            public long Step;
+
+            internal Vector2 TravelAt(Vector3 p)
+            {
+                var s=Cells[Index(p.x,p.z)];
+                var offset=s.zw+s.xy*((Step%Stride)*SimulationClock.StepSeconds);
+                return new Vector2(offset.x,offset.y);
+            }
+
+            public Vector3 Drift(in Signal e)
+            {
+                var travel=TravelAt(e.At)-e.Travel;
+                // Even at maximum wind, the lifetime of all displayed particles
+                // fits within half a period, so the nearest difference is unique.
+                return new Vector3(travel.x-Period*round(travel.x/Period),0,travel.y-Period*round(travel.y/Period));
+            }
         }
 
         [BurstCompile(CompileSynchronously = true)]

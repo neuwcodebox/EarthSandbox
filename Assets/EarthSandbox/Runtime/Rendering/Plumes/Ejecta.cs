@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Random = Unity.Mathematics.Random;
 using static UnityEngine.Mathf;
@@ -6,9 +7,33 @@ namespace EarthSandbox
 {
     internal partial struct ParticleBatch
     {
+        internal void Impacts(IReadOnlyList<Signal> strikes)
+        {
+            if (strikes.Count==0) return;
+            jets.Clear();
+            for (int i=strikes.Count-1;i>=0;i--) jets.Add(strikes[i]);
+            impacts=true;
+            RunSources();
+            impacts=false;
+        }
+
+        void Sheets()
+        {
+            for (int i=0;i<jets.Length && Quads<Capacity/3;i++)
+            {
+                var e=jets[i];
+                float age=now-e.Time;
+                if (age<0 || e.Depth>.01f && age>3.6f) continue;
+                float d=Vector3.Distance(e.At,eye);
+                if (d>400+28*e.Radius) continue;
+                var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
+                Ejecta(e,flow.Drift(e),age,Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
+            }
+        }
+
         // Large blocks and water volume are advanced by the simulation. This represents
         // the unresolved spray and fines between them, including cooling incandescent grains.
-        internal void Ejecta(in Signal e,Vector3 travel,float age,float detail,ref Random random)
+        void Ejecta(in Signal e,Vector3 travel,float age,float detail,ref Random random)
         {
             bool wet=e.Depth>.01f;
             var wind=travel/Max(age,.016f);

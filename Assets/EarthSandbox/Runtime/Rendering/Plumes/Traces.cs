@@ -3,7 +3,6 @@ using static EarthSandbox.ParticleBatch;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
-using Random = Unity.Mathematics.Random;
 
 namespace EarthSandbox
 {
@@ -57,7 +56,7 @@ namespace EarthSandbox
             mesh.SetIndexBufferParams(index.Length,IndexFormat.UInt16);
             mesh.SetIndexBufferData(index,0,0,index.Length,Fast);
             mesh.subMeshCount=1;
-            mesh.bounds=new Bounds(Vector3.zero,new Vector3(520,440,520));
+            mesh.bounds=new Bounds(Vector3.zero,new Vector3(Basin.Span+260,580,Basin.Span+260));
             material=EnvironmentView.Make("EarthParticles");
             go=Landscape.Attach(null,mesh,material,false);
             go.SetActive(false);
@@ -74,20 +73,8 @@ namespace EarthSandbox
 
         public void Render(Experiment world,bool underwater,bool prime)
         {
-            batch.Begin(camera.transform,underwater);
-            if (!submerged)
-            {
-                var strikes=world.Entry.Strikes;
-                for (int i=strikes.Count-1;i>=0 && Quads<Capacity/3;i--)
-                {
-                    var e=strikes[i];
-                    if (e.Time>world.ScreenTime) continue;
-                    float d=Vector3.Distance(e.At,eye);
-                    if (d>400+28*e.Radius) continue;
-                    var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
-                    batch.Ejecta(e,world.Weather.Drift(e),world.ScreenTime-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
-                }
-            }
+            batch.Begin(camera.transform,underwater,world);
+            if (!submerged) batch.Impacts(world.Entry.Strikes);
             world.Costs?.Mark(Stage.Ejecta);
             Burning(world);
             world.Costs?.Mark(Stage.Fire);
