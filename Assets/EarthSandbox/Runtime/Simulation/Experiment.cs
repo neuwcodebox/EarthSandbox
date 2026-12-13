@@ -95,7 +95,7 @@ namespace EarthSandbox
             Waves.Step(dt);
             Costs?.Mark(Stage.Waves);
             Dynamics.Before(dt);
-            Costs?.Mark(Stage.Crowns);
+            Costs?.Mark(Stage.Colliders);
             Physics.Simulate(dt);
             Costs?.Mark(Stage.PhysX);
             Dynamics.After();

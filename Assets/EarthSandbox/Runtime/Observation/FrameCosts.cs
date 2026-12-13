@@ -10,7 +10,7 @@ namespace EarthSandbox
     internal enum Stage
     {
         Input, Weather, Entry, Heating, Aerosols, Heat, Erosion, Pressure, Waves, Roots, Tiles, Bed, Support,
-        PreWater, Buoyancy, Crowns, PhysX, HullPose, Occupation, WetFace, Rest, Displacement, Contacts, Flow, Camera,
+        PreWater, Buoyancy, Crowns, Colliders, PhysX, HullPose, Occupation, WetFace, Rest, Displacement, Contacts, Flow, Camera,
         Display, Hud,
         // A breakdown of Display. These columns are already in its total.
         Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover,

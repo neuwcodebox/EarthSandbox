@@ -31,6 +31,7 @@ namespace EarthSandbox
         const MeshColliderCookingOptions Cooking=MeshColliderCookingOptions.UseFastMidphase;
         readonly int[] updates=new int[Contacts*Contacts];
         int pending;
+        JobHandle preparing;
         NativeArray<float3> points;
         NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
@@ -74,7 +75,9 @@ namespace EarthSandbox
                 collider.cookingOptions = Cooking;
                 QueueBake(t,t);
             }
-            Publish(colliders.Length);
+            pending=colliders.Length;
+            PrepareMeshes();
+            Commit();
             MakeHorizon(world.Root.transform, ground);
         }
 
@@ -151,17 +154,10 @@ namespace EarthSandbox
             changed[index]=physical[tile].GetEntityId();
         }
 
-        void Publish(int count)
-        {
-            if (count>1) new Cook { Meshes=changed }.Schedule(count,1).Complete();
-            for (int i=0;i<count;i++)
-            {
-                int tile=updates[i];
-                colliders[tile].sharedMesh=physical[tile];
-            }
-        }
-
-        public void Flush()
+        // Cook geometry on workers while we update supports and displacements.
+        // No component or terrain query uses a mesh being baked. The new shape
+        // is assigned on the main thread before simulating this same step.
+        internal void Prepare()
         {
             MarkTiles();
             for (int index=0;index<pending;index++)
@@ -171,7 +167,28 @@ namespace EarthSandbox
                 changed[index]=physical[tile].GetEntityId();
                 dirtyContact[tile]=false;
             }
-            Publish(pending);
+            PrepareMeshes();
+            // Small local cuts finish before releasing their resting load.
+            // There is little work to overlap in a quiet scene.
+            if (pending<=12) Commit();
+        }
+
+        void PrepareMeshes()
+        {
+            if (pending<2) return;
+            preparing=new Cook { Meshes=changed }.Schedule(pending,1);
+            if (pending>12) JobHandle.ScheduleBatchedJobs();
+        }
+
+        internal void Commit()
+        {
+            if (pending==0) return;
+            if (pending>1) preparing.Complete();
+            for (int i=0;i<pending;i++)
+            {
+                int tile=updates[i];
+                colliders[tile].sharedMesh=physical[tile];
+            }
             pending=0;
         }
 
@@ -300,6 +317,7 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            preparing.Complete();
             Changes.Dispose();
             if (changed.IsCreated) changed.Dispose();
             if (points.IsCreated) points.Dispose();

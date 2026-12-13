@@ -123,7 +123,7 @@ namespace EarthSandbox
             Trees.Step();
             world.Costs?.Mark(Stage.Roots);
             var edits=world.Terrain;
-            edits.Publish();
+            edits.Prepare();
             world.Costs?.Mark(Stage.Tiles);
             if (world.Land.Changes.Active.Length>0)
             {
@@ -189,6 +189,8 @@ namespace EarthSandbox
                 var p=moving[j];
                 if (!p.Removed && p.Kind==PieceKind.Tree && !p.Dormant) Trees.Drag(p);
             }
+            world.Costs?.Mark(Stage.Crowns);
+            world.Land.Commit();
         }
 
         internal void Contact(Piece p,Collider other,Vector3 point,Vector3 normal,Vector3 velocity)

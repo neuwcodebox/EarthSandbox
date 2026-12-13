@@ -218,10 +218,10 @@ namespace EarthSandbox
 
         internal void Include(EditRegion area) => dirty.Add(area);
 
-        public void Publish()
+        internal void Prepare()
         {
             if (dirty.Count==0) return;
-            tiles?.Flush();
+            tiles?.Prepare();
             Revision++;
         }
 
