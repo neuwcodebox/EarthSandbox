@@ -250,14 +250,17 @@ namespace EarthSandbox
 
         public float4 At(Vector3 p) => Air[Index(p.x,p.z)];
 
-        public Vector3 WindAt(Vector3 p)
+        public Vector3 WindAt(Vector3 p) => WindAt(p,Air,WaterWind,State.Background);
+
+        internal static Vector3 WindAt(Vector3 p,NativeArray<float4> air,NativeArray<float4> layer,Vector2 wind)
         {
             int k = Index(p.x,p.z);
-            var local = Air[k];
-            float h = max(0,p.y-WaterWind[k].w);
+            var local = air[k];
+            float h = max(0,p.y-layer[k].w);
             float shear = smoothstep(7,114,h);
-            float u = lerp(local.x,State.Background.x*1.41f,shear);
-            float v = lerp(local.y,State.Background.y*1.41f,shear);
+            float u = lerp(local.x,wind.x*1.41f,shear);
+            float v = lerp(local.y,wind.y*1.41f,shear);
+            if (p.y<=980) return new Vector3(u,0,v);
             float jet = 22*smoothstep(980,9700,p.y)*exp(-abs(p.y-11300)*.000057f);
             return new Vector3(u+jet,0,v-.41f*jet);
         }

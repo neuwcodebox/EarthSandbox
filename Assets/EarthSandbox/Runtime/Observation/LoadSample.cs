@@ -12,11 +12,12 @@ namespace EarthSandbox
         struct Group
         {
             public int Live, Attached, Awake, Driven, Fragment, Heating, Wet, Out, Slow;
+            public int Calm, Seated, Drifting, Turning, Submerged;
             public double Volume, Mass;
         }
 
         readonly StringBuilder rows=new StringBuilder(
-            "tick,kind,live,attached,awake,fast,split,heated,wet,outside,slow,volume,mass,events,hot,flames,torches,heating,passive,liquid,steam,source,ash\n");
+            "tick,kind,live,attached,awake,fast,split,heated,wet,outside,slow,volume,mass,events,hot,flames,torches,heating,passive,liquid,steam,source,ash,calm,seated,drifting,turning,submerged\n");
         readonly Group[] groups=new Group[Enum.GetNames(typeof(PieceKind)).Length+1];
         long next;
 
@@ -38,8 +39,18 @@ namespace EarthSandbox
                 var pos=p.Position;
                 if (!Basin.Contains(pos.x,pos.z)) group.Out++;
                 if (p.InWater || p.Submerged>0) group.Wet++;
-                if (p.Body.linearVelocity.sqrMagnitude>4) group.Driven++;
-                else if (p.Body.linearVelocity.sqrMagnitude<.09f) group.Slow++;
+                float speed=p.Body.linearVelocity.sqrMagnitude;
+                if (speed>4) group.Driven++;
+                else if (speed<.09f)
+                {
+                    group.Slow++;
+                    float motion=speed+p.Body.angularVelocity.sqrMagnitude*p.Size.sqrMagnitude*.25f;
+                    if (motion>.09f) group.Turning++;
+                    if (motion<.0064f) group.Calm++;
+                    if (p.RestTicks>=45) group.Seated++;
+                    if (p.RestTicks>=45 && p.Submerged>p.Volume*.11f && p.Density<1000) group.Drifting++;
+                }
+                if (p.Submerged>p.Volume*.88f) group.Submerged++;
                 group.Volume+=p.Volume;
                 group.Mass+=p.Mass;
             }
@@ -60,10 +71,10 @@ namespace EarthSandbox
                 if (g.Live==0) continue;
                 string kind=i==groups.Length-1 ? "Bough" : ((PieceKind)i).ToString();
                 rows.AppendFormat(CultureInfo.InvariantCulture,
-                    "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11:F2},{12:F1},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22}\n",
+                    "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11:F2},{12:F1},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22},{23},{24},{25},{26},{27}\n",
                     w.Tick,kind,g.Live,g.Attached,g.Awake,g.Driven,g.Fragment,g.Heating,g.Wet,g.Out,g.Slow,g.Volume,g.Mass,
                     w.Events.Count,w.Thermal.Active,w.Thermal.Burning,w.Thermal.LitPieces,w.Thermal.Heated.Count,
-                    passive,liquid,steam,source,ash);
+                    passive,liquid,steam,source,ash,g.Calm,g.Seated,g.Drifting,g.Turning,g.Submerged);
             }
         }
 

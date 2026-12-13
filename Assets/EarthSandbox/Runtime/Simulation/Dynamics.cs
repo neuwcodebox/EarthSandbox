@@ -50,6 +50,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             Water.Dispose();
+            Trees.Dispose();
             Object.Destroy(rock);
             Object.Destroy(wood);
             Object.Destroy(ice);
@@ -184,11 +185,7 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.PreWater);
             Water.Apply(dt);
             world.Costs?.Mark(Stage.Buoyancy);
-            for (int j=0;j<moving.Count;++j)
-            {
-                var p=moving[j];
-                if (!p.Removed && p.Kind==PieceKind.Tree && !p.Dormant) Trees.Drag(p);
-            }
+            Trees.DragAll(moving);
             world.Costs?.Mark(Stage.Crowns);
             world.Land.Commit();
         }

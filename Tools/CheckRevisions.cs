@@ -9,6 +9,107 @@ using Object=UnityEngine.Object;
 // and the editable bed on the same tick. No dependence on frame rate or culling.
 public static class CheckRevisions
 {
+    // Gust direction, loose branches and crown contacts must remain responsive
+    // when the same load is applied to a compact stand or a whole slope.
+    public static async Task<string> Crowns()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var log=new StringBuilder();
+        foreach (int size in new[]{14,86})
+        {
+            g.Generate(WorldOptions.Default);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var p=w.Forest.Focal;
+            var root=p.Origin-p.Basis*Vector3.up*(p.Size.y*.5f);
+            w.Actions.Submit(new Intervention(Tool.Wind,root,size,46)
+                { Direction=Vector3.right,Duration=5.4f });
+            int peak=0,first=0,bent=0,swept=0,sign=0,lost=0;
+            float fastest=0;
+            for (int t=1;t<=512;t++)
+            {
+                g.AdvanceOne();
+                peak=Math.Max(peak,w.Dynamics.Awake);
+                if (w.Dynamics.Awake>0 && first==0) first=t;
+                if (t%12==0)
+                    foreach (var tree in w.Dynamics.Bodies)
+                    {
+                        if (!tree.Mobile || tree.Kind!=PieceKind.Tree) continue;
+                        fastest=Mathf.Max(fastest,tree.Body.linearVelocity.magnitude);
+                    }
+                if (t%64==0) await Task.Yield();
+            }
+            foreach (var tree in w.Dynamics.Bodies)
+            {
+                if (!tree.Mobile || tree.Kind!=PieceKind.Tree) continue;
+                swept++;
+                if (tree.Node.up.y<.7f) bent++;
+                if (tree.BrokenBoughs!=0) lost++;
+                if (tree.Node.up.x>0) sign++;
+                if (!float.IsFinite(tree.Position.sqrMagnitude)) throw new Exception("Non-finite branch");
+            }
+            log.AppendLine($"wind {size}m peak {peak} first {first}, trees {swept} bent {bent} downwind {sign} shed {lost}, max {fastest:F3}m/s");
+            if (first==0 || swept==0 || bent==0 || sign==0 || !float.IsFinite(fastest) || fastest>100)
+                throw new Exception(log.ToString());
+        }
+        return log.ToString();
+    }
+
+    // A narrow mound can pass through the middle of a beam without touching
+    // any of its end vertices. Force the contact from below on a single tick.
+    public static string Midspan()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        var log=new StringBuilder();
+        foreach (int seed in new[]{1729,4283})
+        {
+            var opt=WorldOptions.Default;
+            opt.Seed=seed;
+            g.Generate(opt);
+            g.Clock.Pause(true);
+            var w=g.World;
+            var b=w.Basin;
+            var parts=new Piece[3];
+            for (int i=0;i<parts.Length;i++)
+            {
+                var pt=new Vector3(Mathf.Round(b.Lake.x)+(i-1)*10,b.Lake.y+1.55f,Mathf.Round(b.Lake.z));
+                var rotation=Quaternion.Euler(90,i*44,0);
+                if (!w.Actions.Submit(new Intervention(Tool.Log,pt,4){Rotation=rotation}))
+                    throw new Exception("Log placement refused");
+                g.AdvanceOne();
+                parts[i]=w.Actions.LastPlacement;
+            }
+            foreach (var part in parts)
+            {
+                var pt=part.Body.worldCenterOfMass;
+                pt.x=Mathf.Round(pt.x*2)*.5f;
+                pt.z=Mathf.Round(pt.z*2)*.5f;
+                float depth=pt.y+.79f-b.Height(pt.x,pt.z);
+                int cuts=Mathf.Max(1,Mathf.CeilToInt(depth/20));
+                for (int j=0;j<cuts;j++)
+                    if (depth<=0 || !w.Actions.Submit(new Intervention(Tool.Raise,pt,1.16f,depth/cuts)))
+                        throw new Exception("Raised bed refused");
+            }
+            float lowest=float.MaxValue,peak=0;
+            int worst=0;
+            for (int t=1;t<=21;t++)
+            {
+                g.AdvanceOne();
+                foreach (var part in parts)
+                {
+                    if (!part.Mobile) throw new Exception("Lost log");
+                    Vector3 centre=part.Body.worldCenterOfMass;
+                    float clearance=centre.y-b.Height(centre.x,centre.z);
+                    if (clearance<lowest) { lowest=clearance; worst=t; }
+                    peak=Mathf.Max(peak,part.Body.linearVelocity.magnitude);
+                }
+            }
+            log.AppendLine($"{seed} midspan min {lowest:F4}m on step {worst}, max speed {peak:F3}m/s");
+            if (!float.IsFinite(lowest+peak) || lowest<.22f || peak>9) throw new Exception(log.ToString());
+        }
+        return log.ToString();
+    }
+
     // Recreate both fields from the entire edited heightfield and compare the
     // first outgoing wave after each change, including the last strip of land.
     public static string WaveEdit()

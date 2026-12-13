@@ -146,6 +146,25 @@ namespace EarthSandbox
                 if (!Basin.Contains(q.x,q.z)) continue;
                 lift=Mathf.Max(lift,world.Basin.Height(q.x,q.z)-q.y);
             }
+            // The top of a narrow embankment can be above the mass centre
+            // even when every vertex at the ends of a log is clear. Intersect
+            // a vertical line through the centre with the actual convex faces.
+            var centre=m.MultiplyPoint3x4(item.Shape.Centroid);
+            if (Basin.Contains(centre.x,centre.z))
+            {
+                var ray=Quaternion.Inverse(rot)*Vector3.down;
+                ray=new Vector3(ray.x/item.Size.x,ray.y/item.Size.y,ray.z/item.Size.z);
+                float thickness=float.MaxValue;
+                foreach (var face in item.Shape.Planes)
+                {
+                    float along=Vector3.Dot(face.Normal,ray);
+                    if (along<=0) continue;
+                    float span=face.Offset-Vector3.Dot(face.Normal,item.Shape.Centroid);
+                    thickness=Mathf.Min(thickness,span/along);
+                }
+                if (thickness<float.MaxValue)
+                    lift=Mathf.Max(lift,world.Basin.Height(centre.x,centre.z)-centre.y+thickness);
+            }
             return lift;
         }
 

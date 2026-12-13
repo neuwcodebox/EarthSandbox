@@ -109,11 +109,11 @@ namespace EarthSandbox
                               : d + (1 - u) * (c - d) + (1 - v) * (b - d);
         }
 
-        public Vector3 Normal(float x, float z)
-        {
-            return new Vector3(Height(x - .5f, z) - Height(x + .5f, z), 1,
-                Height(x, z - .5f) - Height(x, z + .5f)).normalized;
-        }
+        public Vector3 Normal(float x,float z) => NormalAt(Ground,x,z);
+
+        internal static Vector3 NormalAt(NativeArray<float> ground,float x,float z) =>
+            new Vector3(TerrainAt(ground,x-.5f,z)-TerrainAt(ground,x+.5f,z),1,
+                        TerrainAt(ground,x,z-.5f)-TerrainAt(ground,x,z+.5f)).normalized;
 
         public SurfaceSample Sample(Vector3 p) => ReadColumn(Ground,Water.Bed,Water.Cells,p);
 

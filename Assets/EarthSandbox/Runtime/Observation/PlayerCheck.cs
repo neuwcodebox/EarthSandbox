@@ -433,7 +433,16 @@ namespace EarthSandbox
                         if (!part.Mobile) continue;
                         var at=part.Body.worldCenterOfMass;
                         if (!float.IsFinite(at.sqrMagnitude)) throw new InvalidOperationException("Invalid debris");
-                        if (Basin.Contains(at.x,at.z) && at.y<b.Height(at.x,at.z)-.27f) under++;
+                        if (Basin.Contains(at.x,at.z) && at.y<b.Height(at.x,at.z)-.27f)
+                        {
+                            if (under<6)
+                            {
+                                float depth=b.Height(at.x,at.z)-at.y;
+                                float corner=d.Supports.Clearance(part,part.Position,part.Rotation);
+                                Note($"buried {t} #{part.Id} {part.Kind} size={part.Size:F2} at={at:F3} depth={depth:F3} hull={corner:F3} sleep={part.Body.IsSleeping()} hit={part.ContactTime:F3} born={part.BrokenAt} tilt={part.Node.up.y:F3} pose={part.Position:F3} rigid={part.Body.position:F3}");
+                            }
+                            under++;
+                        }
                         if (part.Kind==PieceKind.Tree && Mathf.Abs(part.Node.up.y)<.25f) tilted++;
                         if (part.Body.linearVelocity.sqrMagnitude>16) fast++;
                     }
