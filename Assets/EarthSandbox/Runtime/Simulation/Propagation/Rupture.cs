@@ -13,6 +13,9 @@ namespace EarthSandbox
     {
         public Vector2 Centre,Across;
         public float Radius,Throw,Duration,Elapsed;
+        float burial,previous,cover;
+        const float Front=165; // bilateral rupture, slower than the shear field
+        float End => (burial+Radius)/Front+Duration;
 
         public Rupture(Intervention a)
         {
@@ -20,19 +23,58 @@ namespace EarthSandbox
             Across=new Vector2(a.Direction.x,a.Direction.z).normalized;
             if (Across==Vector2.zero) Across=Vector2.right;
             Radius=a.Radius;
-            Throw=a.Strength;
-            Elapsed=0;
+            Throw=a.NormalFault ? -a.Strength : a.Strength;
+            burial=a.Burial;
+            cover=Radius/(Radius+burial);
+            previous=Elapsed=0;
             Duration=Max(.16f,a.Duration);
         }
 
-        public float Profile(float x,float z)
+        // Each section has its own onset. Integrate cumulative displacement
+        // so batching terrain updates never drops the last bit of slip.
+        float Shift(float x,float z)
         {
-            float dx=(x-Centre.x)/Radius,dz=(z-Centre.y)/Radius;
-            float a=(dx*Across.x+dz*Across.y)*1.35f;
-            float b=dz*Across.x-dx*Across.y;
+            float dx=x-Centre.x,dz=z-Centre.y;
+            float along=Abs(dz*Across.x-dx*Across.y);
+            float start=(burial+along)/Front;
+            if (Elapsed<=start || previous>=start+Duration) return 0;
+            float a=(dx*Across.x+dz*Across.y)*(1.15f+.35f*cover)/Radius;
+            float b=along/Radius;
             float u=1-a*a-b*b;
             if (u<=0) return 0;
-            return u*u*(a/Sqrt(.016f+a*a)*1.19f+.085f);
+            float spread=.11f+.68f*(1-cover);
+            float shape=u*u*(a/Sqrt(spread*spread+a*a)*1.14f+.13f);
+            return Throw*cover*shape*(SmoothStep(0,1,(Elapsed-start)/Duration)-
+                SmoothStep(0,1,(previous-start)/Duration));
+        }
+
+        // Stagger a small set of sources along strike. A short compression
+        // onset precedes a finite, alternating transverse wave train.
+        void Radiate(Waves waves,float from)
+        {
+            int pairs=Min(6,FloorToInt(Radius/13));
+            float spacing=Radius/(pairs+1);
+            float width=Max(12,spacing*1.4f+burial*.18f);
+            float rate=Throw*Sqrt(Radius/(14*Max(.31f,Duration)))*cover;
+            float amplitude=Clamp(rate,-6,6)*Min(1,spacing/12+.35f);
+            for (int i=-pairs;i<=pairs;i++)
+            {
+                float along=i*spacing;
+                float start=Abs(along)/Front;
+                float onset=start+burial/580;
+                float t=Elapsed-start-burial/330;
+                float gain=amplitude*(1-along*along/(Radius*Radius));
+                float p=from<=onset && onset<Elapsed ? gain*.74f : 0;
+                float s=0;
+                if (t>0 && t<Duration)
+                {
+                    float cycle=t*(4.2f+2*cover)*2*PI;
+                    float envelope=Min(1,t*30)*Min(1,(Duration-t)*10)/(1+2*t/Duration);
+                    s=gain*envelope*(Sin(cycle)*.84f+Sin(.48f*cycle+i*.75f)*.41f);
+                }
+                if (p!=0 || s!=0)
+                    waves.Radiate(new Vector3(Centre.x-along*Across.y,0,Centre.y+along*Across.x),width,p,s);
+            }
         }
 
         // A large fault touches hundreds of thousands of points per tick.
@@ -45,7 +87,6 @@ namespace EarthSandbox
             public NativeArray<float> Original;
             public NativeReference<double2> Volume;
             public int Left,Right,Near,Far;
-            public float Delta;
 
             public void Execute()
             {
@@ -54,7 +95,7 @@ namespace EarthSandbox
                 for (int j=Near;j<=Far;j++)
                 for (int i=Left;i<=Right;i++)
                 {
-                    float shift=Delta*Fault.Profile(i*.5f-Basin.Radius,j*.5f-Basin.Radius);
+                    float shift=Fault.Shift(i*.5f-Basin.Radius,j*.5f-Basin.Radius);
                     if (shift==0) continue;
                     float changed=Surface.Modify(i,j,shift);
                     if (changed==0) continue;
@@ -69,10 +110,13 @@ namespace EarthSandbox
 
         public bool Step(Experiment w,float dt)
         {
-            float before=SmoothStep(0,1,Elapsed/Duration);
-            Elapsed=Min(Elapsed+dt,Duration);
-            float delta=(SmoothStep(0,1,Elapsed/Duration)-before)*Throw;
-            if (delta==0) return Elapsed>=Duration;
+            float from=Elapsed;
+            Elapsed=Min(Elapsed+dt,End);
+            Radiate(w.Waves,from);
+            if (Elapsed<=burial/Front) return false;
+            if (Radius>80 && Elapsed<End && Elapsed-previous<dt*2.5f &&
+                Abs(Throw)*cover*(Elapsed-previous)/Duration<.4f) return false;
+            dt=Elapsed-previous;
             var low=Centre-Vector2.one*Radius;
             var high=Centre+Vector2.one*Radius;
             int x0=Max(1,FloorToInt((low.x+Basin.Radius)*2)),x1=Min(Basin.GroundSide-2,CeilToInt((high.x+Basin.Radius)*2));
@@ -80,7 +124,7 @@ namespace EarthSandbox
             using var result=new NativeReference<double2>(Allocator.TempJob);
             new ShiftBed {
                 Fault=this,Surface=w.Terrain.Surface,Original=w.Basin.Original,
-                Volume=result,Left=x0,Right=x1,Near=z0,Far=z1,Delta=delta
+                Volume=result,Left=x0,Right=x1,Near=z0,Far=z1
             }.Run();
             double volume=result.Value.x;
             int count=(int)result.Value.y;
@@ -95,7 +139,7 @@ namespace EarthSandbox
                 {
                     if (!p.Attached || p.Support==Fixing.Supported || !patch.Near(p.Origin,1.5f)) continue;
                     var basePoint=p.Origin-p.Basis*Vector3.up*(.5f*p.Size.y);
-                    float shift=delta*Profile(basePoint.x,basePoint.z);
+                    float shift=Shift(basePoint.x,basePoint.z);
                     if (p.Support==Fixing.Resting)
                     {
                         if (shift<=0 || w.Basin.Height(basePoint.x,basePoint.z)<basePoint.y+.018f) continue;
@@ -105,7 +149,8 @@ namespace EarthSandbox
                     else if (shift!=0) p.Node.position+=Vector3.up*shift;
                 }
             }
-            return Elapsed>=Duration;
+            previous=Elapsed;
+            return Elapsed>=End;
         }
     }
 }

@@ -9,7 +9,8 @@ namespace EarthSandbox
     {
         public readonly string Name, Unit;
         public readonly float Min, Max, PowerMin, PowerMax;
-        public float Radius, Power, Seconds, Tilt, Yaw, Speed;
+        public float Radius, Power, Seconds, Tilt, Yaw, Speed, Burial;
+        public bool NormalFault;
         public int FixedVariant=-1, Count=1;
 
         public ToolSettings(string name,float size=1,float min=.5f,float max=24,float power=1,
@@ -331,8 +332,11 @@ namespace EarthSandbox
                     a.Radius=a.PourRadius;
                     a.Direction=Dragging ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(Hover.Point-origin.Point,Vector3.up),24) : Vector3.zero;
                     break;
-                case Tool.Wind:
                 case Tool.Quake:
+                    a.Burial=s.Burial;
+                    a.NormalFault=s.NormalFault;
+                    goto case Tool.Wind;
+                case Tool.Wind:
                     a.Direction=dir.normalized;
                     break;
                 case Tool.Blast:

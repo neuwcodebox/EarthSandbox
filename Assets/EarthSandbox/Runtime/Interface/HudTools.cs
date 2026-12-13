@@ -35,7 +35,7 @@ namespace EarthSandbox
             "구름을 놓을 지점을 고르세요   ·   X 중지",
             "가열할 재료를 고르세요   ·   X 중지",
             "냉각할 재료를 고르세요   ·   X 중지",
-            "드래그한 쪽은 융기하고 반대쪽은 내려갑니다",
+            "드래그한 쪽이 역단층은 상승, 정단층은 하강",
             "드래그로 진입 방향 설정",
             "원은 섬광 크기   ·   음수는 물속 깊이"
         };
@@ -103,6 +103,10 @@ namespace EarthSandbox
                     v=>v<0 ? $"수중 {-v:0} m" : v==0 ? "지면 · 수면" : $"상공 {v:0} m");
                 parameters[n++].Bind("개수","개",1,Bursts.MaxCount,s.Count,v=>s.Count=(int)v,true);
             }
+            else if (kind==Tool.Quake)
+            {
+                parameters[n++].Bind("단층 길이","m",s.Min,s.Max,s.Radius,v=>s.Radius=v,false,v=>$"{2*v:0.#} m");
+            }
             else if (kind!=Tool.Hand)
             {
                 string name=kind==Tool.Log ? "반길이" : "반경";
@@ -113,7 +117,7 @@ namespace EarthSandbox
                 string name=placement ? "낙하 높이" : kind switch
                 {
                     Tool.Raise=>"높이",Tool.Dig=>"깊이",Tool.Wind=>"풍속",Tool.Pour=>"유량",
-                    Tool.Hand=>"당기는 힘",Tool.Quake=>"변위",Tool.Entry=>"초기 속력",_=>"세기"
+                    Tool.Hand=>"당기는 힘",Tool.Quake=>"상하 변위",Tool.Entry=>"초기 속력",_=>"세기"
                 };
                 parameters[n++].Bind(name,s.Unit,s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
             }
@@ -125,7 +129,13 @@ namespace EarthSandbox
             if (placement)
                 parameters[n++].Bind("수평 속도","m/s",0,55,s.Speed,v=>s.Speed=v);
             if (kind>=Tool.Pour && kind<=Tool.Quake)
-                parameters[n++].Bind("지속 시간","초",.25f,kind==Tool.Quake ? 12 : 120,s.Seconds,v=>s.Seconds=v);
+                parameters[n++].Bind(kind==Tool.Quake ? "미끄럼 시간" : "지속 시간","초",.25f,kind==Tool.Quake ? 12 : 120,s.Seconds,v=>s.Seconds=v);
+            if (kind==Tool.Quake)
+            {
+                parameters[n++].Bind("매몰 깊이","m",0,160,s.Burial,v=>s.Burial=v);
+                parameters[n++].Bind("단층 유형","",0,1,s.NormalFault ? 1 : 0,v=>s.NormalFault=v>.5f,true,
+                    v=>v>.5f ? "정단층 ↓" : "역단층 ↑");
+            }
             controls.sizeDelta=new Vector2(316,88+n*54);
             for (int i=n;i<parameters.Length;i++) parameters[i].Hide();
         }

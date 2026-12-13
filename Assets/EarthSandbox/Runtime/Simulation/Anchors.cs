@@ -84,7 +84,7 @@ namespace EarthSandbox
         internal struct Signal
         {
             public int Id;
-            public float Pressure,Wave,Height;
+            public float Pressure,Wave,Shear,Height;
             public Vector2 Gradient,Push;
         }
 
@@ -92,7 +92,7 @@ namespace EarthSandbox
         struct Disturbed : IJob
         {
             [ReadOnly] public NativeArray<Site> Sites;
-            [ReadOnly] public WaveField.Samples Air,Ground;
+            [ReadOnly] public WaveField.Samples Air,Ground,Shear;
             [ReadOnly] public NativeArray<float> Bed;
             public NativeList<Signal> Hits;
             public void Execute()
@@ -105,11 +105,12 @@ namespace EarthSandbox
                     if (!Basin.Contains(p.x,p.z)) continue;
                     int a=s.Air==Moving ? Air.Index(p) : s.Air;
                     int g=s.Air==Moving ? Ground.Index(p) : s.Ground;
-                    float pressure=Air.Value[a],wave=Ground.Value[g];
-                    if (abs(pressure)<Waves.MinPressure && abs(wave)<Waves.MinShock) continue;
-                    Hits.Add(new Signal { Id=i,Pressure=pressure,Wave=wave,
+                    float pressure=Air.Value[a],wave=Ground.Value[g],shear=Shear.Value[g];
+                    var transverse=Shear.Gradient(g);
+                    if (abs(pressure)<Waves.MinPressure && abs(wave)+abs(shear)<Waves.MinShock && transverse.sqrMagnitude<.002f) continue;
+                    Hits.Add(new Signal { Id=i,Pressure=pressure,Wave=wave,Shear=shear,
                         Height=s.Air==Moving ? p.y-Basin.TerrainAt(Bed,p.x,p.z) : 0,
-                        Gradient=Ground.Gradient(g),Push=Air.Gradient(a) });
+                        Gradient=Ground.Gradient(g)+new Vector2(transverse.y,-transverse.x),Push=Air.Gradient(a) });
                 }
             }
         }
@@ -125,7 +126,7 @@ namespace EarthSandbox
                 if (!p.Removed) sites[p.Id]=new Site { Air=Moving,Position=p.Position };
             }
             affected.Clear();
-            new Disturbed { Sites=sites.AsArray(),Air=waves.Air.Readout,Ground=waves.Ground.Readout,
+            new Disturbed { Sites=sites.AsArray(),Air=waves.Air.Readout,Ground=waves.Ground.Readout,Shear=waves.Shear.Readout,
                 Bed=world.Basin.Ground,Hits=affected }.Run();
             return affected.AsArray();
         }

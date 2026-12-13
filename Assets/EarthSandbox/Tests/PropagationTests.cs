@@ -77,6 +77,27 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void TransverseFrontTrailsCompressionInTheSameBed()
+        {
+            int Arrival(WaveField.Medium type)
+            {
+                using var field=new WaveField(type);
+                field.MediumAt(b,0,0);
+                Stripe(field,-48);
+                for (int i=1;i<=45;i++)
+                {
+                    field.Step();
+                    if (field.Sample(48,0)>.06f) return i;
+                }
+                Assert.Fail("Missing "+type);
+                return 0;
+            }
+            int p=Arrival(WaveField.Medium.Ground),s=Arrival(WaveField.Medium.Shear);
+            Assert.Greater(p,1);
+            Assert.Greater(s,p*1.3f);
+        }
+
+        [Test]
         public void HardExposedBedTransmitsTheSamePulseEarlier()
         {
             using var ground=new WaveField(WaveField.Medium.Ground);

@@ -17,7 +17,8 @@ namespace EarthSandbox
         public Vector3 Point, Direction;
         public Vector3[] Path;
         public Quaternion Rotation;
-        public float Radius, Strength, Duration;
+        public float Radius, Strength, Duration, Burial;
+        public bool NormalFault;
         public int Target, Count;
         internal float HeatTime;
 
@@ -32,6 +33,8 @@ namespace EarthSandbox
             Radius=radius;
             Strength=strength;
             Duration=1;
+            Burial=0;
+            NormalFault=false;
             Target=-1;
             Count=1;
             HeatTime=0;
@@ -50,6 +53,7 @@ namespace EarthSandbox
             {
                 if (Tool==Tool.Inspect || Radius<=0 || !float.IsFinite(Strength+Radius+Duration)) return false;
                 if (!Basin.Contains(Point.x,Point.z) || !float.IsFinite(Point.y+Direction.sqrMagnitude)) return false;
+                if (Tool==Tool.Quake && (!float.IsFinite(Burial) || Burial<0)) return false;
                 if (Tool==Tool.Blast && (Count<1 || Count>Bursts.MaxCount || Radius>Bursts.MaxSize || Strength< -30 ||
                     Strength>180 || !Basin.Contains(Point.x+Direction.x,Point.z+Direction.z))) return false;
                 if (Path!=null)

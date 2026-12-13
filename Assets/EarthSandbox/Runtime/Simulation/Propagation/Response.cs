@@ -10,7 +10,7 @@ namespace EarthSandbox
     [BurstCompile(CompileSynchronously=true)]
     internal struct Response : IJob
     {
-        [ReadOnly] public NativeArray<float> Wind,Wave;
+        [ReadOnly] public NativeArray<float> Wind,Wave,Shear;
         public NativeArray<float4> Motion;
         public int AirN,GroundN;
         public bool Clear;
@@ -27,6 +27,7 @@ namespace EarthSandbox
                 int k=x+z*AirN;
                 int g=(x*2+1)/3+((z*2+1)/3)*GroundN;
                 float2 strain=new float2(Wave[g-1]-Wave[g+1],Wave[g-GroundN]-Wave[g+GroundN]);
+                strain+=new float2(Shear[g-GroundN]-Shear[g+GroundN],Shear[g+1]-Shear[g-1]);
                 float2 air=new float2(Wind[k-1]-Wind[k+1],Wind[k-AirN]-Wind[k+AirN]);
                 float4 q=Motion[k];
                 q.xz=q.xz*.84f+strain*.011f;

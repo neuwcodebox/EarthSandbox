@@ -16,6 +16,8 @@ namespace EarthSandbox
         internal const float MinPressure=16, MinShock=.045f;
         public readonly WaveField Air=new WaveField(WaveField.Medium.Air);
         public readonly WaveField Ground=new WaveField(WaveField.Medium.Ground);
+        public readonly WaveField Shear=new WaveField(WaveField.Medium.Shear);
+        long shearUntil;
         public NativeArray<float4> Motion;
         readonly List<Rupture> faults=new List<Rupture>();
         internal readonly Rarefaction Mist=new Rarefaction();
@@ -36,20 +38,22 @@ namespace EarthSandbox
             if (Motion.IsCreated) Motion.Dispose();
             Air.Dispose();
             Ground.Dispose();
+            Shear.Dispose();
         }
 
         internal void Slip(Intervention a)
         {
             if (a.Strength==0) return;
-            a.Point.y=world.Basin.Height(a.Point.x,a.Point.z);
-            var source=new Rupture(a);
-            faults.Add(source);
-            float rate=Abs(a.Strength)/Max(.31f,source.Duration);
-            Vector3 drive=new Vector3(source.Across.x,.81f,source.Across.y)*rate;
-            float energy=19000*rate*rate*a.Radius*a.Radius;
-            world.Events.Add(Occurrence.Slip,a.Point,drive,a.Radius,energy,phase:0);
-            float scale=Sqrt(a.Radius/14f)*Sqrt(rate)*Sqrt(Abs(a.Strength));
-            Pulse(a.Point,Max(8,a.Radius*.74f),Min(1740,564*scale),Min(4.5f,1.89f*scale));
+            faults.Add(new Rupture(a));
+        }
+
+        internal void Radiate(Vector3 point,float width,float compression,float shear)
+        {
+            if (compression!=0) Pulse(point,width,compression*105,compression);
+            if (shear==0) return;
+            Shear.Disturb(point,width,shear);
+            shearUntil=until=world.Tick+180;
+            clear=false;
         }
 
         public void Impulse(Vector3 at,float radius,float pressure,float shake,float phase)
@@ -96,13 +100,18 @@ namespace EarthSandbox
                 else faults[i]=f;
             }
             Impacts();
+            if (shearUntil!=0 && world.Tick>shearUntil)
+            {
+                shearUntil=0;
+                Shear.Clear();
+            }
             if (clear) return;
             if (world.Tick>until)
             {
                 clear=true;
                 Air.Clear();
                 Ground.Clear();
-                new Response { Clear=true,Wind=Air.Value,Wave=Ground.Value,Motion=Motion }.Run();
+                new Response { Clear=true,Wind=Air.Value,Wave=Ground.Value,Shear=Shear.Value,Motion=Motion }.Run();
                 return;
             }
             int index=world.Terrain.Revision+(world.Terrain.Dirty.Count>0 ? 1 : 0);
@@ -111,11 +120,18 @@ namespace EarthSandbox
             // No exchange between media until both have advanced to this tick.
             // Let the longer air stencil run while this thread advances ground.
             var pressure=Air.ScheduleStep();
+            JobHandle transverse=default;
+            if (shearUntil!=0)
+            {
+                Shear.MediumAt(world.Basin,index,0,patches);
+                transverse=Shear.ScheduleStep();
+            }
             JobHandle.ScheduleBatchedJobs();
             Ground.MediumAt(world.Basin,index,0,patches);
             Ground.Step();
             pressure.Complete();
-            new Response { Wind=Air.Value,Wave=Ground.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
+            transverse.Complete();
+            new Response { Wind=Air.Value,Wave=Ground.Value,Shear=Shear.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
             world.Costs?.Mark(Stage.Pressure);
             React(dt);
         }
@@ -136,7 +152,7 @@ namespace EarthSandbox
                 var drag=new Vector3(signal.Push.x,0,signal.Push.y);
                 float sizeW=Max(p.Size.x,p.Size.z);
                 float area=Max(sizeW*p.Size.y,p.Size.x*p.Size.z);
-                float shake=Abs(wave)+.74f*signal.Gradient.magnitude;
+                float shake=Sqrt(wave*wave+signal.Shear*signal.Shear)+.74f*signal.Gradient.magnitude;
 
                 if (!attached)
                 {

@@ -13,7 +13,7 @@ namespace EarthSandbox
     /// grids have different resolution, impedance and propagation speed.</summary>
     public sealed class WaveField : IDisposable
     {
-        public enum Medium { Air, Ground }
+        public enum Medium { Air, Ground, Shear }
         public readonly Medium Type;
         public readonly int N, Spacing, Substeps;
         readonly float dt;
@@ -29,7 +29,7 @@ namespace EarthSandbox
             bool air=type==Medium.Air;
             Spacing=air ? 4 : 6;
             N=Basin.Span/Spacing+1;
-            Substeps=air ? 3 : 4;
+            Substeps=type==Medium.Ground ? 4 : 3;
             dt=SimulationClock.StepSeconds/Substeps;
             Value=new NativeArray<float>(N*N,Allocator.Persistent);
             Rate=new NativeArray<float>(N*N,Allocator.Persistent);
@@ -62,7 +62,7 @@ namespace EarthSandbox
         // transmission factor. Reducing a step at a cliff face removes its echo.
         public void MediumAt(Basin basin,int terrainRevision,float speed,NativeArray<int> patches=default)
         {
-            bool stable=Type==Medium.Ground || abs(lastSpeed-speed)<.1f;
+            bool stable=Type!=Medium.Air || abs(lastSpeed-speed)<.1f;
             if (revision==terrainRevision && stable) return;
             bool local=stable && revision>=0 && revision+1==terrainRevision &&
                 patches.IsCreated && patches.Length>0 && patches.Length<GroundChanges.Side*GroundChanges.Side/4;
@@ -70,7 +70,7 @@ namespace EarthSandbox
             if (!local) lastSpeed=speed;
             revision=terrainRevision;
             var map=new Map {
-                Air=Type==Medium.Air,N=N,Stride=Spacing*2,Mesh=basin.Ground,Initial=basin.Original,
+                Air=Type==Medium.Air,Shear=Type==Medium.Shear,N=N,Stride=Spacing*2,Mesh=basin.Ground,Initial=basin.Original,
                 Cells=coefficients,Sound=clamp(lastSpeed,295,369),Time=dt,Factor=dt/Spacing
             };
             if (local) new UpdateLinks { Medium=map,Patches=patches }.Run();
@@ -101,7 +101,7 @@ namespace EarthSandbox
         [BurstCompile(CompileSynchronously=true)]
         struct Map : IJob
         {
-            public bool Air;
+            public bool Air,Shear;
             public int N,Stride;
             public float Sound,Time,Factor;
             [ReadOnly] public NativeArray<float> Mesh,Initial;
@@ -129,8 +129,8 @@ namespace EarthSandbox
                     float z=j<N-1 ? Mesh[k+g*Stride]-height : 0;
                     float excavation=Initial[k]-height;
                     float bedrock=saturate(.2f+excavation*.34f+max(abs(x),abs(z))*.07f);
-                    float speed=Air ? Sound : lerp(338,890,bedrock);
-                    float damping=Air ? 1.25f : lerp(5.1f,2.35f,bedrock);
+                    float speed=Air ? Sound : lerp(338,890,bedrock)*(Shear ? .57f : 1);
+                    float damping=Air ? 1.25f : lerp(5.1f,2.35f,bedrock)*(Shear ? .69f : 1);
                     int edge=min(min(i,j),N-1-max(i,j));
                     float sponge=saturate(1-edge/10f);
                     float kappa=speed*Factor;
