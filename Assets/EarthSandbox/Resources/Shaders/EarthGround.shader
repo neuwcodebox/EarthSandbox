@@ -20,6 +20,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 rws : TEXCOORD0;
             float3 normal : TEXCOORD1;
             float2 extra : TEXCOORD2;
+            float bed : TEXCOORD3;
         };
 
         Varyings Vert(Attributes a)
@@ -30,6 +31,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
             o.extra = a.extra;
+            o.bed=a.position.y;
             return o;
         }
 
@@ -38,10 +40,45 @@ Shader "EarthSandbox/Coastal rock and soil"
         SamplerState sampler_ESMeadow;
         #define TEX(map,uv) map.Sample(sampler_ESMeadow,uv).rgb
 
+        // Bed level comes from the physical mesh before its visual shake.
+        // Reference height follows tectonic movement, so the second view
+        // isolates cut, fill and sediment transport.
+        float3 Relief(float3 p,float3 n,float h,float initial)
+        {
+            float light=.46+.58*saturate(dot(n,float3(-.49,.81,.31)));
+            float edge=max(abs(p.x),abs(p.z));
+            float3 colour;
+            if (_ESLayers.x<6.5)
+            {
+                colour=lerp(float3(.02,.054,.21),float3(.08,.51,.66),smoothstep(-19,0,h));
+                colour=lerp(colour,float3(.093,.57,.329),smoothstep(-.04,.45,h));
+                colour=lerp(colour,float3(.67,.399,.14),smoothstep(2,54,h));
+                colour=lerp(colour,float3(1.31,1.14,.93),smoothstep(54,114,h));
+                float footprint=clamp(fwidth(h),.017,6);
+                float minor=10*abs(frac(h*.1+.5)-.5);
+                float major=50*abs(frac(h*.02+.5)-.5);
+                float contourInk=1-smoothstep(.012,.012+footprint,minor);
+                float index=1-smoothstep(.025,.025+footprint*1.45,major);
+                colour*=1-max(.46*contourInk*(1-smoothstep(3,6,footprint)),.67*index);
+            }
+            else
+            {
+                float amount=h-initial;
+                float v=saturate(log2(1+15*abs(amount))*.135);
+                float3 raised=lerp(float3(.028,.73,.46),float3(.028,1.28,2.52),v);
+                float3 cut=lerp(float3(1.18,.57,.077),float3(2.05,.064,.015),v);
+                colour=lerp(float3(.098,.147,.19),amount<0 ? cut : raised,smoothstep(.004,.18,v));
+            }
+            colour*=light;
+            colour=lerp(colour,float3(.059,.084,.112)*light,smoothstep(_ESDomain.x,_ESDomain.x+3,edge));
+            return DomainLine(colour,p.xz);
+        }
+
         float4 Earth(Varyings i) : SV_Target
         {
             float3 p = GetAbsolutePositionWS(i.rws);
             float3 n = normalize(i.normal);
+            [branch] if (_ESLayers.x>5.5) return float4(Relief(p,n,i.bed,i.extra.x),1);
             float2 q = p.xz + p.y * float2(.034,.082);
             float broad = Noise(q * .036);
             float patches = Noise(q * .21 + 13.5);

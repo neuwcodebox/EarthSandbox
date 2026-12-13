@@ -57,6 +57,18 @@ namespace EarthSandbox
                 float seed=rand.NextFloat();
                 if(submerged)
                 {
+                    // Rolling, aerated water extends beyond the bright pocket.
+                    // The thin bubbles in front break up its silhouette.
+                    if (k%6==1)
+                    {
+                        float sweep=6.28f*v+t*(1.8f+.63f*seed);
+                        float pocket=Min(depth*.76f,reach*.39f);
+                        var froth=e.At+radial*(pocket*(1.12f+.38f*Cos(sweep)+u*.49f))+
+                            Vector3.up*(pocket*(.23f+Sin(sweep)*.55f)+t*(.85f+seed));
+                        float density=Ease(t*16)*(1-Ease(t/4.3f))*Ease(e.Surface-froth.y);
+                        if (froth.y>e.Surface-e.Depth && density>0)
+                            Cloud(Medium.Spray,froth,.26f+pocket*(.43f+.46f*seed),Alpha(foam,density*.55f),seed+t*.24f);
+                    }
                     float lift=t*(.94f+seed*1.72f)+reach*(.43f*v-.11f);
                     var p=e.At+radial*(reach*Sqrt(u)*.54f)+Vector3.up*lift;
                     p.y+=Sin(k*.39f+t*2)*.24f;
@@ -69,15 +81,27 @@ namespace EarthSandbox
                 }
                 float a=t-.013f*depth-u*.17f;
                 if (a<0) continue;
-                float speed=(1.7f+Sqrt(span)*8.6f)*(.56f+v*.62f);
+                // Group droplets in jets with coherent radial motion. Large
+                // drops fall out first, leaving a windblown veil overhead.
+                float tipAngle=(k%17)*2.399963f+e.Sequence*.71f;
+                float plume=.5f+.5f*Sin(tipAngle*3.7f+e.Sequence*.47f);
+                float speed=(1.7f+Sqrt(span)*8.6f)*(.42f+v*.52f+plume*.32f);
                 float loft=speed*a/(1+a*.39f)-4.905f*a*a;
                 if (loft<0) continue;
-                var tip=e.At+radial*(reach*(.12f+u*.48f)+a*(1+u)*2.45f);
+                radial=Direction(tipAngle+.27f*(seed-.5f)+.032f*a);
+                var tip=e.At+radial*(reach*(.10f+u*.48f)+a*(1+plume)*3.8f)+e.Wind*(a*.23f);
                 tip.y=e.Surface+loft;
                 float weight=(1-Ease(t/5.8f))*Ease(loft);
                 Cloud(Medium.Spray,tip,(.33f+span*.129f)*(.5f+seed)*(.71f+.49f*t),
                     Alpha(spray,.73f*weight),seed+.23f*a);
-                Streak(Medium.Droplet,tip,radial*6+Vector3.up*(speed-9.81f*a),.051f,Alpha(foam,weight),seed,.039f);
+                var motion=radial*(3.8f+plume*3.8f)+Vector3.up*(speed/(1+.39f*a)/(1+.39f*a)-9.81f*a);
+                Streak(Medium.Droplet,tip,motion,.051f,Alpha(foam,weight),seed,.039f);
+                if (k%3==0 && a<2.17f)
+                {
+                    var finger=tip+radial*(a*(2+seed*3));
+                    Streak(Medium.Spray,finger,motion,(.08f+.017f*span)*(.74f+seed),
+                        Alpha(spray,weight*.83f*(1-Ease(a/2.17f))),seed,.16f);
+                }
             }
         }
 
@@ -86,7 +110,7 @@ namespace EarthSandbox
         void Column(in Signal e,Vector3 drift,float t,float detail,ref Random rand)
         {
             float scale=Min(45,e.Radius);
-            float life=6+1.6f*Sqrt(scale);
+            float life=Min(17,7+1.73f*Sqrt(scale));
             if (t>=life) return;
             float rise=Sqrt(scale)*t*(.89f+12.7f/(1+.58f*t));
             float swell=1-Exp(-t*2.8f);
@@ -121,7 +145,7 @@ namespace EarthSandbox
             float growth=Sqrt(1-Exp(-age*3.7f));
             int number=24+(int)(detail*Min(164,size*6));
             float arc=age*2.3f/(1+age*.47f);
-            float lift=age*(.28f+2.28f/(1+age*.82f));
+            float lift=age*(.22f+1.96f/(1+age*.81f));
             float flash=.45f+.025f*size;
             for (int k=0;k<number && !Limited;k++)
             {
@@ -131,7 +155,7 @@ namespace EarthSandbox
                 float a=random.NextFloat(-PI,PI)+arc;
                 float r=random.NextFloat(.13f,.41f);
                 float d=(.52f+r*Cos(a))*(.78f+.4f*phase);
-                float y=r*Sin(a)+lift*(.38f+.54f*phase);
+                float y=r*Sin(a)+lift*(k%6==0 ? .07f+.29f*phase : .38f+.54f*phase);
                 var centre=e.At+drift*(.34f+.54f*f)+size*growth*(radial*d+Vector3.up*y);
                 float width=size*growth*(.09f+phase*.17f+.39f*f);
                 float fade=Ease(age*7)*(1-Ease(f))*(1-Ease(f*1.34f-phase));

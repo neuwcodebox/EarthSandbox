@@ -231,7 +231,7 @@ namespace EarthSandbox
             MoveWater(at,direction,span,strength);
         }
 
-        internal void MoveWater(Vector3 at,Vector3 direction,float span,float strength)
+        internal void MoveWater(Vector3 at,Vector3 direction,float span,float strength,float core=0)
         {
             if (strength<.01f) return;
             var basin=world.Basin;
@@ -246,8 +246,11 @@ namespace EarthSandbox
                 var c=basin.Water.Cells[k];
                 if (c.Depth<.002f) continue;
                 float u=x+.5f-at.x,v=z+.5f-at.z;
+                // A broad submerged pocket accelerates the column gradually
+                // near its axis. A point impulse makes an implausible spike.
                 float r=Sqrt(u*u+v*v);
                 float drive=18.3f*strength*Min(10,c.Depth)*Clamp01(1-r*r/(span*span));
+                if (core>0) r=Sqrt(r*r+core*core);
                 c.X+=drive*(u/Max(.61f,r)+.51f*direction.x);
                 c.Z+=drive*(v/Max(.61f,r)+.51f*direction.z);
                 basin.Water.Cells[k]=c;

@@ -121,6 +121,13 @@ namespace EarthSandbox
         public AimPoint Trace(Ray ray,bool belowSurface=false)
         {
             var w=game.World;
+            bool terrainView=game.View.Layer>=6;
+            if (terrainView && Current is Tool.Inspect or Tool.Dig or Tool.Raise or Tool.Quake)
+            {
+                if (!w.Physics.Raycast(ray.origin,ray.direction,out var bed,game.Eye.Lens.farClipPlane,
+                    1<<Landscape.BedLayer,QueryTriggerInteraction.Ignore)) return default;
+                return new AimPoint(bed.point,bed.normal,null,false);
+            }
             int n=w.Physics.Raycast(ray.origin,ray.direction,hits,game.Eye.Lens.farClipPlane,
                 Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
             float first=game.Eye.Lens.farClipPlane;
@@ -130,6 +137,7 @@ namespace EarthSandbox
                 var hit=hits[i];
                 if (hit.distance>=first || !Basin.Contains(hit.point.x,hit.point.z)) continue;
                 Piece piece=w.Pieces.Find(hit.collider);
+                if (terrainView && piece?.Support==Fixing.Rooted) continue;
                 if (w.Motion.Back>0 && piece!=null && piece.Shifted) continue;
                 first=hit.distance;
                 result=new AimPoint(hit.point,hit.normal,piece,false);

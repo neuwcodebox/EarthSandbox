@@ -138,7 +138,7 @@ namespace EarthSandbox
             World.Costs?.Mark(Stage.Surface);
             try
             {
-                World.Forest.Draw(Eye.Lens);
+                World.Forest.Draw(Eye.Lens,View.Layer>=6);
                 World.Costs?.Mark(Stage.Trees);
             }
             finally { World.Surface.Commit(); }

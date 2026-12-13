@@ -579,9 +579,9 @@ namespace EarthSandbox
                     yield return Shot($"Wake{age:0000}");
                     game.Eye.Restore(anchor);
                 }
-                if(age==15 || age==30 || age==150)
+                if(age==15 || age==30 || age==150 || age==240 || age==540)
                 {
-                    game.View.Layer=age==15 ? 2 : age==30 ? 3 : 1;
+                    game.View.Layer=age switch { 15 => 2, 30 => 3, 150 => 1, 240 => 7, _ => 6 };
                     yield return null;
                     yield return Shot($"Field{age:0000}");
                     game.View.Layer=0;

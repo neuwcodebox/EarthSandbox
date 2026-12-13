@@ -279,6 +279,7 @@ namespace EarthSandbox
                 Configure();
             }
             RefreshTools();
+            ReadField();
             RefreshMeters();
         }
 

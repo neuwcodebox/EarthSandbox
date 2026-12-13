@@ -302,7 +302,7 @@ namespace EarthSandbox
             collars.Push(p,tree.Basis,scale,new Vector4(tree.Char,tree.Moisture,tree.Temperature,tree.Fuel),default,pattern);
         }
 
-        public void Draw(Camera camera)
+        public void Draw(Camera camera,bool terrainOnly=false)
         {
             Vector3 eye = camera.transform.position, forward = camera.transform.forward;
             float half = tan(radians(camera.fieldOfView)*.5f);
@@ -312,6 +312,7 @@ namespace EarthSandbox
                 var tree = stems[i];
                 if (tree.Removed) continue;
                 bool standing = tree.Support == Fixing.Rooted;
+                if (terrainOnly && standing) continue;
                 Vector3 p = standing ? tree.Origin : tree.DrawPosition(world.Motion.Back);
                 Vector3 d = p - eye;
                 if (Outside(d,forward,cone)) continue;
@@ -346,7 +347,7 @@ namespace EarthSandbox
                 batches[index].Push(pose,heat,cut,pattern);
             }
             GeometryUtility.CalculateFrustumPlanes(camera,frustum);
-            foreach (var group in distant) group.DrawRim(frustum);
+            if (!terrainOnly) foreach (var group in distant) group.DrawRim(frustum);
             // Short stumps have no crown and therefore aren't in the list of stems.
             for (int i=firstAddition;i<world.Pieces.Count;i++)
             {

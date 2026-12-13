@@ -7,27 +7,30 @@ namespace EarthSandbox
     public sealed partial class Hud
     {
         float strength, heading;
-        readonly string[] layers={"기본 화면","표면 온도","공기 압력파","지반 진동","수심과 물살","바람"};
-        readonly string[] hints={"자연색으로 보기","가열과 냉각","압축과 팽창","지표의 움직임","깊이와 흐름 방향","풍속과 방향"};
-        readonly string[] scales={"","저온|100 °C|600 °C|고온","팽창|약한 팽창|약한 압축|압축","정지|약함|중간|강함","얕음|2 m|8 m|깊음","잔잔함|5 m/s|12 m/s|강풍"};
+        readonly string[] layers={"기본 화면","표면 온도","공기 압력파","지반 진동","수심과 물살","바람","지형 높이","침식과 퇴적"};
+        readonly string[] hints={"자연색으로 보기","가열과 냉각","압축과 팽창","지표의 움직임","깊이와 흐름 방향","풍속과 방향","등고선 간격 10 m","깎인 곳과 쌓인 곳"};
+        readonly string[] scales={"","저온|100 °C|600 °C|고온","팽창|약한 팽창|약한 압축|압축","정지|약함|중간|강함","얕음|2 m|8 m|깊음","잔잔함|5 m/s|12 m/s|강풍","해저|0 m|50 m|100 m","깊게 파임|깎임|쌓임|높게 쌓임"};
         readonly Color32[] palettes={
             new(66,146,206,255),new(211,88,174,255),new(255,121,43,255),new(255,246,147,255),
             new(39,183,251,255),new(96,219,219,255),new(244,177,82,255),new(255,87,42,255),
             new(82,104,139,255),new(60,221,181,255),new(241,216,73,255),new(251,76,32,255),
             new(94,236,209,255),new(35,167,200,255),new(57,93,213,255),new(56,46,126,255),
-            new(82,104,139,255),new(70,216,193,255),new(255,206,95,255),new(255,91,53,255)
+            new(82,104,139,255),new(70,216,193,255),new(255,206,95,255),new(255,91,53,255),
+            new(48,102,173,255),new(114,207,169,255),new(215,174,111,255),new(250,242,225,255),
+            new(243,66,38,255),new(250,175,68,255),new(59,195,165,255),new(74,208,252,255)
         };
-        readonly UnityEngine.UI.Button[] layerKeys=new UnityEngine.UI.Button[6];
+        readonly UnityEngine.UI.Button[] layerKeys=new UnityEngine.UI.Button[8];
         readonly TextMeshProUGUI[] legendTicks=new TextMeshProUGUI[4];
         readonly UnityEngine.UI.Image[] bars=new UnityEngine.UI.Image[4];
         RectTransform legend;
-        TextMeshProUGUI layerName,boundaryState;
+        TextMeshProUGUI layerName,boundaryState,fieldLabel,fieldValue;
+        static readonly string[] headings={"북쪽","북동쪽","동쪽","남동쪽","남쪽","남서쪽","서쪽","북서쪽"};
         bool boundary=true;
         Parameter fov;
 
         void BuildViews()
         {
-            legend=Box(ui.Root,"Legend",0,-115,452,58,BC);
+            legend=Box(ui.Root,"Legend",0,-115,613,58,BC);
             ui.Fill(legend,Ink,13);
             layerName=ui.Label(legend,"",16,4,111,27,16,Paper,true);
             ui.Label(legend,"F2  기본 화면",16,28,110,22,13,Subtle);
@@ -36,7 +39,10 @@ namespace EarthSandbox
                 bars[i]=ui.Fill(Box(legend,"Range",128+i*77,14,75,6),Sea,2);
                 legendTicks[i]=ui.Label(legend,"",127+i*77,23,77,26,13,Paper,false,TextAlignmentOptions.Midline);
             }
-            var panel=Panel(Page.Views,"화면 보기",272,84,350,474);
+            ui.Separator(legend,453,12,1,34);
+            fieldLabel=ui.Label(legend,"",466,4,130,23,13,Subtle,false,TextAlignmentOptions.MidlineRight);
+            fieldValue=ui.Label(legend,"",463,25,133,26,16,Sea,true,TextAlignmentOptions.MidlineRight);
+            var panel=Panel(Page.Views,"화면 보기",272,84,350,568);
             for(int j=0;j<layers.Length;j++)
             {
                 int index=j;
@@ -45,7 +51,7 @@ namespace EarthSandbox
                 ui.Label(b.transform,hints[j],131,0,143,43,14,Subtle);
                 ui.Label(b.transform,"F"+(j+2),273,0,39,43,14,Sea,true,TextAlignmentOptions.MidlineRight);
             }
-            var border=ui.Press(panel,"Boundary",12,355,326,43,()=>
+            var border=ui.Press(panel,"Boundary",12,449,326,43,()=>
             {
                 boundary=!boundary;
                 game.View.ShowBoundary=boundary;
@@ -53,10 +59,10 @@ namespace EarthSandbox
             },Card);
             ui.Label(border.transform,"맵 경계선",13,0,136,43,15,Paper,true);
             boundaryState=ui.Label(border.transform,"켜짐",183,0,129,43,15,Sun,true,TextAlignmentOptions.MidlineRight);
-            ui.Separator(panel,17,408,316,1);
-            ui.Button(panel,"자유",16,422,100,35,()=>Mode(CameraMode.Free));
-            ui.Button(panel,"지상",125,422,100,35,()=>Mode(CameraMode.Walk));
-            ui.Button(panel,"고정",234,422,100,35,()=>Mode(CameraMode.Fixed));
+            ui.Separator(panel,17,502,316,1);
+            ui.Button(panel,"자유",16,516,100,35,()=>Mode(CameraMode.Free));
+            ui.Button(panel,"지상",125,516,100,35,()=>Mode(CameraMode.Walk));
+            ui.Button(panel,"고정",234,516,100,35,()=>Mode(CameraMode.Fixed));
             SelectLayer(0);
         }
 
@@ -77,6 +83,59 @@ namespace EarthSandbox
                 }
             }
             Close();
+        }
+
+        // The cursor reuses the ray already resolved for the active tool.
+        // No stations or extra physics queries are needed when changing layers.
+        void ReadField()
+        {
+            var layer=game.View.Layer;
+            if (layer==0 || !legend.gameObject.activeSelf) return;
+            var hit=game.Input.Hover;
+            if (!hit.Valid || Modal || hit.Part is { Removed:true })
+            {
+                fieldLabel.text="커서 위치";
+                fieldValue.text="지형을 가리키세요";
+                return;
+            }
+            var w=game.World;
+            var p=hit.Point;
+            switch (layer)
+            {
+                case 1:
+                    fieldLabel.text=hit.Part!=null ? partNames[(int)hit.Part.Kind] : hit.Water ? "수면 온도" : "지표 온도";
+                    float kelvin=hit.Part?.Temperature ?? w.Thermal.At(p).Temperature;
+                    fieldValue.SetText("{0:0.0} °C",kelvin-273.15f);
+                    break;
+                case 2:
+                    float air=w.Waves.Air.Sample(p.x,p.z);
+                    fieldLabel.text=air>.05f ? "압축" : air<-.05f ? "팽창" : "기압차";
+                    fieldValue.SetText("{0:0.0} Pa",Mathf.Abs(air)<.05f ? 0 : air);
+                    break;
+                case 3:
+                    fieldLabel.text="지반 속도";
+                    fieldValue.SetText("{0:0.000} m/s",w.Waves.Ground.Sample(p.x,p.z));
+                    break;
+                case 4:
+                    var column=w.Basin.Sample(p);
+                    fieldLabel.SetText("수심  {0:0.00} m",column.Depth);
+                    fieldValue.SetText("유속  {0:0.00} m/s",column.Current.magnitude);
+                    break;
+                case 5:
+                    var wind=w.Weather.At(p);
+                    fieldLabel.text=headings[Mathf.RoundToInt(Mathf.Atan2(wind.x,wind.y)*Mathf.Rad2Deg/45)&7];
+                    fieldValue.SetText("{0:0.0} m/s",Mathf.Sqrt(wind.x*wind.x+wind.y*wind.y));
+                    break;
+                case 6:
+                    fieldLabel.text="바닥 표고";
+                    fieldValue.SetText("{0:0.00} m",w.Basin.Height(p.x,p.z));
+                    break;
+                case 7:
+                    float delta=w.Basin.Height(p.x,p.z)-Basin.TerrainAt(w.Basin.Original,p.x,p.z);
+                    fieldLabel.text=delta<-.005f ? "깎인 깊이" : delta>.005f ? "쌓인 높이" : "변화량";
+                    fieldValue.SetText("{0:0.00} m",Mathf.Abs(delta));
+                    break;
+            }
         }
 
         void Mode(CameraMode mode)
@@ -141,10 +200,10 @@ namespace EarthSandbox
         {
             var box=Panel(Page.Help,"관찰과 조작",0,0,618,563,true);
             string[] commands={"오른쪽 버튼 드래그","W A S D   /   Q E","Shift   /   Ctrl","왼쪽 버튼","휠   /   Shift + 휠","Alt + 휠   /   Alt + 클릭",
-                "Space   /   마침표","[   ]   /   \\","Tab   /   F2 – F7","G   /   F   /   T   /   F11","P   /   I","C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
+                "Space   /   마침표","[   ]   /   \\","Tab   /   F2 – F9","G   /   F   /   T   /   F11","P   /   I","C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
             string[] actions={"주변 둘러보기","이동   /   하강·상승","빠르게   /   정밀하게 이동","관찰점 선택 또는 드래그 후 놓아 적용",
                 "도구 크기   /   높이 또는 세기","화각   /   물속의 대상 선택","정지·재개   /   한 단계 진행","시간 감속·가속   /   1배속",
-                "보기 메뉴   /   기본·온도·공기파·진동·물·바람","지상   /   고정   /   물체 추적   /   천체 추적","계측점 고정   /   파동과 지층 단면","선택한 곳에 접근   /   수면 위아래 전환","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
+                "보기 메뉴   /   온도·파동·물·바람·지형 비교","지상   /   고정   /   물체 추적   /   천체 추적","계측점 고정   /   파동과 지층 단면","선택한 곳에 접근   /   수면 위아래 전환","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
             for (int i=0;i<commands.Length;i++)
             {
                 ui.Label(box,commands[i],25,68+i*29,210,28,15,Sea,true);

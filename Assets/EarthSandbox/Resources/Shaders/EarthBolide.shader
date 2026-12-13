@@ -137,8 +137,13 @@ Shader "EarthSandbox/Entry wake"
                 }
                 if(layer==6)
                 {
-                    float bubble=1-smoothstep(.21,.84,r+.27*(v.x-.49));
-                    return float4(float3(.42,1.73,2.66)*flux*shadow*bubble*(.88+4.2*exp2(-9*r2)),0);
+                    float3 eddy=CloudNoise(uv*.74+v.xy*.27+seed*.13-age*.33,.63);
+                    float3 speck=CloudNoise(uv*2.9+eddy.yz*.62+age*.14,1.28);
+                    float foam=saturate(.64*v.x+.56*eddy.g+.39*speck.b-.23);
+                    float bubble=1-smoothstep(.12,.86,r+.36*(foam-.5));
+                    float volume=exp2(-r2*6.1)*(.29+.92*foam);
+                    float3 glow=lerp(float3(.068,.87,1.14),float3(1.2,2.23,2.53),foam);
+                    return float4(glow*flux*shadow*bubble*(.43+3.4*volume),0);
                 }
                 if (layer==2)
                 {

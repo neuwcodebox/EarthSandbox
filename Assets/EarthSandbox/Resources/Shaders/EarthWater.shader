@@ -257,6 +257,12 @@ Shader "EarthSandbox/Inland and coastal water"
                 clip(column.y + .001);
                 float t = _ESView.x;
                 float2 uv = i.pos.xy * _ScreenSize.zw;
+                [branch] if (_ESLayers.x>5.5 && !i.outer)
+                {
+                    // Leave the underwater contours visible at their true location.
+                    float3 bed=SampleCameraColor(uv);
+                    return float4(lerp(bed,float3(.035,.275,.45),.095*saturate(column.y*2)),1);
+                }
                 float3 v = normalize(-i.rws);
                 float range = length(i.rws);
                 float z = -TransformWorldToView(i.rws).z;

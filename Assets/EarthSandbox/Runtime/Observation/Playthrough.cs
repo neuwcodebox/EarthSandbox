@@ -302,7 +302,11 @@ namespace EarthSandbox
             yield return Shot("Layers");
             yield return Press("Views/표면 온도");
             Require(game.View.Layer==1,"Temperature menu");
-            for (int i=2;i<=5;i++)
+            InputSystem.QueueStateEvent(pointer,new MouseState { position=new Vector2(Screen.width*.51f,Screen.height*.51f) });
+            yield return null;
+            yield return Shot("Layer1");
+            Require(game.Input.Hover.Valid,"Layer cursor over the map");
+            for (int i=2;i<=7;i++)
             {
                 yield return Tap((Key)((int)Key.F2+i));
                 Require(game.View.Layer==i && game.Eye.Position==pose,"Layer without camera teleport");

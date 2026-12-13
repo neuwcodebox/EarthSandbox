@@ -351,7 +351,7 @@ namespace EarthSandbox
                     if (t<0 || t>=1) continue;
                     if (e.Depth>.04f && e.At.y<e.Surface-.04f)
                     {
-                        float strength=(1-t)*(1-t);
+                        float strength=(1-t)*(1-t)*Exp(-t*3.46f);
                         Flare(e.At,size*(.27f+.46f*Sqrt(t)),strength,e.Sequence*.17f,6,phase:t);
                         var boil=e.At;
                         boil.y=e.Surface+.11f;

@@ -191,7 +191,7 @@ float3 LayerColour(float3 lit,float3 p,float temperature)
     float2 xz=p.xz;
     float y=dot(lit,float3(.24,.68,.08));
     float3 base=float3(.074,.108,.148)*(.42+saturate(y*1.7))+.119*lit;
-    if(max(abs(p.x),abs(p.z))>_ESDomain.x) return base*.57;
+    if(layer>=6 || max(abs(p.x),abs(p.z))>_ESDomain.x) return base*.57;
     float3 c=base;
     if(layer==1)
     {

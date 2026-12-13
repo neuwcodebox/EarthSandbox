@@ -152,7 +152,7 @@ namespace EarthSandbox
             Shader.SetGlobalVector("_ESSeaZ",swell.Along);
             var options=shape.Options;
             Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,world.Forest.Cover,options.Climate,(int)shape.Form));
-            herbs.Draw(world,eye);
+            if (Layer<6) herbs.Draw(world,eye);
             Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);
         }
 

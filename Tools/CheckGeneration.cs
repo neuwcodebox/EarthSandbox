@@ -118,6 +118,38 @@ public static class CheckGeneration
         return log.ToString();
     }
 
+    // Count shore arrangements from the actual wet/dry sign at the perimeter,
+    // independently of biome names and the camera chosen for each world.
+    public static string Topologies()
+    {
+        var histogram=new int[16];
+        int outlets=0,min=int.MaxValue,max=0;
+        const int samples=96, width=49;
+        for(int seed=0;seed<samples;seed++)
+        {
+            var shape=new Geography(Select(seed,0));
+            if (shape.ThroughRiver) outlets++;
+            int mask=0,wet=0;
+            for(int z=0;z<width;z++)
+            for(int x=0;x<width;x++)
+            {
+                var p=new Unity.Mathematics.float2(x*16-Basin.Radius,z*16-Basin.Radius);
+                if (shape.Distance(p)>=0) continue;
+                wet++;
+                if (z==0) mask|=1;
+                if (z==width-1) mask|=2;
+                if (x==0) mask|=4;
+                if (x==width-1) mask|=8;
+            }
+            min=Math.Min(min,wet);
+            max=Math.Max(max,wet);
+            histogram[mask]++;
+        }
+        int types=0;
+        foreach(int n in histogram) if (n!=0) types++;
+        return $"Worlds={samples} distinctEdges={types} landlocked={histogram[0]} allEdges={histogram[15]} rivers={outlets} wet={100f*min/(width*width):F1}..{100f*max/(width*width):F1}% bins="+string.Join(",",histogram);
+    }
+
     public static async Task<string> Survey()
     {
         var g=Game;
