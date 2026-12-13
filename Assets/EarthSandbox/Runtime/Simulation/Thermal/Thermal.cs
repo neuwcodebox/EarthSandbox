@@ -74,7 +74,9 @@ namespace EarthSandbox
             int i=Basin.Cell(point.x,point.z);
             var c=ground[i];
             if (c.Heat.Temperature>0) return c.Heat;
-            return Initial(i,point);
+            // One temperature per cell, including before its first heat input.
+            // A surface pick and a gauge at the bed must read the same column.
+            return Initial(i,Position(i));
         }
 
         HeatState Initial(int i,Vector3 point)

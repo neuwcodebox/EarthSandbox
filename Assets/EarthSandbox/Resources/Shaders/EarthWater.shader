@@ -139,6 +139,10 @@ Shader "EarthSandbox/Inland and coastal water"
                         }
                         if (ray.y<.39 && viewDir.z<-.13) blocked=uv;
                     }
+                    // Once the reflected ray clears the foreground, a
+                    // suspended object no longer hides the far shore. Do
+                    // not stretch the band above it down to the water.
+                    else blocked=0;
                     travel = travel * 1.36 + .12;
                 }
                 // Complete a missing background using the first band visible

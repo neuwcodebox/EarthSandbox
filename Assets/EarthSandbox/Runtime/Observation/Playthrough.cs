@@ -29,7 +29,8 @@ namespace EarthSandbox
             todo.Push(mode switch
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
-                "rapid"=>Fast(), "pose"=>Placement(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
+                "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(),
+                "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
             {
@@ -397,6 +398,93 @@ namespace EarthSandbox
         void SetControl(int index,float value)
         {
             Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+        }
+
+        IEnumerator FocusTrial()
+        {
+            var w=game.World;
+            int count=w.Pieces.Count;
+            var eye=game.Eye;
+            var lake=w.Basin.Lake;
+            var field=game.Sounds.Field;
+            yield return Tap(Key.F4);
+            yield return Tap(Key.G);
+            Require(eye.Mode==CameraMode.Walk,"Ground camera");
+            yield return Shot("Walk");
+            yield return Tap(Key.F);
+            var hold=eye.Pose;
+            yield return Tap(Key.W);
+            Require(eye.Mode==CameraMode.Fixed && eye.Position==hold.Eye,"Fixed eye moved");
+            yield return Tap(Key.F);
+            yield return Tap(Key.W);
+            Require(eye.Mode==CameraMode.Free && eye.Position!=hold.Eye && game.Clock.Paused,"Fly while paused");
+
+            // Point through the uneditable distant landscape. Keep the pointer
+            // in the viewport, then bring it back over the same lake in pause.
+            eye.SetView(new Vector3(263,156,0),new Vector3(263,0,0));
+            yield return Press("Tools/Log");
+            yield return Click(new Vector2(Screen.width*.5f,Screen.height*.5f));
+            Require(w.Actions.Pending==0 && !game.Input.Hover.Valid,"Out of bounds");
+            eye.SetView(lake+new Vector3(0,8,-12),lake+Vector3.up*3.8f,47);
+            yield return Point(Tool.Log,lake);
+            Require(w.Pieces.Count==count,"Premature spawn");
+            yield return Tap(Key.Period);
+            var part=w.Actions.LastPlacement;
+            yield return Point(Tool.Inspect,part.Position);
+            Require(game.Input.Selection.Part==part,"Pick log");
+            yield return Tap(Key.T);
+            Require(eye.Following==part && eye.Mode==CameraMode.Follow,"Begin tracking");
+            var relative=eye.Position-part.Position;
+            var p=part.Position;
+            long tick=w.Tick;
+            double water=w.Basin.Water.Volume();
+            yield return Shot("Lock");
+            for (int i=0;i<6;i++) yield return Tap(Key.LeftBracket);
+            Require(game.Clock.Speed==1f/32,"Slow speed");
+            for (int i=0;i<8;i++) yield return Tap(Key.RightBracket);
+            Require(game.Clock.Speed==4 && w.Tick==tick && p==part.Position && w.Basin.Water.Volume()==water,
+                "Speed change advanced paused world");
+            yield return Tap(Key.Backslash);
+            Require(game.Clock.Speed==1,"Normal speed");
+            for (int i=0;i<21;i++) yield return Tap(Key.Period);
+            float delta=Vector3.Distance(relative,eye.Position-part.Position);
+            Require(w.Tick==tick+21 && part.Position.y<p.y-.4f && delta<.001f,"Lost tracking");
+            yield return Shot("Track");
+            yield return Point(Tool.Cut,part.Position);
+            yield return Press("Tools/Inspect");
+            var last=eye.Pose;
+            tick=w.Tick;
+            yield return Tap(Key.Period);
+            float jump=Vector3.Distance(last.Eye,eye.Position);
+            int pending=field.Pending;
+            Note($"follow error={delta:F6} m jump={jump:F6} m break={Count(Occurrence.Break)} pending audio={pending} eye={last.Eye:F3}..{eye.Position:F3}");
+            Require(w.Tick==tick+1 && part.Removed && eye.Following==null && eye.Mode==CameraMode.Free &&
+                jump<.001f && Vector3.Distance(last.Target,eye.Pose.Target)<.001f,"Detached from broken log");
+            Require(pending>0 && w.Pieces.Count>count+1,"Split or delayed sound");
+            yield return Shot("Split");
+
+            // The lake below a tracked airborne body may be behind the toolbar.
+            // Return the line of sight to the water before placing the instrument.
+            var target=lake+Vector3.right*3.7f;
+            eye.SetView(eye.Position,target,52);
+            yield return Point(Tool.Inspect,target);
+            Require(game.Input.Selection.Water,"Water selection");
+            yield return Tap(Key.P);
+            var gauge=w.Gauges[0];
+            Require(gauge!=null,"Gauge placement");
+            yield return Tap(Key.Period);
+            var sample=new Reading(w,gauge.Anchor);
+            Require(gauge.End==w.Tick && gauge.Latest.Equals(sample),"Step and gauge sample differ");
+            float surface=w.Thermal.At(game.Input.Selection.Point).Temperature-273.15f;
+            Require(Mathf.Abs(surface-sample.Celsius)<.001f,"Selected surface and fixed gauge differ");
+            Note($"gauge={gauge.End} surface={surface:F4} C, gauge={sample.Celsius:F4} C");
+            yield return Shot("Reading");
+            yield return Tap(Key.R);
+            Note($"restart={game.World.Generation} pending audio={field.Pending} pieces={game.World.Pieces.Count} gauge={game.World.Gauges[0]!=null} event={game.World.Events.Count}");
+            Require(game.World!=w && field.Pending==0 && game.World.Pieces.Count==count &&
+                game.World.Gauges[0]==null && game.World.Events.Count==0 && eye.Following==null &&
+                !game.Input.Selection.Valid && game.World.Actions.Pending==0,"Restart carried state");
+            yield return Shot("Reset");
         }
 
         IEnumerator Placement()

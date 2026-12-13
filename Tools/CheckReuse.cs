@@ -64,6 +64,30 @@ public static class CheckReuse
         return $"seed {seed} ground {best:F4}, variation {slope:F4} m";
     }
 
+    public static string Mirror(int seed,int view,int kind)
+    {
+        var w=Start(seed);
+        var p=w.Basin.Lake;
+        var eye=p+new Vector3(0,7.31f,-12);
+        var target=p+Vector3.right*3.7f;
+        if (view==1) { eye=p+new Vector3(0,1.7f,-9); target=p+Vector3.up*1.9f; }
+        if (view==2) { eye=p+new Vector3(-6.1f,3.62f,-5.7f); target=p+Vector3.up*1.13f; }
+        if (view==3) { eye=p+new Vector3(.34f,12,-2); target=p; }
+        Game.Eye.SetView(eye,target,52);
+        if (kind!=0)
+            Submit(w,new Intervention(kind==2 ? Tool.Stone : Tool.Log,p+Vector3.up*5.72f,kind==2 ? .57f : 1.8f)
+                { Rotation=Quaternion.Euler(0,0,74) });
+        return $"eye={eye:F4} aim={target:F4} kind={kind}";
+    }
+
+    public static string Divide()
+    {
+        var w=Game.World;
+        var p=w.Actions.LastPlacement;
+        Submit(w,new Intervention(Tool.Cut,p.Position,.66f){Target=p.Id});
+        return $"tick={w.Tick} split={p.Id} p={p.Position:F4}";
+    }
+
     public static string Firewood(int seed,int mode)
     {
         var w=Start(seed);
