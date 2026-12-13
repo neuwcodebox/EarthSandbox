@@ -95,9 +95,13 @@ namespace EarthSandbox
             }
             int index=world.Terrain.Revision+(world.Terrain.Dirty.Count>0 ? 1 : 0);
             Air.MediumAt(world.Basin,index,Travel.Sound(world.Weather.State.AirK));
+            // No exchange between media until both have advanced to this tick.
+            // Let the longer air stencil run while this thread advances ground.
+            var pressure=Air.ScheduleStep();
+            JobHandle.ScheduleBatchedJobs();
             Ground.MediumAt(world.Basin,index,0);
-            Air.Step();
             Ground.Step();
+            pressure.Complete();
             new Response { Wind=Air.Value,Wave=Ground.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
             React(dt);
         }

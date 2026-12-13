@@ -125,10 +125,10 @@ namespace EarthSandbox
             }
         }
 
-        public void Step()
-        {
-            new Integrate { N=N,Count=Substeps,Now=Value,Velocity=Rate,Links=coefficients }.Run();
-        }
+        Integrate Solver() => new Integrate { N=N,Count=Substeps,Now=Value,Velocity=Rate,Links=coefficients };
+
+        public void Step() => Solver().Run();
+        internal JobHandle ScheduleStep() => Solver().Schedule();
 
         [BurstCompile(CompileSynchronously=true)]
         struct Integrate : IJob
