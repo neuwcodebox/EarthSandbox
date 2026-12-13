@@ -192,6 +192,10 @@ Shader "EarthSandbox/Suspended material"
                     else
                     {
                         result*=ambient+light*(.68+.32*edge+.24*scatter);
+                        // Transparent water isn't in the camera depth copy.
+                        // Fade a plume into the surface before ZTest cuts it.
+                        float2 lake=WaterAt(p.xz).xy;
+                        alpha*=lerp(1,smoothstep(-.06,.63,p.y-lake.x),smoothstep(.02,.18,lake.y));
                     }
                 }
                 else if (medium==13)

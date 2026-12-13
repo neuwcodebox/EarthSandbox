@@ -138,12 +138,21 @@ namespace EarthSandbox
                     // A cloud's volume can grow as neighbouring cells boil.
                     // Keep a persistent orientation so merging never shuffles it.
                     float spread=Min(1,Sqrt(q.Volume)*.54f);
-                    float size=(.39f+age*.46f)*(1+2.84f*spread);
-                    float angle=key*2*PI;
-                    p+=Direction(angle+age*.31f)*(.16f+.21f*age+spread*1.28f);
-                    p.y+=spread*(.42f+age*.44f);
+                    var rng=Geography.Stream((uint)(key*1048576));
+                    float size=(.39f+age*.46f)*(1+rng.NextFloat(2.46f,4.16f)*spread);
+                    float angle=rng.NextFloat(0,2*PI);
+                    float drift=rng.NextFloat(-.43f,.43f);
+                    p+=Direction(angle+age*drift)*(.16f+.21f*age+spread*rng.NextFloat(.77f,3.58f));
+                    p.y+=spread*(.39f+age*rng.NextFloat(.19f,1.24f));
                     float a=Clamp01(q.Volume*200)*(.149f+.27f*spread)*Ease(age*3.2f)*Clamp01((q.Temperature-298)*.04f);
-                    batch.Cloud(Medium.Steam,p,size,Alpha(new Color32(219,229,232,255),a),key+age*.027f);
+                    var white=new Color32(219,229,232,255);
+                    batch.Cloud(Medium.Steam,p,size,Alpha(white,a),key+age*.013f);
+                    if (spread>.61f && (p-eye).sqrMagnitude<130*130)
+                    {
+                        var curl=p+Direction(angle+1.8f-age*drift)*(size*.72f);
+                        curl.y+=size*.37f;
+                        batch.Cloud(Medium.Steam,curl,size*.71f,Alpha(white,a*.63f),key*.71f-age*.01f);
+                    }
                 }
             }
         }
