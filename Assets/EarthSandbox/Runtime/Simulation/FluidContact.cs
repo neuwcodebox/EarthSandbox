@@ -131,7 +131,7 @@ namespace EarthSandbox
         {
             Collect(true);
             if (pending.Count==0) return;
-            Evaluate(true,0);
+            Evaluate(true,SimulationClock.StepSeconds);
             costs?.Mark(Stage.Occupation);
             for (int i=0;i<pending.Count;i++)
             {
@@ -142,6 +142,7 @@ namespace EarthSandbox
                 if (stamp!=piece.Damp.State.x || moisture!=piece.Moisture && piece.HeatChanged) store?.Redraw(piece);
             }
             pending.Clear();
+            if (store!=null) (loads,results)=(results,loads);
         }
 
         void SurfaceContact(Piece piece,in Result sum)

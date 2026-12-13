@@ -324,7 +324,7 @@ namespace EarthSandbox
                         if (v.y<0) p.Body.linearVelocity=new Vector3(v.x,0,v.z);
                     }
                 }
-                Water.Enqueue(p,true);
+                Water.Enqueue(p,true,advance:true);
             }
             world.Costs?.Mark(Stage.HullPose);
             Water.MeasureAll(world.Pieces,world.Costs);

@@ -114,6 +114,8 @@ namespace EarthSandbox
         internal byte RestTicks;
         internal bool CoarseContact,SampledFluid,GroupedFluid,Dormant,Reduced;
         internal float WetReference,RestVolume;
+        internal long LoadStep=-1;
+        internal int LoadSlot;
 
         internal Piece(int id, PieceKind kind, int variant, Vector3 position, Quaternion rotation,
             Vector3 size, Fixing support, ShapeLibrary shapes, Transform parent,ShapeLibrary.Shape geometry)

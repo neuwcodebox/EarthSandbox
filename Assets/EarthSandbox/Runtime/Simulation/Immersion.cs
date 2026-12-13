@@ -14,7 +14,7 @@ namespace EarthSandbox
 
         struct Result
         {
-            public Vector3 Force,Torque,Reaction;
+            public Vector3 Force,Torque,Reaction,At;
             public float Volume,Weight,Gap;
             public Vector3 Cut,Point;
             public int Touched;
@@ -30,7 +30,8 @@ namespace EarthSandbox
         {
             public Range Range;
             public Matrix4x4 Pose;
-            public bool WasWet,Occupied;
+            public bool WasWet,Occupied,Forces;
+            public int Reuse;
             public float Unit,Span,Volume;
             public Vector3 Size,Centre,Linear,Angular;
             public Quaternion Inverse;
@@ -53,7 +54,7 @@ namespace EarthSandbox
         NativeList<Vector4> nodes;
         NativeList<Vector3> widths;
         NativeList<HullState> inputs;
-        NativeList<Result> results;
+        NativeList<Result> results,loads;
         NativeArray<float> kernel,next;
         NativeArray<int> touched;
         int count;
@@ -65,6 +66,7 @@ namespace EarthSandbox
             close=new NativeList<int>(128,Allocator.Persistent);
             inputs=new NativeList<HullState>(64,Allocator.Persistent);
             results=new NativeList<Result>(64,Allocator.Persistent);
+            loads=new NativeList<Result>(64,Allocator.Persistent);
             nodes=new NativeList<Vector4>(8192,Allocator.Persistent);
             widths=new NativeList<Vector3>(8192,Allocator.Persistent);
             next=new NativeArray<float>(N*N,Allocator.Persistent);
@@ -79,6 +81,7 @@ namespace EarthSandbox
             if (widths.IsCreated) widths.Dispose();
             if (inputs.IsCreated) inputs.Dispose();
             if (results.IsCreated) results.Dispose();
+            if (loads.IsCreated) loads.Dispose();
             if (kernel.IsCreated) kernel.Dispose();
             if (next.IsCreated) next.Dispose();
             if (touched.IsCreated) touched.Dispose();
@@ -160,8 +163,27 @@ namespace EarthSandbox
             }
         }
 
-        internal void Enqueue(Piece piece,bool measure)
+        internal void Enqueue(Piece piece,bool measure,bool advance=false)
         {
+            // After the solve the new pose is already available. In a pile,
+            // evaluate drag and buoyancy on small debris while integrating its
+            // displaced volume. The water state is at most one step old. Consume
+            // the pair of opposing forces together, and only on the next step.
+            bool reusable=piece.Volume==piece.OriginalVolume && piece.OriginalVolume<1.15f &&
+                piece.Kind!=PieceKind.Ice && piece.Kind!=PieceKind.Log;
+            if (advance && Crowded && reusable && !piece.Dormant)
+            {
+                piece.LoadStep=log.Tick+1;
+                piece.LoadSlot=-1;
+            }
+            if (!measure && reusable && piece.LoadStep==log.Tick)
+            {
+                int slot=piece.LoadSlot;
+                if (slot<0 || loads[slot].Force.sqrMagnitude==0) return;
+                inputs.Add(new HullState { Reuse=slot+1,Volume=piece.Volume });
+                pending.Add(piece);
+                return;
+            }
             var pose=piece.Node.localToWorldMatrix;
             bool wet=measure && (piece.InWater || piece.Submerged!=0);
             if (!Crowded)
@@ -202,8 +224,10 @@ namespace EarthSandbox
                 Span=HeightSpan(shape.Slice,pose),Unit=piece.Volume/shape.Samples.Length,Volume=piece.Volume,
                 WasWet=piece.InWater,Occupied=piece.Submerged>0
             };
-            if (!measure)
+            state.Forces=!measure || piece.LoadStep==log.Tick+1;
+            if (state.Forces)
             {
+                if (measure) piece.LoadSlot=pending.Count;
                 var body=piece.Body;
                 state.Inverse=Quaternion.Inverse(piece.Rotation);
                 state.Centre=body.worldCenterOfMass;
@@ -216,13 +240,13 @@ namespace EarthSandbox
             pending.Add(piece);
         }
 
-        // One call per pass. Preserve body ordering inside Burst, including
-        // reactions on columns that the next active body is about to sample.
+        // Both the cached and direct responses are applied before simulation.
         void Evaluate(bool measure,float dt)
         {
             results.ResizeUninitialized(inputs.Length);
             new Integrate {
                 Nodes=nodes.AsArray(),Widths=widths.AsArray(),Input=inputs.AsArray(),Output=results.AsArray(),
+                Loads=loads.AsArray(),
                 Ground=basin.Ground,Bed=basin.Water.Bed,Water=basin.Water.Cells,
                 Measurement=measure,Kernel=kernel,Next=next,Touched=touched,Count=count,Dt=dt
             }.Run();
@@ -237,6 +261,7 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Vector3> Widths;
             [ReadOnly] public NativeArray<float> Ground,Bed;
             [ReadOnly] public NativeArray<HullState> Input;
+            [ReadOnly] public NativeArray<Result> Loads;
             public NativeArray<Column> Water;
             [WriteOnly] public NativeArray<Result> Output;
             public NativeArray<float> Kernel,Next;
@@ -250,7 +275,11 @@ namespace EarthSandbox
                 for (int slot=0;slot<Input.Length;slot++)
                 {
                     var state=Input[slot];
-                    Accumulate(in state,slot);
+                    var sum=state.Reuse>0 ? Loads[state.Reuse-1] : Accumulate(in state);
+                    sum.Touched=Count;
+                    if (!Measurement && sum.Force.sqrMagnitude>0 && sum.Reaction.sqrMagnitude>.25f)
+                        Push(sum.At,sum.Reaction*(Dt/Density),Max(1.5f,Pow(state.Volume,.33333f)));
+                    Output[slot]=sum;
                 }
             }
 
@@ -273,7 +302,7 @@ namespace EarthSandbox
                 }
             }
 
-            void Accumulate(in HullState state,int slot)
+            Result Accumulate(in HullState state)
             {
                 Result sum=default;
                 sum.Gap=float.MaxValue;
@@ -298,7 +327,7 @@ namespace EarthSandbox
                         sum.Volume+=v;
                         Displace(p,level,v,scale);
                     }
-                    else
+                    if (state.Forces)
                     {
                         p.y-=(1-f)*.5f*span;
                         Vector3 r=p-state.Centre;
@@ -323,10 +352,8 @@ namespace EarthSandbox
                         sum.Point=new Vector3(p.x,level,p.z);
                     }
                 }
-                sum.Touched=Count;
-                if (!Measurement && sum.Force.sqrMagnitude>0 && sum.Reaction.sqrMagnitude>.25f)
-                    Push(state.Centre,sum.Reaction*(Dt/Density),Max(1.5f,Pow(state.Volume,.33333f)));
-                Output[slot]=sum;
+                sum.At=state.Centre;
+                return sum;
             }
 
             void Deposit(int index,float share)
