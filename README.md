@@ -6,7 +6,7 @@
 
 ## Windows에서 시작하기
 
-**EarthSandbox-Play-Windows-x64.zip**을 새 폴더에 모두 풀고 **EarthSandbox.exe**를 실행하세요. `EarthSandbox_Data`, `MonoBleedingEdge`, `D3D12` 폴더와 DLL은 실행 파일 옆에 두세요. 오른쪽 아래 설정에서 **게임 종료**를 누를 수 있습니다.
+프로젝트에서는 `Builds/EarthSandbox-Play/EarthSandbox.exe`를 실행하세요. ZIP으로 받았다면 새 폴더에 모두 풀고 **EarthSandbox.exe**를 실행하세요. `EarthSandbox_Data`, `MonoBleedingEdge`, `D3D12` 폴더와 DLL은 실행 파일 옆에 두세요. 오른쪽 아래 설정에서 **게임 종료**를 누를 수 있습니다.
 
 실행할 때마다 새 지형이 열립니다. **N**으로 다음 시드로 넘어가거나 **M**에서 시드를 직접 고를 수 있습니다. 예를 들어 1730은 삼각주, 1732는 칼데라, 1733은 군도, 1735는 층상 고원입니다. **R**은 현재 시드를 처음 상태로 되돌립니다. 화면 아래에 표시되는 기본 조작 안내는 첫 입력 후 사라집니다. 오른쪽 아래 설정에서 창 모드와 전체 화면, 해상도, 이동 속도, 감도와 음량을 조절할 수 있습니다. 이 프로젝트의 [성능 시험](docs/PERFORMANCE.md)은 RTX 3060 12GB와 1920×1080을 기준으로 합니다.
 
