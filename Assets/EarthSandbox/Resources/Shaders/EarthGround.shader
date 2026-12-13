@@ -100,7 +100,11 @@ Shader "EarthSandbox/Coastal rock and soil"
             wt /= max(.0001, wt.x+wt.y+wt.z);
             float3 fold = BeddingUV(p,patches);
             float3 stone = TEX(_ESStrata, fold.zy) * wt.x + TEX(_ESStrata, fold.xz)*wt.y + TEX(_ESStrata,fold.xy)*wt.z;
-            float seam = sin(p.y * 2.38 + p.x * .29 + p.z * .14 + irregular * 5.3 + broad*6);
+            float3 alt=BrokenBeds(fold);
+            float blend=BedBlend(p);
+            float3 variation=TEX(_ESStrata,alt.zy)*wt.x+TEX(_ESStrata,alt.xz)*wt.y+TEX(_ESStrata,alt.xy)*wt.z;
+            stone=lerp(stone,variation,blend);
+            float seam=sin(p.y*1.69+p.x*.29+p.z*.14+irregular*5.3+broad*6+2.7*blend);
             stone *= float3(.71,.96,1.25) * (1.04 - .26 * smoothstep(.73,1,seam) * patches);
             stone *= .86 + broad * .45 + .28 * (moss.g-.2);
             float3 joint=0;
@@ -132,6 +136,9 @@ Shader "EarthSandbox/Coastal rock and soil"
             float2 a = TEX(_ESStrataN,fold.zy).xy * 2 - 1;
             float2 b = TEX(_ESStrataN,fold.xz).xy * 2 - 1;
             float2 c = TEX(_ESStrataN,fold.xy).xy * 2 - 1;
+            a=lerp(a,TEX(_ESStrataN,alt.zy).xy*2-1,blend);
+            b=lerp(b,TEX(_ESStrataN,alt.xz).xy*2-1,blend);
+            c=lerp(c,TEX(_ESStrataN,alt.xy).xy*2-1,blend);
             float3 cliffN = float3(0,a.y,a.x)*wt.x + float3(b.x,0,b.y)*wt.y + float3(c.xy,0)*wt.z;
             cliffN+=float3(joint.z*.114,joint.y*.43,joint.z*.33);
             float3 normal = normalize(n + lerp(fineN * .74, cliffN * 1.14, rock));
@@ -218,7 +225,8 @@ Shader "EarthSandbox/Coastal rock and soil"
             lit=AerialClouds(lit,i.rws,i.pos.xy);
             [branch] if (_WorldSpaceCameraPos.y>780)
                 lit=Orbital(normalize(i.rws),_WorldSpaceCameraPos,lit);
-            return float4(lit,1);
+            lit=LayerColour(lit,p,heat.x*1834.53);
+            return float4(DomainLine(lit,p.xz),1);
         }
         ENDHLSL
 

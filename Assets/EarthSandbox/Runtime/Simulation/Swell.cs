@@ -39,7 +39,7 @@ namespace EarthSandbox
         {
             var b=world.Basin;
             if (Basin.Contains(point.x,point.z)) return world.Surface.Sample(b,point);
-            if (point.y>100 || point.z>64) return default;
+            if (point.y>100) return default;
             float2 p=new float2(point.x,point.z);
             float2 edge=clamp(p,-Basin.Radius,Basin.Radius);
             float r=distance(p,edge);

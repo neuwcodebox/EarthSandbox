@@ -327,7 +327,8 @@ Shader "EarthSandbox/Inland and coastal water"
                     // Dilute the silt towards the aerated underside, retaining
                     // the motion of a breaking lip even above a dense plume.
                     float suspended=WaterPath(i.rws,dirt*(.72-.32*saturate(agitation)));
-                    return float4(InWater(water,i.rws,suspended),1);
+                    float3 submerged=LayerColour(InWater(water,i.rws,suspended),p,heat.x*1834.53);
+                    return float4(DomainLine(submerged,p.xz),1);
                 }
 
                 float3 r = reflect(-v, n);
@@ -370,8 +371,10 @@ Shader "EarthSandbox/Inland and coastal water"
                 result += shadow * float3(6.8,6.2,4.9) * shine*(power/1010);
                 [branch] if (_ESDirect.w>0)
                 {
-                    float spec=pow(saturate(dot(r,_ESDirect.xyz)),.29*power);
-                    result+=shadow*_ESDirect.w*(float3(.009,.051,.063)+float3(8.9,8.1,7)*spec);
+                    float3 lightDir;
+                    float flash=FlashAt(p,lightDir);
+                    float spec=pow(saturate(dot(r,lightDir)),.29*power);
+                    result+=flash*(float3(.029,.061,.076)+float3(8.9,6.6,4.9)*spec);
                 }
                 float flow=speed;
                 float foam=pool*saturate(flow*.65-1.15)*smoothstep(.49,.84,turbulence.x);
@@ -403,7 +406,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 result=AerialClouds(result,i.rws,i.pos.xy);
                 [branch] if (_WorldSpaceCameraPos.y>780)
                     result=Orbital(normalize(i.rws),_WorldSpaceCameraPos,result);
-                return float4(result,1);
+                result=LayerColour(result,p,heat.x*1834.53);
+                return float4(DomainLine(result,p.xz),1);
             }
             ENDHLSL
         }

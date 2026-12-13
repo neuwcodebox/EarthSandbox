@@ -53,7 +53,8 @@ Shader "EarthSandbox/Suspended material"
                 float3 plane = normalize(cross(ddy(i.rws),ddx(i.rws)));
                 float sun = SunMask(i.rws,float3(0,1,0),i.pos.xy);
                 float3 ambient = float3(.28,.37,.42) * (.75+.25*sky);
-                float3 light = (float3(.97,.86,.73)+_ESDirect.w*float3(.46,.38,.29))*sun;
+                float3 flashDir;
+                float3 light=float3(.97,.86,.73)*sun+FlashAt(p,flashDir)*float3(.68,.41,.23);
                 float scatter = pow(saturate(dot(-v,_Sunward)),3);
                 if (medium<=1) // spray droplets and entrained air
                 {

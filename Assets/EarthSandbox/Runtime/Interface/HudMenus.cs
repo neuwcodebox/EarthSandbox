@@ -7,39 +7,76 @@ namespace EarthSandbox
     public sealed partial class Hud
     {
         float strength, heading;
-        LensPose? saved;
+        readonly string[] layers={"기본 화면","표면 온도","공기 압력파","지반 진동","수심과 물살","바람"};
+        readonly string[] hints={"자연색으로 보기","가열과 냉각","압축과 팽창","지표의 움직임","깊이와 흐름 방향","풍속과 방향"};
+        readonly string[] scales={"","저온|100 °C|600 °C|고온","팽창|약한 팽창|약한 압축|압축","정지|약함|중간|강함","얕음|2 m|8 m|깊음","잔잔함|5 m/s|12 m/s|강풍"};
+        readonly Color32[] palettes={
+            new(66,146,206,255),new(211,88,174,255),new(255,121,43,255),new(255,246,147,255),
+            new(39,183,251,255),new(96,219,219,255),new(244,177,82,255),new(255,87,42,255),
+            new(82,104,139,255),new(60,221,181,255),new(241,216,73,255),new(251,76,32,255),
+            new(94,236,209,255),new(35,167,200,255),new(57,93,213,255),new(56,46,126,255),
+            new(82,104,139,255),new(70,216,193,255),new(255,206,95,255),new(255,91,53,255)
+        };
+        readonly UnityEngine.UI.Button[] layerKeys=new UnityEngine.UI.Button[6];
+        readonly TextMeshProUGUI[] legendTicks=new TextMeshProUGUI[4];
+        readonly UnityEngine.UI.Image[] bars=new UnityEngine.UI.Image[4];
+        RectTransform legend;
+        TextMeshProUGUI layerName,boundaryState;
+        bool boundary=true;
         Parameter fov;
 
         void BuildViews()
         {
-            var panel=Panel(Page.Views,"관측 시점",272,84,333,493);
-            for (int j=0;j<sites.Length;j++)
+            legend=Box(ui.Root,"Legend",0,-115,452,58,BC);
+            ui.Fill(legend,Ink,13);
+            layerName=ui.Label(legend,"",16,4,111,27,16,Paper,true);
+            ui.Label(legend,"F2  기본 화면",16,28,110,22,13,Subtle);
+            for(int i=0;i<4;i++)
+            {
+                bars[i]=ui.Fill(Box(legend,"Range",128+i*77,14,75,6),Sea,2);
+                legendTicks[i]=ui.Label(legend,"",127+i*77,23,77,26,13,Paper,false,TextAlignmentOptions.Midline);
+            }
+            var panel=Panel(Page.Views,"화면 보기",272,84,350,474);
+            for(int j=0;j<layers.Length;j++)
             {
                 int index=j;
-                var b=ui.Press(panel,sites[j],10,65+j*35,313,34,()=>
-                {
-                    game.Eye.Visit(game.World,(Lookout)index);
-                    Close();
-                });
-                ui.Label(b.transform,sites[j],12,0,200,34,15);
-                ui.Label(b.transform,"F"+(j+2),216,0,84,34,14,Subtle,false,TextAlignmentOptions.MidlineRight);
+                var b=layerKeys[j]=ui.Press(panel,layers[j],12,65+j*47,326,43,()=>SelectLayer(index),Card);
+                ui.Label(b.transform,layers[j],13,0,113,43,16,Paper,true);
+                ui.Label(b.transform,hints[j],131,0,143,43,14,Subtle);
+                ui.Label(b.transform,"F"+(j+2),273,0,39,43,14,Sea,true,TextAlignmentOptions.MidlineRight);
             }
-            ui.Separator(panel,18,386,297,1);
-            ui.Button(panel,"자유",16,399,94,33,()=>Mode(CameraMode.Free));
-            ui.Button(panel,"지상",118,399,94,33,()=>Mode(CameraMode.Walk));
-            ui.Button(panel,"고정",220,399,94,33,()=>Mode(CameraMode.Fixed));
-            var restore=ui.Button(panel,"저장한 곳으로",170,440,145,35,()=>
+            var border=ui.Press(panel,"Boundary",12,355,326,43,()=>
             {
-                if (saved.HasValue) game.Eye.Restore(saved.Value);
-                Close();
-            });
-            restore.interactable=saved.HasValue;
-            ui.Button(panel,"이 시점 저장",16,440,145,35,()=>
+                boundary=!boundary;
+                game.View.ShowBoundary=boundary;
+                boundaryState.text=boundary ? "켜짐" : "꺼짐";
+            },Card);
+            ui.Label(border.transform,"맵 경계선",13,0,136,43,15,Paper,true);
+            boundaryState=ui.Label(border.transform,"켜짐",183,0,129,43,15,Sun,true,TextAlignmentOptions.MidlineRight);
+            ui.Separator(panel,17,408,316,1);
+            ui.Button(panel,"자유",16,422,100,35,()=>Mode(CameraMode.Free));
+            ui.Button(panel,"지상",125,422,100,35,()=>Mode(CameraMode.Walk));
+            ui.Button(panel,"고정",234,422,100,35,()=>Mode(CameraMode.Fixed));
+            SelectLayer(0);
+        }
+
+        void SelectLayer(int index)
+        {
+            game.View.Layer=index;
+            for(int i=0;i<layerKeys.Length;i++) Tint(layerKeys[i],i==index ? Hover : Card);
+            legend.gameObject.SetActive(index!=0);
+            if(index!=0)
             {
-                saved=game.Eye.Pose;
-                restore.interactable=true;
-                Close();
-            });
+                welcome.gameObject.SetActive(false);
+                layerName.text=layers[index];
+                var labels=scales[index].Split('|');
+                for(int i=0;i<4;i++)
+                {
+                    legendTicks[i].text=labels[i];
+                    bars[i].color=palettes[4*(index-1)+i];
+                }
+            }
+            Close();
         }
 
         void Mode(CameraMode mode)
@@ -104,10 +141,10 @@ namespace EarthSandbox
         {
             var box=Panel(Page.Help,"관찰과 조작",0,0,618,563,true);
             string[] commands={"오른쪽 버튼 드래그","W A S D   /   Q E","Shift   /   Ctrl","왼쪽 버튼","휠   /   Shift + 휠","Alt + 휠   /   Alt + 클릭",
-                "Space   /   마침표","[   ]   /   \\","F2 – F10   /   T   /   F11","G   /   F","P   /   I","C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
+                "Space   /   마침표","[   ]   /   \\","Tab   /   F2 – F7","G   /   F   /   T   /   F11","P   /   I","C","B   /   M   /   V","H   /   X   /   Esc","R   /   N"};
             string[] actions={"주변 둘러보기","이동   /   하강·상승","빠르게   /   정밀하게 이동","관찰점 선택 또는 드래그 후 놓아 적용",
                 "도구 크기   /   높이 또는 세기","화각   /   물속의 대상 선택","정지·재개   /   한 단계 진행","시간 감속·가속   /   1배속",
-                "관측점 이동   /   물체 추적   /   천체 추적","지상 걷기   /   카메라 고정","계측점 고정   /   파동과 지층 단면","선택한 곳에 접근   /   수면 위아래 전환","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
+                "보기 메뉴   /   기본·온도·공기파·진동·물·바람","지상   /   고정   /   물체 추적   /   천체 추적","계측점 고정   /   파동과 지층 단면","선택한 곳에 접근   /   수면 위아래 전환","실험 목록   /   세계 생성   /   날씨 전환","화면 숨김   /   유입 중지   /   취소","같은 시드 초기화   /   다음 시드로 생성"};
             for (int i=0;i<commands.Length;i++)
             {
                 ui.Label(box,commands[i],25,68+i*29,210,28,15,Sea,true);

@@ -103,8 +103,6 @@ namespace EarthSandbox
             if (!modal) Eye.ReadInput(Mathf.Min(0.05f, (float)elapsed));
             if (k != null && !modal)
             {
-                for (int i=0; i<= (int)Lookout.Village; ++i)
-                    if (k[(Key)((int)Key.F2+i)].wasPressedThisFrame) Eye.Visit(World,(Lookout)i);
                 if (k.f11Key.wasPressedThisFrame) Eye.ToggleEntry();
                 if (k.gKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Walk ? CameraMode.Free : CameraMode.Walk);
                 if (k.fKey.wasPressedThisFrame) Eye.SetMode(Eye.Mode == CameraMode.Fixed ? CameraMode.Free : CameraMode.Fixed);

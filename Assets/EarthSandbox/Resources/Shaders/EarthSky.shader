@@ -56,7 +56,7 @@ Shader "EarthSandbox/Clouds"
                 c=LowClouds(c,d,eye,i.pos.xy,mu,10200);
             c = lerp(c,float3(.32,.4,.49),saturate(.92*_ESSky.y*(1-.32*d.y)));
             if (eye.y>780) c=Orbital(d,eye,c);
-            else if (_ESDirect.w>.01) c+=float3(.11,.145,.18)*_ESDirect.w*(.028+pow(saturate(dot(d,_ESDirect.xyz)),5));
+            else if (_ESDirect.w>.01) c+=float3(.081,.064,.049)*_ESDirect.w*(pow(saturate(dot(d,normalize(_ESFlash.xyz-_WorldSpaceCameraPos))),5));
             if (_ESView.y > .5) c = lerp(float3(.024,.104,.12),c,float3(.37,.67,.68));
             return float4(c,1);
         }

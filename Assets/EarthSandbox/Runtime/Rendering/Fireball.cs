@@ -41,9 +41,7 @@ namespace EarthSandbox
         readonly Material material;
         readonly GameObject ribbon;
         readonly Camera lens;
-        readonly Light source;
         readonly Vector3 sun;
-        readonly Quaternion day;
         Vector3 eye,right,up,gaze;
         int count;
         public Vector3 Direction { get; private set; }
@@ -52,8 +50,6 @@ namespace EarthSandbox
         public Fireball(Camera camera,Light light)
         {
             lens=camera;
-            source=light;
-            day=light.transform.rotation;
             sun=-light.transform.forward;
             mesh=new Mesh { name="Atmospheric trail" };
             mesh.MarkDynamic();
@@ -85,7 +81,6 @@ namespace EarthSandbox
             if (points.IsCreated) points.Dispose();
             if (parcels.IsCreated) parcels.Dispose();
             if (drawn.IsCreated) drawn.Dispose();
-            if (source) source.transform.rotation=day;
             Object.Destroy(mesh);
             Object.Destroy(material);
             Object.Destroy(ribbon);
@@ -227,6 +222,7 @@ namespace EarthSandbox
             var entry=w.Entry;
             float light=0;
             Vector3 ray=sun;
+            float span=1;
             for (int i=0;i<entry.Path.Active.Count;i++)
             {
                 var f=entry.Path.Active[i];
@@ -238,6 +234,7 @@ namespace EarthSandbox
                 {
                     light=intensity;
                     ray=at;
+                    span=Max(120,at.magnitude);
                 }
             }
             if (entry.LightEnd>w.ScreenTime && w.ScreenTime>=entry.LightStart)
@@ -246,15 +243,16 @@ namespace EarthSandbox
                 if (power>light)
                 {
                     light=power;
-                    ray=entry.LightAt+Vector3.up*27;
+                    float radius=entry.Strikes.Count>0 ? entry.Strikes[^1].Radius : 4;
+                    span=Max(8,radius*2.72f);
+                    ray=entry.LightAt+Vector3.up*Max(.6f,radius*.4f);
                 }
             }
-            ray.y=Max(ray.y,ray.magnitude*.136f);
+            // The directional light and its shadow map always belong to the sun.
             Radiance=light;
-            Direction=Vector3.Slerp(sun,ray.normalized,SmoothStep(0,1,Clamp01(light*1.28f)));
-            if (light>0) source.transform.rotation=Quaternion.LookRotation(-Direction,Vector3.forward);
-            else if (source.transform.rotation!=day) source.transform.rotation=day;
-            Shader.SetGlobalVector("_ESDirect",new Vector4(Direction.x,Direction.y,Direction.z,light));
+            Direction=sun;
+            Shader.SetGlobalVector("_ESDirect",new Vector4(sun.x,sun.y,sun.z,light));
+            Shader.SetGlobalVector("_ESFlash",new Vector4(ray.x,ray.y,ray.z,span*span));
         }
 
         public void Draw(Experiment w,bool prime)

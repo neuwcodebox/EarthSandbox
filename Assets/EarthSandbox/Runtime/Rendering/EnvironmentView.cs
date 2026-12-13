@@ -20,7 +20,11 @@ namespace EarthSandbox
         public Vector3 Illumination => fireball.Direction;
         public float Glow => fireball.Radiance;
         readonly Understory herbs;
-        Texture2D movement;
+        public bool ShowBoundary { get; set; } = true;
+        public int Layer { get; set; }
+        Texture2D movement,pressure;
+        int pressureGeneration;
+        long pressureTick=-1;
         int motionGeneration;
         long lastMotion=-1;
         public int Quads => traces.Quads;
@@ -105,6 +109,18 @@ namespace EarthSandbox
             world.Land.Upload();
             world.Thermal.Upload();
             bool active=world.Waves.Active;
+            Shader.SetGlobalVector("_ESLayers",new Vector4(Layer,ShowBoundary ? 1 : 0,world.Weather.State.AirK-273.15f,0));
+            if (Layer==2 && active && (pressureTick!=world.Tick || pressureGeneration!=world.Generation))
+            {
+                var air=world.Waves.Air;
+                if (!pressure) pressure=new Texture2D(air.N,air.N,TextureFormat.RFloat,false,true)
+                    { name="Surface air pressure", wrapMode=TextureWrapMode.Clamp };
+                pressure.SetPixelData(air.Value,0);
+                pressure.Apply(false,false);
+                Shader.SetGlobalTexture("_ESPressure",pressure);
+                pressureTick=world.Tick;
+                pressureGeneration=world.Generation;
+            }
             Shader.SetGlobalFloat("_ESShaking",active ? 1 : 0);
             if (active && (lastMotion!=world.Tick || motionGeneration!=world.Generation))
             {
@@ -143,6 +159,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (movement) Object.Destroy(movement);
+            if (pressure) Object.Destroy(pressure);
             herbs.Dispose();
             fireball.Dispose();
             condensation.Dispose();

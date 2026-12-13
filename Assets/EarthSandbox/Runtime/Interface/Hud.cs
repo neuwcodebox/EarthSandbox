@@ -19,7 +19,6 @@ namespace EarthSandbox
         readonly UnityEngine.UI.Button[] choices;
         readonly TextMeshProUGUI[] names;
         readonly Glyph[] icons;
-        readonly string[] sites={"유역 전경","절벽","부두","수중","소나무 숲","호수 유출구","하구와 바다","상공","강가 취락"};
         readonly Parameter[] weather=new Parameter[4];
         readonly Color[] toolColours={Sea,Sea,Sun,Sun,Sun,Sun,Sun,Sea,Sea,Sea,Sun,Sea,Sun,Sun,Sun};
         Tool selected=(Tool)(-1);
@@ -42,7 +41,7 @@ namespace EarthSandbox
             ui.Icon(home.transform,Mark.Down,201,13,18,Subtle);
 
             var controls=ui.Panel(ui.Root,"Explore",271,20,440,54);
-            MenuKey(controls,"시점",Mark.Compass,6,Page.Views);
+            MenuKey(controls,"보기",Mark.Compass,6,Page.Views);
             MenuKey(controls,"날씨",Mark.Weather,96,Page.Weather);
             MenuKey(controls,"실험",Mark.Lab,186,Page.Examples);
             var meter=ui.Press(controls,"계측",276,6,84,42,()=>{ Close(); ShowMeters(!showingMeters); });
@@ -209,6 +208,8 @@ namespace EarthSandbox
                     game.Eye.Approach(game.World,game.Input.Selection);
                 if (keyboard.hKey.wasPressedThisFrame) SetVisible(!Visible);
                 if (keyboard.tabKey.wasPressedThisFrame) Toggle(Page.Views);
+                for (int i=0;i<layers.Length;i++)
+                    if (keyboard[(Key)((int)Key.F2+i)].wasPressedThisFrame) SelectLayer(i);
                 if (keyboard.mKey.wasPressedThisFrame) Toggle(Page.World);
                 if (keyboard.xKey.wasPressedThisFrame) game.World.Actions.StopSources();
                 if (keyboard.tKey.wasPressedThisFrame) Track();
@@ -227,6 +228,7 @@ namespace EarthSandbox
                 welcome.gameObject.SetActive(false);
             }
             game.Input.Hidden=!visible;
+            game.View.ShowBoundary=visible && boundary;
             ui.Root.gameObject.SetActive(visible);
         }
 

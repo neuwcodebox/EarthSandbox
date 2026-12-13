@@ -185,6 +185,15 @@ namespace EarthSandbox
             Require(!a.Overlaps(b),first+" overlaps "+second);
         }
 
+        // Frame the subject for input and layout probes without exposing
+        // fixed tourist stops as player shortcuts.
+        IEnumerator StageLens(Lookout site)
+        {
+            game.Eye.Visit(game.World,site);
+            yield return null;
+            yield return null;
+        }
+
         IEnumerator DisplayTrial()
         {
             Note($"desktop={Display.main.systemWidth}x{Display.main.systemHeight} fullscreen={Screen.fullScreen} path={Application.persistentDataPath}");
@@ -217,7 +226,7 @@ namespace EarthSandbox
             yield return Shot("Help");
             yield return Tap(Key.Escape);
             Require(!game.Hud.Modal,"Help modal");
-            yield return Tap(Key.F5);
+            yield return StageLens(Lookout.Below);
             Fit("Lens","Tools");
             yield return Shot("Swim");
         }
@@ -250,10 +259,10 @@ namespace EarthSandbox
             yield return Tap(Key.Escape);
             yield return Shot("Restart");
             Require(game.Hud.Visible,"Restore HUD");
-            yield return Tap(Key.F5);
+            yield return StageLens(Lookout.Below);
             Fit("Lens","Tools");
             yield return Shot("Lens");
-            yield return Tap(Key.F4);
+            yield return StageLens(Lookout.Pier);
             yield return Press("Tools/Inspect");
             yield return Click(new Vector2(Screen.width*.5f,Screen.height*.5f));
             yield return Tap(Key.P);
@@ -288,12 +297,23 @@ namespace EarthSandbox
             yield return RunFor(40);
             var w=game.World;
             Require(w!=first && game.Options.Seed==4283 && w.Basin.Lake!=first.Basin.Lake,"Generate failed");
-            foreach (var key in new[]{Key.F9,Key.F3,Key.F4,Key.F5,Key.F7,Key.F10,Key.F8})
+            var pose=game.Eye.Position;
+            yield return Tap(Key.Tab);
+            yield return Shot("Layers");
+            yield return Press("Views/표면 온도");
+            Require(game.View.Layer==1,"Temperature menu");
+            for (int i=2;i<=5;i++)
             {
-                yield return Tap(key);
-                yield return Shot(key.ToString());
-                if (key==Key.F5) Require(game.View.Submerged,"Below");
+                yield return Tap((Key)((int)Key.F2+i));
+                Require(game.View.Layer==i && game.Eye.Position==pose,"Layer without camera teleport");
+                yield return Shot("Layer"+i);
             }
+            yield return Tap(Key.Tab);
+            yield return Press("Views/Boundary");
+            Require(!game.View.ShowBoundary,"Boundary disabled");
+            yield return Press("Views/Boundary");
+            yield return Tap(Key.F2);
+            Require(game.View.Layer==0 && game.View.ShowBoundary,"Return to natural view");
             yield return Tap(Key.F);
             var eye=game.Eye.Position;
             yield return Tap(Key.W);
@@ -353,7 +373,7 @@ namespace EarthSandbox
             yield return Shot("After");
             Note($"stone={stone.Position:F3} timber={logBody.Position:F3} entries={Count(Occurrence.Entry)} bed={Count(Occurrence.BedHit)}");
             Require(Count(Occurrence.Entry)>=2 && stone.Position.y+3<logBody.Position.y && Count(Occurrence.BedHit)>0,"Immersion");
-            yield return Tap(Key.F7);
+            yield return StageLens(Lookout.Outlet);
             var c=b.Outlet;
             float level=b.Height(c.x,c.z);
             var across=new Vector3(1,0,-(b.Shape.Channel(c.z+2)-b.Shape.Channel(c.z-2))*.25f).normalized;
@@ -368,7 +388,7 @@ namespace EarthSandbox
             Note($"dam={level:F3}..{crest:F3}..{cut:F3} current={b.Sample(c).Current:F3}");
             Require(crest>level+1 && cut<crest-1,"Sweep did not change the outlet");
             yield return Shot("Gate");
-            yield return Tap(Key.F3);
+            yield return StageLens(Lookout.Cliff);
             var rock=w.Pieces.Headstone;
             var a=rock.Position-Vector3.up*(rock.Size.y*.5f)+Vector3.right*1.38f;
             yield return Point(Tool.Dig,a);
@@ -383,7 +403,7 @@ namespace EarthSandbox
             var before=Count(Occurrence.Release)+Count(Occurrence.Break);
             yield return RunFor(72);
             yield return Shot("Pier");
-            yield return Tap(Key.F5);
+            yield return StageLens(Lookout.Below);
             yield return RunFor(84);
             yield return Shot("Piles");
             Note($"supports={before}..{Count(Occurrence.Release)+Count(Occurrence.Break)} pier={w.Pieces.PierEnd.Position:F3}");
@@ -569,7 +589,7 @@ namespace EarthSandbox
             var eye=game.Eye;
             var lake=w.Basin.Lake;
             var field=game.Sounds.Field;
-            yield return Tap(Key.F4);
+            yield return StageLens(Lookout.Pier);
             yield return Tap(Key.G);
             Require(eye.Mode==CameraMode.Walk,"Ground camera");
             yield return Shot("Walk");
@@ -718,7 +738,7 @@ namespace EarthSandbox
         IEnumerator Materials()
         {
             yield return RunFor(48);
-            yield return Tap(Key.F4);
+            yield return StageLens(Lookout.Pier);
             var w=game.World;
             var p=w.Pieces.PierEnd.Position;
             yield return Point(Tool.Wind,p,p+Vector3.forward*3);
@@ -837,7 +857,7 @@ namespace EarthSandbox
             Require(!game.View.Submerged && original.Tick==end,"Back above the selection");
             yield return RunFor(54);
             Require(original.Tick>end && game.World==original && game.Clock.Speed==1,"Resume in place");
-            yield return Tap(Key.F7);
+            yield return StageLens(Lookout.Outlet);
             yield return Point(Tool.Dig,game.World.Basin.Outlet);
             yield return Tap(Key.Period);
             Require(Count(Occurrence.Excavate)>0,"Cannot edit at current time");

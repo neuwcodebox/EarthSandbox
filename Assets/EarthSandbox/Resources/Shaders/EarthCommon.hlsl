@@ -19,7 +19,18 @@ float MeanWaterLevel(float z)
     return _ESBasin.x*smoothstep(_ESBasin.y,_ESBasin.z,z);
 }
 float3 _Sunward;
-float4 _ESDirect; // dominant light direction and entry radiance
+float4 _ESDirect; // fixed sunlight direction, independent flash strength
+float4 _ESFlash;  // emitting position, square of visual falloff length
+float4 _ESLayers;
+Texture2D<float> _ESPressure;
+
+float FlashAt(float3 p,out float3 direction)
+{
+    float3 delta=_ESFlash.xyz-p;
+    float d2=max(.01,dot(delta,delta));
+    direction=delta*rsqrt(d2);
+    return _ESDirect.w*_ESFlash.w/(_ESFlash.w+d2);
+}
 float4 _ESCloud; // advected offset, cloud cover, precipitation
 float4 _ESShower; // horizontal source, radius, strength
 float4 _ESFall; // displacement until impact, surface height, local cloud base
@@ -138,6 +149,100 @@ float4 SurfaceAt(float2 p)
     return _ESOptics.SampleLevel(sampler_ESWater,BasinUV(p),0);
 }
 
+// Keep the line at least a pixel wide in an aerial view. The short ticks
+// point inwards and remain registered to the live shoreline as it changes.
+float3 DomainLine(float3 rgb,float2 p)
+{
+    if (_ESLayers.y<.5) return rgb;
+    float2 q=abs(p);
+    float e=_ESDomain.x-max(q.x,q.y);
+    float pixel=clamp(fwidth(e),.045,2.1);
+    float w=.106+.66*pixel;
+    float along=q.x>q.y ? p.y : p.x;
+    float dash=abs(frac(along/16+.5)-.5)*16;
+    float path=1-smoothstep(w,w+pixel,abs(e));
+    float tick=(1-smoothstep(w*.8,w+pixel,dash))*smoothstep(0,w,e)*(1-smoothstep(w+1,w+2.7,e));
+    float ink=max(path,.83*tick);
+    float fade=1-smoothstep(790,1510,_WorldSpaceCameraPos.y);
+    float rim=1-smoothstep(w+pixel,w*2.6+pixel*2,abs(e));
+    rgb*=1-.33*rim*fade;
+    return lerp(rgb,float3(1.51,.78,.192),.88*ink*fade);
+}
+
+float FlowGlyph(float2 p,float2 velocity,float spacing)
+{
+    float speed=length(velocity);
+    float2 v=velocity/max(.001,speed);
+    float2 local=frac(p/spacing+.5)-.5;
+    float2 q=float2(dot(local,v),dot(local,float2(-v.y,v.x)));
+    float tip=.216+.043*sin(6.28*frac(_ESView.x*.45));
+    float stem=max(abs(q.y)-.022,abs(q.x+.037)-.213);
+    float arrow=max(abs(abs(q.y)-.72*(tip-q.x))-.028,abs(q.x-tip+.088)-.088);
+    float aa=clamp(length(fwidth(p))*.6/spacing,.009,.15);
+    return (1-smoothstep(-aa,aa,min(stem,arrow)))*smoothstep(.025,.34,speed);
+}
+
+// Physical fields are sampled at the same world coordinates as the geometry.
+// The extra pressure texture is only uploaded while its layer is visible.
+float3 LayerColour(float3 lit,float3 p,float temperature)
+{
+    int layer=(int)_ESLayers.x;
+    if (layer==0) return lit;
+    float2 xz=p.xz;
+    float y=dot(lit,float3(.24,.68,.08));
+    float3 base=float3(.074,.108,.148)*(.42+saturate(y*1.7))+.119*lit;
+    if(max(abs(p.x),abs(p.z))>_ESDomain.x) return base*.57;
+    float3 c=base;
+    if(layer==1)
+    {
+        float t=temperature>0 ? temperature : max(0,_ESLayers.z-.006*p.y);
+        c=lerp(float3(.03,.111,.22),float3(.57,.047,.266),smoothstep(18,112,t));
+        c=lerp(c,float3(1.86,.233,.026),smoothstep(105,610,t));
+        c=lerp(c,float3(3.3,2.2,.53),smoothstep(610,1380,t));
+    }
+    else if(layer==2)
+    {
+        float a=0;
+        if(_ESShaking>.5) a=_ESPressure.SampleLevel(sampler_ESMotion,xz/_ESDomain.z+.5,0);
+        float amount=saturate(log2(1+abs(a)*.8)*.131);
+        c=a>=0 ? lerp(float3(.93,.49,.072),float3(2.08,.087,.008),amount)
+               : lerp(float3(.042,.78,.64),float3(.012,.36,1.82),amount);
+        c=lerp(base,c,sqrt(amount));
+    }
+    else if(layer==3)
+    {
+        float v=saturate(log2(1+length(MotionAt(xz).xyz)*880)*.169);
+        c=lerp(base,float3(.023,.78,.53),smoothstep(0,.29,v));
+        c=lerp(c,float3(1.3,.92,.04),smoothstep(.29,.67,v));
+        c=lerp(c,float3(2.3,.084,.019),smoothstep(.67,1,v));
+    }
+    else
+    {
+        bool flow=layer==4;
+        float4 water=WaterAt(xz);
+        if(flow && water.y<.028) return base;
+        float spacing=distance(_WorldSpaceCameraPos,p)>153 ? 24 : 8;
+        float2 centre=floor(xz/spacing+.5)*spacing;
+        float2 velocity=flow ? WaterAt(centre).zw : AirAt(centre).xy;
+        if(flow)
+        {
+            float depth=water.y;
+            c=lerp(float3(.11,.99,.78),float3(.026,.398,.65),smoothstep(0,2,depth));
+            c=lerp(c,float3(.041,.095,.55),smoothstep(2,8,depth));
+            c=lerp(c,float3(.049,.019,.218),smoothstep(8,17,depth));
+        }
+        else
+        {
+            float speed=length(AirAt(xz).xy);
+            c=lerp(base,float3(.038,.74,.59),smoothstep(0,5,speed));
+            c=lerp(c,float3(1.5,.78,.19),smoothstep(5,12,speed));
+            c=lerp(c,float3(2,.136,.02),smoothstep(12,23,speed));
+        }
+        c=lerp(c,float3(1.65,1.76,1.83),FlowGlyph(xz,velocity,spacing));
+    }
+    return c*(.62+.62*saturate(y*1.82))+.18*base;
+}
+
 // The thin end of a sediment plume is still optically important. Steepen
 // the response of dilute water without making the dense core fully opaque.
 float SuspendedMineral(float packed, float height)
@@ -201,9 +306,24 @@ float Noise(float2 p)
 // these coordinates in the frame in which its rock was formed.
 float3 BeddingUV(float3 p,float patches)
 {
-    float3 fold=p*float3(.107,.168,.107);
-    fold.y+=p.x*.013+p.z*.008+.093*patches;
+    // Warp the two coordinates together in formation space, including the
+    // vertical axis. A rotated second outcrop breaks up distinctive repeats.
+    float2 pos=p.xz+float2(.78,-.62)*p.y;
+    float3 bend=CloudNoise(pos*.016,.82)-.5;
+    float3 seam=CloudNoise(pos*.048,1.18)-.5;
+    float3 fold=p*float3(.092,.131,.092)+.52*bend+.115*seam;
+    fold.y+=p.x*.013+p.z*.008+.059*patches;
     return fold;
+}
+
+float3 BrokenBeds(float3 uv)
+{
+    return float3(.78*uv.x+.23*uv.y, .68*uv.y-.17*uv.x+.216*uv.z, .81*uv.z-.25*uv.y)+.369;
+}
+float BedBlend(float3 p)
+{
+    float2 face=float2(p.x+.68*p.z,p.y+.17*p.z-.13*p.x);
+    return smoothstep(.23,.76,Noise(face*.119)+.37*(Noise(face*.32)-.5));
 }
 
 float3 Joints(float3 p,float rangeToEye)
@@ -260,11 +380,16 @@ float3 SurfaceLight(float3 albedo, float3 n, float3 baseNormal, float3 relativeW
     indirect *= (1-.14*_ESCloud.w)*(1+.43*shade);
     indirect += float3(.048,.055,.061)*shade*ssao;
     float3 direct = float3(1.76,1.48,1.14) * shadow * lerp(.7,1,ssao);
-    direct+=_ESDirect.w*float3(1.75,1.61,1.42)*shadow;
-    indirect+=_ESDirect.w*float3(.031,.042,.061)*ssao;
     float shine = pow(saturate(dot(n, halfDir)), lerp(18, 100, wet));
     float3 c = albedo * (indirect + ndl * direct) + shine * lerp(.009,.22,wet) * ndl * direct;
     c+=float3(.0061,.0071,.0078)*shade*ssao*lerp(.35,1,ao);
+    [branch] if (_ESDirect.w>0)
+    {
+        float3 dir;
+        float intensity=FlashAt(w,dir);
+        float facing=saturate(dot(n,dir));
+        c+=intensity*float3(2.6,1.64,.98)*(albedo+.02)*(.09+facing)*lerp(.42,1,ssao);
+    }
     [branch] if (_ESGlowCount>0)
         c+=FireLight(w,n)*(albedo+.009+.041*wet);
     if (_ESView.y > .5)

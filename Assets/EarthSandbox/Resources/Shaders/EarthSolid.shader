@@ -189,6 +189,12 @@ Shader "EarthSandbox/Jointed rock and wood"
                     float3 rock=TEX(_ESStrata,fold.zy)*wt.x+TEX(_ESStrata,fold.xz)*wt.y+TEX(_ESStrata,fold.xy)*wt.z;
                     float2 la=TEX(_ESStrataN,fold.zy).xy*2-1,lb=TEX(_ESStrataN,fold.xz).xy*2-1;
                     float2 lc=TEX(_ESStrataN,fold.xy).xy*2-1;
+                    float3 alt=BrokenBeds(fold);
+                    float blend=BedBlend(geo);
+                    rock=lerp(rock,TEX(_ESStrata,alt.zy)*wt.x+TEX(_ESStrata,alt.xz)*wt.y+TEX(_ESStrata,alt.xy)*wt.z,blend);
+                    la=lerp(la,TEX(_ESStrataN,alt.zy).xy*2-1,blend);
+                    lb=lerp(lb,TEX(_ESStrataN,alt.xz).xy*2-1,blend);
+                    lc=lerp(lc,TEX(_ESStrataN,alt.xy).xy*2-1,blend);
                     float3 relief=float3(0,la.y,la.x)*wt.x+float3(lb.x,0,lb.y)*wt.y+float3(lc,0)*wt.z;
                     float3 joint=Joints(geo,length(i.rws));
                     float share=smoothstep(.4,2.4,_ESDetail.w);
@@ -397,7 +403,7 @@ Shader "EarthSandbox/Jointed rock and wood"
                 lit+=ThermalGlow(localK)*emissivity;
             }
             lit=AerialClouds(lit,i.rws,i.pos.xy);
-            return float4(lit,1);
+            return float4(LayerColour(lit,world,_ESSize.w-273.15),1);
         }
         ENDHLSL
 
