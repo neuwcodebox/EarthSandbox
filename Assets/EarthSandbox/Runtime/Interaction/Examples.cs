@@ -24,7 +24,7 @@ namespace EarthSandbox
                     var block=w.Pieces.Headstone;
                     var basePoint=block.Origin-Vector3.up*block.Size.y*.5f;
                     input.Submit(new Intervention(Tool.Dig,basePoint+Vector3.right*(block.Size.x*.206f),
-                        block.Size.x*.468f,block.Size.y*.644f));
+                        block.Size.x*.468f,block.Size.y*.724f));
                     break;
                 case Example.Immersion:
                     game.Eye.SetView(b.Lake+new Vector3(-2,2,-9),b.Lake+new Vector3(0,1.52f,0),49);
