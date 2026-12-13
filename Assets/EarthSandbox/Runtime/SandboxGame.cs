@@ -89,6 +89,7 @@ namespace EarthSandbox
             else World.Motion.Reset();
             World.Step(tick);
             Eye.Constrain(World);
+            Eye.Sense(World);
             World.Costs?.Mark(Stage.Camera);
         }
 
@@ -125,6 +126,7 @@ namespace EarthSandbox
                 if (k.spaceKey.wasPressedThisFrame) TogglePause();
                 if (k.periodKey.wasPressedThisFrame) AdvanceOne();
             }
+            Eye.Present(World.Motion.Back);
             if (!modal) Input.Read(!Application.isFocused || Hud.PointerBlocked);
             else if (Input.Dragging) Input.Cancel();
             World.Costs?.Begin();
@@ -134,6 +136,7 @@ namespace EarthSandbox
             World.Costs?.Mark(Stage.Materials);
             World.Motion.Show(World,Clock.DisplayBack);
             Eye.Constrain(World,true);
+            Eye.Present(World.Motion.Back);
             World.Surface.Prepare(World.Tick,World.Motion.Back);
             World.Costs?.Mark(Stage.Surface);
             try
@@ -143,7 +146,8 @@ namespace EarthSandbox
             }
             finally { World.Surface.Commit(); }
             World.Costs?.Mark(Stage.Surface);
-            Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
+            Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed,
+                Eye.Rumble(World.Motion.Back));
             World.Costs?.Mark(Stage.Listener);
             View.Present(World, Eye.Position);
             World.Costs?.Mark(Stage.GroundCover);

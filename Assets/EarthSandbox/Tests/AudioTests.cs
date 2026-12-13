@@ -23,6 +23,33 @@ namespace EarthSandbox.Tests
         static Cue Hit(int epoch) => new Cue
             { Epoch=epoch,Sample=Sound.Low,Pitch=1,Volume=1,Brightness=1,Pan=.91f };
 
+        [Test]
+        public void LocalTremorFollowsEffectsAndStopsWhenPaused()
+        {
+            var bus=new AudioBus(sounds);
+            float[] pcm=new float[2048];
+            var mix=Run(1);
+            float Peak()
+            {
+                bus.Publish(mix);
+                bus.Render(pcm,2,48000);
+                float peak=0;
+                foreach (float value in pcm) peak=Math.Max(peak,Math.Abs(value));
+                return peak;
+            }
+            Assert.Zero(Peak());
+            mix.Tremor=1;
+            mix.Impacts=0;
+            Assert.Zero(Peak());
+            mix.Impacts=1;
+            Assert.Greater(Peak(),.02f);
+            mix.Speed=0;
+            mix.Epoch++;
+            Assert.Zero(Peak());
+            mix=Run(3);
+            Assert.Zero(Peak());
+        }
+
         [TestCase(44100)]
         [TestCase(48000)]
         public void BurstOfContactsStaysOnSourceSideAndWithinOutputRange(int rate)

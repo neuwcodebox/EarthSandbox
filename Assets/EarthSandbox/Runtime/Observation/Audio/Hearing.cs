@@ -49,7 +49,7 @@ namespace EarthSandbox
             bus.Publish(new MixFrame { Epoch=++epoch });
         }
 
-        public void Listen(Experiment w,Vector3 ear,Vector3 right,float rate)
+        public void Listen(Experiment w,Vector3 ear,Vector3 right,float rate,float rumble=0)
         {
             bool seek=w!=world || w.Tick<last;
             if (seek)
@@ -119,6 +119,7 @@ namespace EarthSandbox
             frame.Speed=rate;
             frame.Ambient=Background;
             frame.Impacts=Effects;
+            frame.Tremor=rumble*.93f;
             frame.Water=underwater ? 1 : 0;
             frame.When=now;
             bus.Publish(frame);
@@ -180,7 +181,6 @@ namespace EarthSandbox
                 case Occurrence.Entry: voice=Sound.Plunge;gain*=1.16f;break;
                 case Occurrence.Exit:
                 case Occurrence.Wash: voice=Sound.Spread;gain*=.37f;break;
-                case Occurrence.Slip: voice=Sound.Low;gain*=1.23f;break;
                 case Occurrence.AirFlash:
                 case Occurrence.Strike: voice=Sound.Clap;gain*=1.27f;break;
                 // Passage samples drive the air field every six steps. Only
@@ -273,7 +273,7 @@ namespace EarthSandbox
             float distance=delta.magnitude+path.Travelled;
             bool airburst=e.Kind==Occurrence.Flash;
             float range=airburst ? 710+Pow(e.Energy,.28f) : (e.Kind==Occurrence.Strike || e.Kind==Occurrence.AirFlash) ? 435 :
-                e.Kind==Occurrence.Slip ? 128 : 9+Min(49,Sqrt(e.Energy)*.037f);
+                9+Min(49,Sqrt(e.Energy)*.037f);
             float gain=path.Weight/(1+distance/range);
             if (gain<.005f) return;
             float high=1/(1+distance*.014f);

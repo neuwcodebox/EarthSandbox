@@ -113,8 +113,8 @@ namespace EarthSandbox
                     fieldValue.SetText("{0:0.0} Pa",Mathf.Abs(air)<.05f ? 0 : air);
                     break;
                 case 3:
-                    fieldLabel.text="지반 속도";
-                    fieldValue.SetText("{0:0.000} m/s",w.Waves.Ground.Sample(p.x,p.z));
+                    fieldLabel.text="P파 · S파 (m/s)";
+                    fieldValue.SetText("{0:0.00}  /  {1:0.00}",w.Waves.Ground.Sample(p.x,p.z),w.Waves.Shear.Sample(p.x,p.z));
                     break;
                 case 4:
                     var column=w.Basin.Sample(p);
@@ -250,19 +250,21 @@ namespace EarthSandbox
         {
             var box=Panel(Page.Settings,"환경 설정",0,0,388,625,true);
             var eye=game.Eye;
-            fov=new Parameter(ui,box,24,72,340);
+            fov=new Parameter(ui,box,24,64,340);
             fov.Bind("수직 화각","°",16,95,eye.Lens.fieldOfView,v=>eye.Lens.fieldOfView=v);
-            var movement=new Parameter(ui,box,24,129,340);
+            var movement=new Parameter(ui,box,24,113,340);
             movement.Bind("이동 속도","배",.25f,3,1,v=>eye.MoveScale=v);
-            var turn=new Parameter(ui,box,24,186,340);
+            var turn=new Parameter(ui,box,24,162,340);
             turn.Bind("감도","배",.12f,2.5f,eye.Sensitivity,v=>eye.Sensitivity=v);
             var sound=game.Sounds.Field;
-            var volume=new Parameter(ui,box,24,243,340);
+            var volume=new Parameter(ui,box,24,211,340);
             volume.Bind("전체 음량","%",0,1,sound.Master,v=>sound.Master=v);
-            var background=new Parameter(ui,box,24,300,340);
+            var background=new Parameter(ui,box,24,260,340);
             background.Bind("주변음","%",0,1,sound.Background,v=>sound.Background=v);
-            var impacts=new Parameter(ui,box,24,357,340);
-            impacts.Bind("충돌·파손음","%",0,1,sound.Effects,v=>sound.Effects=v);
+            var impacts=new Parameter(ui,box,24,309,340);
+            impacts.Bind("충돌·파손·지진음","%",0,1,sound.Effects,v=>sound.Effects=v);
+            var shake=new Parameter(ui,box,24,358,340);
+            shake.Bind("화면 흔들림","%",0,1,eye.ShakeScale,v=>eye.ShakeScale=v);
             displayInfo=ui.Label(box,"",24,413,201,35,16,Sea,true);
             var mode=ui.Button(box,"화면 전환",230,412,135,36,()=>Resolution(Screen.height,true));
             mode.interactable=!Application.isEditor;

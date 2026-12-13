@@ -7,7 +7,7 @@ namespace EarthSandbox
     {
         public int Epoch;
         public float When,Volume,Impacts,Ambient,Speed,Water;
-        public float Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Dive,Roof;
+        public float Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Dive,Roof,Tremor;
         public float FlowPan,FirePan;
 
         public readonly float Level(Sound loop) => loop switch
@@ -138,7 +138,9 @@ namespace EarthSandbox
                 var sound=(Sound)j;
                 var signal=bank[sound];
                 float gain=weight[j];
-                float desired=frame.Ambient*frame.Level(sound);
+                bool local=sound==Sound.Tremor;
+                float desired=local ? frame.Tremor*frame.Impacts : frame.Ambient*frame.Level(sound);
+                float slew=local ? .0028f : .00021f;
                 if (desired<.00001f && gain<.00001f) continue;
                 float distance=frame.Pan(sound);
                 float left=1-.57f*distance,right=1+.57f*distance;
@@ -149,7 +151,7 @@ namespace EarthSandbox
                     double other=time+separation;
                     if (other>=signal.Length) other-=signal.Length;
                     float a=Sample(signal,time),b=Sample(signal,other);
-                    gain+=(desired-gain)*.00021f;
+                    gain+=(desired-gain)*slew;
                     dst[i]+=gain*left*(a+.35f*b);
                     if (channels>1) dst[i+1]+=gain*right*(b+.35f*a);
                     time+=step;

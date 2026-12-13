@@ -26,7 +26,62 @@ namespace EarthSandbox
         public Vector3 Position => Lens.transform.position;
         public CameraMode Mode { get; private set; }
         public Piece Following { get; private set; }
-        public LensPose Pose => new LensPose(Position, Lens.transform.forward, Lens.fieldOfView);
+        Quaternion Heading => Quaternion.Euler(pitch,yaw,0);
+        public LensPose Pose => new LensPose(Position, Heading*Vector3.forward, Lens.fieldOfView);
+        public float ShakeScale { get; set; } = 1;
+        Vector3 tilt,lastTilt,velocityTilt;
+        float rumble,lastRumble;
+        internal float Rumble(float back) => Mathf.Lerp(rumble,lastRumble,back);
+        internal Vector3 Offset(float back) => Vector3.Lerp(tilt,lastTilt,back)*ShakeScale;
+
+        // Sample at the physics rate, even when several ticks land in one
+        // frame. Only the displayed lens moves. Navigation never integrates it.
+        internal void Sense(Experiment world)
+        {
+            lastTilt=tilt;
+            lastRumble=rumble;
+            var at=Position;
+            var waves=world.Waves;
+            float p=0,s=0;
+            if (waves.Active && Basin.Contains(at.x,at.z))
+            {
+                float height=Mathf.Max(0,at.y-world.Basin.Height(at.x,at.z)-2);
+                float coupling=1/(1+.024f*height*height);
+                p=waves.Ground.Sample(at.x,at.z)*coupling;
+                s=waves.Shear.Sample(at.x,at.z)*coupling;
+            }
+            float energy=Mathf.Max(0,Mathf.Sqrt(p*p+s*s)-.003f);
+            rumble=Mathf.Max(rumble*.86f,energy/(.21f+energy));
+            var ground=new Vector3(-p*2.9f+s*.44f,s*2.1f,-s*1.7f);
+            var kick=AirKick(world,world.Entry.Strikes,at)+AirKick(world,world.Entry.Blooms,at);
+            var target=Vector3.ClampMagnitude(ground+kick,2.25f);
+            velocityTilt=velocityTilt*.57f+(target-tilt)*.36f;
+            tilt=Vector3.ClampMagnitude(tilt+velocityTilt,2.8f);
+            if (tilt.sqrMagnitude+velocityTilt.sqrMagnitude<1e-9f) tilt=velocityTilt=default;
+            if (rumble<.0001f) rumble=0;
+        }
+
+        Vector3 AirKick(Experiment world,System.Collections.Generic.IReadOnlyList<Signal> sources,Vector3 at)
+        {
+            Vector3 sum=default;
+            for (int i=sources.Count-1;i>=0;i--)
+            {
+                var e=sources[i];
+                if (e.Depth>.02f && e.At.y<e.Surface-.02f) continue;
+                float age=world.Seconds-e.Time-Travel.AirTime(e.At,at,world.Weather);
+                if (age<0 || age>.42f) continue;
+                var delta=Quaternion.Inverse(Heading)*(e.At-at);
+                var axis=delta.normalized;
+                float size=Mathf.Max(1,e.Radius);
+                float level=Mathf.Clamp01((Mathf.Log10(Mathf.Max(1,e.Energy))-6)*.31f);
+                float gain=level*3.2f/(1+delta.magnitude/(size*6+14));
+                float pulse=Mathf.Exp(-age*12)*Mathf.Cos(age*35);
+                sum+=new Vector3(-.68f-.35f*axis.y,-axis.x*.75f,axis.x*.55f+axis.z*.32f)*(gain*pulse);
+            }
+            return sum;
+        }
+
+        internal void Present(float back) => Lens.transform.rotation=Heading*Quaternion.Euler(Offset(back));
         public float Sensitivity { get; set; } = 1;
         public float MoveScale { get; set; } = 1;
         float yaw, pitch;
@@ -106,6 +161,8 @@ namespace EarthSandbox
         public void Restore(LensPose pose)
         {
             SetMode(CameraMode.Free);
+            tilt=lastTilt=velocityTilt=default;
+            rumble=lastRumble=0;
             Lens.fieldOfView = pose.Fov;
             Lens.transform.position = pose.Eye;
             Aim(pose.Forward);

@@ -7,7 +7,7 @@ namespace EarthSandbox
 {
     public enum Sound
     {
-        Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Submerged,TinRoof,
+        Birds,Stream,Bank,Rain,Hearth,Wind,Surf,Roar,Submerged,TinRoof,Tremor,
         Stones,Scree,Wood,Crack,Split,Plunge,Spread,Hiss,Bubbles,Thud,Metal,Glass,Shatter,Shard,Chink,Plate,Clatter,Plank,Snap,Pebbles,Knock,Low,Clap
     }
 
@@ -26,6 +26,7 @@ namespace EarthSandbox
                 var id=(Sound)i;
                 float[] data=id switch
                 {
+                    Sound.Tremor=>Broadband(6,.023f,.18f,780),
                     Sound.Wind=>Broadband(7,.014f,.22f,431),
                     Sound.Surf=>Broadband(8,.25f,.51f,421),
                     Sound.Roar=>Broadband(5,.031f,.16f,405),
