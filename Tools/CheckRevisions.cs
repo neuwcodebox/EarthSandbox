@@ -9,6 +9,42 @@ using Object=UnityEngine.Object;
 // and the editable bed on the same tick. No dependence on frame rate or culling.
 public static class CheckRevisions
 {
+    // Keep the spot on the same material point as the beam bends before
+    // release. Its construction pose is no longer its actual transform.
+    public static string HotJoint()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        Piece post=null,beam=null;
+        int index=0;
+        foreach (var p in w.Pieces.All)
+            if (p.Kind==PieceKind.Post && index++==6) { post=p; break; }
+        if (post==null) throw new Exception("Pier post missing");
+        foreach (var p in w.Pieces.All)
+            if (p.Kind==PieceKind.Beam && (p.Left==post.Id || p.Right==post.Id)) { beam=p; break; }
+        if (beam==null) throw new Exception("Pier beam missing");
+        var local=new Vector3(beam.Right==post.Id ? .35f : -.35f,.5f,0);
+        var start=beam.Node.TransformPoint(local);
+        w.Actions.Submit(new Intervention(Tool.Heat,start,.12f,.46f) { Target=beam.Id,Duration=1.1f });
+        Examples.Begin(g,Example.Pier);
+        float movement=0,error=0;
+        int steps=0;
+        for (int j=0;j<130;j++)
+        {
+            g.AdvanceOne();
+            if (!beam.Attached) break;
+            var point=beam.Node.TransformPoint(local);
+            movement=Mathf.Max(movement,Vector3.Distance(point,start));
+            error=Mathf.Max(error,Vector3.Distance(beam.HotFace,point));
+            steps++;
+        }
+        string result=$"hot spot moved {movement:F5} m in {steps} steps, material position error {error:F6} m";
+        if (movement<.01f || error>.001f) throw new Exception(result);
+        return result;
+    }
+
     public static string Fuel()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

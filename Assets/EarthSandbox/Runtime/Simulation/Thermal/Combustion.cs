@@ -22,7 +22,7 @@ namespace EarthSandbox
 
         static Vector3 FireCentre(Piece p,Vector3 face)
         {
-            var centre=p.Attached ? p.Origin : p.Position;
+            var centre=p.Support==Fixing.Rooted ? p.Origin : p.Position;
             if (p.Kind!=PieceKind.Tree) return Vector3.Lerp(face,centre,.24f*p.Char);
             Vector3 axis=p.Attached ? p.Basis*Vector3.up : p.Node.up;
             return Vector3.Lerp(face,centre+axis*(p.Size.y*.23f),Clamp01(p.Char*2+.04f));

@@ -56,7 +56,7 @@ namespace EarthSandbox
         internal float HeatReach;
         internal Vector4 HotArea;
         internal float HeatHeight => Mathf.Clamp01(.5f+HotArea.y/InitialSize.y);
-        public Vector3 HotFace => Attached ? Origin+Basis*Vector3.Scale(ContactLocal,Size)
+        public Vector3 HotFace => Support==Fixing.Rooted ? Origin+Basis*Vector3.Scale(ContactLocal,Size)
             : Node.TransformPoint(ContactLocal);
         public float SupportedFraction = 1;
         public float Submerged, LastImpact, Deflection;
