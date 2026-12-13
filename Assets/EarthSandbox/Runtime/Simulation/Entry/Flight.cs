@@ -69,11 +69,24 @@ namespace EarthSandbox
             double3 relative=Velocity-Double(wind)+gravity*(.5*dt);
             double speed=math.length(relative);
             double radius=Radius;
-            Pressure=(Submerged ? 998 : Air(distance-Earth))*.5*speed*speed;
-            double thrust=Pressure*PI*radius*radius;
+            // Density varies markedly over a long path. Use the middle of
+            // this interval for drag and its end for the fracture criterion.
+            double halfHeight=distance-Earth+math.dot(radial,Velocity)*(.5*dt/distance);
+            double density=Submerged ? 998 : Air(halfHeight);
+            double thrust=.5*density*speed*speed*PI*radius*radius;
             double ratio=thrust*Drag*dt/Max(.0001,Mass*speed);
             double after=speed/(1+ratio);
             double transfer=Submerged ? .035 : .034+.18/(1+radius*radius*9);
+            if (!Submerged && ratio>1e-7)
+            {
+                // With erosion, area/mass grows as the inverse of radius.
+                // Estimate it halfway through the step from the trial loss.
+                double loss=transfer*(speed*speed-after*after)/(2*Latent*Drag);
+                double midRadius=radius*Exp(-loss/6);
+                ratio*=radius/midRadius;
+                after=speed/(1+ratio);
+                transfer=.034+.18/(1+midRadius*midRadius*9);
+            }
             double mass=Mass*Exp(-transfer*(speed*speed-after*after)/(2*Latent*Drag));
             double power=.5*Max(0,Mass*speed*speed-mass*after*after);
             Watts=power/Max(1e-12,dt);
@@ -83,7 +96,27 @@ namespace EarthSandbox
             double3 next=relative/(1+ratio)+gravity*(.5*dt)+Double(wind);
             Centre+=(Velocity+next)*(.5*dt);
             Velocity=next;
+            Pressure=.5*(Submerged ? 998 : Air(Height))*math.lengthsq(Velocity-Double(wind));
             Age+=dt;
+        }
+
+        // Locate the first change of regime inside this step. The caller
+        // continues the unspent time with the smaller body or its children.
+        internal void AdvanceToChange(ref double step,Vector3 wind)
+        {
+            var start=this;
+            Advance(step,wind);
+            if (Submerged || !CanBreak && Mass>Dust) return;
+            double low=0,high=step;
+            for (int i=0;i<14;i++)
+            {
+                var trial=start;
+                double mid=(low+high)*.5;
+                trial.Advance(mid,wind);
+                if (trial.CanBreak || trial.Mass<=Dust) { high=mid; this=trial; }
+                else low=mid;
+            }
+            step=high;
         }
 
         internal bool CanBreak => Primary && !Submerged && Mass>.8 && Pressure>Strength;
@@ -122,8 +155,8 @@ namespace EarthSandbox
                 Flight f=Launch(end,ray,a.Radius,a.Strength);
                 while (f.Centre.y>target.y && f.Mass>Dust && f.Age<160)
                 {
-                    double dt=Min(.16,95/Max(5,f.Speed));
-                    f.Advance(dt,weather.WindAt(f.Position));
+                    double dt=Min(.05,95/Max(5,f.Speed));
+                    f.AdvanceToChange(ref dt,weather.WindAt(f.Position));
                     if (f.CanBreak) f.Shed();
                 }
                 if (f.Mass<=Dust || f.Centre.y>target.y) break;

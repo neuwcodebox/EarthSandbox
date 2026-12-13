@@ -126,7 +126,7 @@ namespace EarthSandbox
                 double step=Min(remaining,interval/Max(.5,speed));
                 Vector3 wind=f.Submerged ? basin.Sample(p).Current : weather.WindAt(p);
                 var next=f;
-                next.Advance(step,wind);
+                next.AdvanceToChange(ref step,wind);
                 bool hit=Intersects(next,out bool water,out Vector3 contact);
                 if (hit)
                 {

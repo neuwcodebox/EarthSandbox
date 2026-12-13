@@ -113,6 +113,42 @@ namespace EarthSandbox.Tests
             Assert.That(Vector3.Distance(land.At,water.At),Is.GreaterThan(5));
         }
 
+        [TestCase(1729)]
+        [TestCase(4283)]
+        public void ShallowPassFindsTheSameWaterAndBedAtFinerTimeSteps(int seed)
+        {
+            var opts=WorldOptions.Default;
+            opts.Seed=seed;
+            using var basin=new Basin(opts);
+            using var air=new Weather(basin);
+            var launch=new Intervention(Tool.Entry,basin.Lake,.72f,13)
+                { Direction=Flight.Direction(new Vector3(1,0,-.25f),16) };
+            Crossing Contact(int hz)
+            {
+                var path=new FlightPath(basin,air);
+                path.Launch(launch,0);
+                double water=0;
+                for (int tick=1;tick<=100*hz && path.Active.Count>0;tick++)
+                {
+                    path.Step(tick/(double)hz);
+                    foreach (var c in path.Changes)
+                    {
+                        if (!c.Body.Primary) continue;
+                        if (c.Kind==Arrival.Water) water=c.Time;
+                        if (c.Kind!=Arrival.Ground) continue;
+                        Assert.That(water,Is.Positive.And.LessThan(c.Time));
+                        return c;
+                    }
+                }
+                Assert.Fail("Primary did not reach the lake bed");
+                return default;
+            }
+            var normal=Contact(60);
+            var fine=Contact(240);
+            Assert.That(normal.Time,Is.EqualTo(fine.Time).Within(1/60d));
+            Assert.That(Vector3.Distance(normal.At,fine.At),Is.LessThan(Basin.Interval));
+        }
+
         [Test]
         public void RaisingGroundAfterLaunchInterceptsTheFlightEarlier()
         {
