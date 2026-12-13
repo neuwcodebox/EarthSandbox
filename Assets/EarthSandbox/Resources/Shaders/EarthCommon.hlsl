@@ -20,7 +20,8 @@ float MeanWaterLevel(float z)
 float3 _Sunward;
 float4 _ESDirect; // dominant light direction and entry radiance
 float4 _ESCloud; // advected offset, cloud cover, precipitation
-float4 _ESShower;
+float4 _ESShower; // horizontal source, radius, strength
+float4 _ESFall; // displacement until impact, surface height, local cloud base
 float4 _ESSky; // humidity, precipitation at the eye, background flow
 Texture2D _ESFractus, _ESWind, _ESWaveWind;
 SamplerState sampler_ESFractus, sampler_ESWind;
@@ -49,7 +50,7 @@ float2 WindOnWater(float2 p)
 
 float ShowerAt(float2 p)
 {
-    return _ESShower.w * (1-smoothstep(.35,1.2,length(p-_ESShower.xy)/max(6,_ESShower.z)));
+    return _ESShower.w * (1-smoothstep(.39,1.14,length(p-_ESShower.xy-_ESFall.xy)/max(3,_ESShower.z)));
 }
 
 float3 CloudNoise(float2 p, float level)

@@ -13,8 +13,8 @@ namespace EarthSandbox
     {
         public Vector2 Background, TargetWind, Advection;
         public float Overcast, TargetCover, Humidity, TargetRain, Rain, AirK;
-        public Vector2 Cloud, Gust, GustCentre;
-        public float ShowerRadius, ShowerTime, Shower, GustRadius, GustTime;
+        public Vector2 Cloud, Gust, GustCentre, Fall;
+        public float ShowerRadius, ShowerGround, ShowerTime, Shower, GustRadius, GustTime;
     }
 
     /// <summary>Resolved wind, rain and soil film on a four-metre grid. No camera input.</summary>
@@ -26,6 +26,9 @@ namespace EarthSandbox
         public double RainVolume { get; private set; }
         public long Revision { get; private set; }
         readonly Basin basin;
+        NativeArray<float4> dust;
+        long currentTick;
+        const float Period = 4096;
         NativeArray<double> tally;
 
         public Weather(Basin basin)
@@ -39,6 +42,7 @@ namespace EarthSandbox
             State.Advection = new Vector2(basin.Shape.Phase.x,basin.Shape.Phase.y);
             Air = new NativeArray<float4>(N*N,Allocator.Persistent);
             WaterWind = new NativeArray<float4>(N*N,Allocator.Persistent);
+            dust = new NativeArray<float4>(N*N,Allocator.Persistent);
             tally = new NativeArray<double>(1,Allocator.Persistent);
             Map(0);
         }
@@ -53,7 +57,9 @@ namespace EarthSandbox
         public void Shower(Vector3 centre, float radius, float strength, float seconds)
         {
             State.Cloud = new Vector2(centre.x,centre.z);
+            State.Fall = State.Background*1.13f;
             State.ShowerRadius = max(3,radius);
+            State.ShowerGround = max(0,centre.y);
             State.ShowerTime = seconds;
             State.Shower = saturate(strength);
         }
@@ -68,6 +74,7 @@ namespace EarthSandbox
 
         public void Step(long tick, float dt)
         {
+            currentTick=tick;
             State.Background = Vector2.Lerp(State.Background,State.TargetWind,1-exp(-dt*1.4f));
             State.Advection += State.Background * dt * 1.34f;
             State.Overcast = lerp(State.Overcast,State.TargetCover,1-exp(-dt*.67f));
@@ -77,6 +84,9 @@ namespace EarthSandbox
             {
                 State.ShowerTime = max(0,State.ShowerTime-dt);
                 State.Cloud += State.Background*dt*.28f;
+                float influence = 1-smoothstep(.24f,1,Vector2.Distance(State.Cloud,State.GustCentre)/max(1,State.GustRadius));
+                var offset = State.Background*1.13f + State.Gust*(influence*.46f*min(1,State.GustTime*2));
+                State.Fall = Vector2.Lerp(State.Fall,offset,1-exp(-dt*2.25f));
             }
             if (tick%Stride != 0) return;
             Map(tick*dt);
@@ -97,12 +107,62 @@ namespace EarthSandbox
                 Flow = VectorXZ(State.Background), Rain = State.Rain,
                 Gust = State.GustTime > 0 ? VectorXZ(State.Gust)*min(1,State.GustTime*2) : default,
                 GustPos = VectorXZ(State.GustCentre), GustScale = max(1,State.GustRadius),
-                Cloud = VectorXZ(State.Cloud), Shower = State.ShowerTime > 0 ? State.Shower*min(1,State.ShowerTime) : 0,
+                Cloud = VectorXZ(State.Cloud+State.Fall), Shower = State.ShowerTime > 0 ? State.Shower*min(1,State.ShowerTime) : 0,
                 CloudSize = max(1,State.ShowerRadius), Terrain = basin.Ground,
                 Grid = Air, Waves = WaterWind, T = time, Dt = Stride*SimulationClock.StepSeconds,
                 Humidity = State.Humidity
             }.Schedule(Air.Length,256).Complete();
+            AdvanceDust(time==0);
             Revision++;
+        }
+
+        // Integrate the response of airborne fines at their source. A signal
+        // remembers its starting offset. No particles need a per-frame history.
+        void AdvanceDust(bool initial) => new Transport
+        {
+            Air=Air, Dust=dust, Initial=initial
+        }.Run();
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Transport : IJob
+        {
+            [ReadOnly] public NativeArray<float4> Air;
+            public NativeArray<float4> Dust;
+            public bool Initial;
+
+            public void Execute()
+            {
+                const float dt=Stride*SimulationClock.StepSeconds;
+                float response=1-exp(-2.58f*dt);
+                for (int i=0;i<Air.Length;i++)
+                {
+                    float4 s=Dust[i];
+                    float2 velocity=Initial ? Air[i].xy : lerp(s.xy,Air[i].xy,response);
+                    float2 x=s.zw+s.xy*dt;
+                    Dust[i]=new float4(velocity,x-round(x/Period)*Period);
+                }
+            }
+        }
+
+        public Vector2 DustVelocity(Vector3 p)
+        {
+            var s=dust[Index(p.x,p.z)];
+            return new Vector2(s.x,s.y);
+        }
+
+        internal Vector2 TravelAt(Vector3 p)
+        {
+            var s=dust[Index(p.x,p.z)];
+            var offset=s.zw+s.xy*((currentTick%Stride)*SimulationClock.StepSeconds);
+            return new Vector2(offset.x,offset.y);
+        }
+
+        public Vector3 Drift(in Signal e)
+        {
+            var travel=TravelAt(e.At)-e.Travel;
+            // Even at maximum wind, the lifetime of all displayed particles
+            // fits within half a period, so the nearest difference is unique.
+            return new Vector3(travel.x-Period*round(travel.x/Period),0,travel.y-Period*round(travel.y/Period));
         }
 
         [BurstCompile(CompileSynchronously = true)]
@@ -132,7 +192,7 @@ namespace EarthSandbox
                 float2 target = air*(exposure*gust);
                 float2 local = T==0 ? target : lerp(Grid[i].xy,target,1-exp(-5.5f*Dt));
                 float2 lag = T==0 ? target : lerp(Waves[i].xy,local,1-exp(-.74f*Dt));
-                float d = length(p-Cloud-Flow*1.13f)/CloudSize;
+                float d = length(p-Cloud)/CloudSize;
                 float rain = max(Rain,Shower*(1-smoothstep(.47f,1,d)));
                 float wet = T==0 ? .112f*Humidity : Grid[i].z;
                 wet = saturate(wet+Dt*(rain*.286f-(1-rain)*(.007f+(1-Humidity)*.008f+.00047f*length(local))));
@@ -194,17 +254,21 @@ namespace EarthSandbox
         {
             if (Air.IsCreated) Air.Dispose();
             if (WaterWind.IsCreated) WaterWind.Dispose();
+            if (dust.IsCreated) dust.Dispose();
             if (tally.IsCreated) tally.Dispose();
         }
 
         internal void Record(RecordBuffer r,long tick)
         {
+            currentTick=tick;
             State=r.Value(State);
             RainVolume=r.Value(RainVolume);
             Revision=r.Value(Revision);
             if (!r.Key && tick%Stride!=0) return;
             r.Native(Air);
             r.Native(WaterWind);
+            if (r.Key) r.Native(dust);
+            else if (!r.Write) AdvanceDust(false);
         }
     }
 }

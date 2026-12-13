@@ -15,11 +15,11 @@ namespace EarthSandbox
     sealed class Sky : IDisposable
     {
         const int Resolution = 512;
-        readonly Material dome, rain;
+        readonly Material dome, rain, shaft;
         readonly Mesh drops;
         readonly Texture2D noiseMap, winds, waves;
         readonly Texture3D billows;
-        readonly GameObject sky, shower;
+        readonly GameObject sky, shower, curtain;
         Weather last;
         long version;
 
@@ -32,6 +32,9 @@ namespace EarthSandbox
             sky.transform.localScale = Vector3.one * 18300;
             shower = Landscape.Attach(camera.transform, drops, rain, false);
             shower.SetActive(false);
+            shaft=EnvironmentView.Make("EarthCurtain");
+            curtain=Landscape.Attach(null,library.For(PieceKind.Beam,0).Mesh,shaft,false);
+            curtain.SetActive(false);
 
             noiseMap = new Texture2D(Resolution,Resolution,TextureFormat.RGBA32,true,true)
             {
@@ -67,10 +70,28 @@ namespace EarthSandbox
             }
             var state = air.State;
             float overcast = state.Overcast;
-            float rainAtEye = air.At(eye).w;
+            float deck=state.ShowerGround+77+.58f*state.ShowerRadius;
+            float strength=state.ShowerTime>0 ? state.Shower*min(1,state.ShowerTime) : 0;
+            float rainAtEye=state.Rain*(1-smoothstep(270,613,eye.y));
+            if (strength>0)
+            {
+                // This mesh only bounds the rays to integrate. The opaque depth
+                // clips the visible shaft against the opposite slope and forest.
+                float span=state.ShowerRadius*4.5f+2*state.Fall.magnitude+18;
+                float height=deck+222;
+                curtain.transform.position=new Vector3(state.Cloud.x,height*.5f-26,state.Cloud.y);
+                curtain.transform.localScale=new Vector3(span,height,span);
+                var local=new Vector2(eye.x,eye.z)-state.Cloud;
+                float descent=saturate((deck-eye.y)/(deck-state.ShowerGround));
+                float d=(local-state.Fall*descent).magnitude/state.ShowerRadius;
+                float inside=(1-smoothstep(.47f,1,d))*smoothstep(0,.36f,descent);
+                rainAtEye=max(rainAtEye,strength*inside*.48f);
+            }
+            if ((strength>0)!=curtain.activeSelf) curtain.SetActive(strength>0);
             Shader.SetGlobalVector("_ESCloud",new Vector4(state.Advection.x,state.Advection.y,overcast,state.Rain));
             Shader.SetGlobalVector("_ESShower",new Vector4(state.Cloud.x,state.Cloud.y,
-                state.ShowerRadius, state.ShowerTime > 0 ? state.Shower * min(1,state.ShowerTime) : 0));
+                state.ShowerRadius,strength));
+            Shader.SetGlobalVector("_ESFall",new Vector4(state.Fall.x,state.Fall.y,state.ShowerGround,deck));
             Shader.SetGlobalVector("_ESSky",new Vector4(state.Humidity,rainAtEye,state.Background.x,state.Background.y));
             bool show = state.Rain>.005f || state.ShowerTime>0;
             if (show != shower.activeSelf) shower.SetActive(show);
@@ -133,7 +154,12 @@ namespace EarthSandbox
                 for (int x=-1;x<=1;x++)
                 {
                     var shift=new int3(x,y,z);
+                    // Adjacent integer coordinates differ by a constant in
+                    // math.hash. Mix the bits before extracting three offsets.
                     uint seed=hash((index+shift)&(cells-1));
+                    seed=(seed^(seed>>16))*0x7feb352du;
+                    seed=(seed^(seed>>15))*0x846ca68bu;
+                    seed^=seed>>16;
                     var jitter=(float3)(new uint3(seed,seed>>10,seed>>20)&1023u)*(.94f/1023);
                     best=min(best,lengthsq(f-shift-(jitter+.03f)));
                 }
@@ -181,6 +207,8 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            Object.Destroy(curtain);
+            Object.Destroy(shaft);
             Object.Destroy(shower);
             Object.Destroy(sky);
             Object.Destroy(dome);

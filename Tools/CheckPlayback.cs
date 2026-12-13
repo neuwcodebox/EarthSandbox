@@ -53,6 +53,7 @@ public static class CheckPlayback
         public readonly Signal[] Events;
         public readonly Reading? Gauge;
         public readonly WeatherState Weather;
+        public readonly Vector3[] Drift;
         public readonly long Last;
 
         public State(Experiment w)
@@ -82,7 +83,12 @@ public static class CheckPlayback
             Last=w.Gauges[0]?.End??-1;
             Signals=w.Events.Count;
             Events=new Signal[Signals-w.Events.First];
-            for (int i=w.Events.First;i<Signals;i++) Events[i-w.Events.First]=w.Events[i];
+            Drift=new Vector3[Events.Length];
+            for (int i=w.Events.First;i<Signals;i++)
+            {
+                Events[i-w.Events.First]=w.Events[i];
+                Drift[i-w.Events.First]=w.Weather.Drift(w.Events[i]);
+            }
             Pieces=new Part[w.Pieces.Count];
             for (int i=0;i<Pieces.Length;i++)
             {
@@ -107,6 +113,8 @@ public static class CheckPlayback
             {
                 var a=Events[i];
                 var b=w.Events[i+w.Events.First];
+                if (!a.Travel.Equals(b.Travel) || !Drift[i].Equals(w.Weather.Drift(b)))
+                    throw new Exception($"airborne motion {Tick}, {i} expected {Drift[i]:F5}, saw {w.Weather.Drift(b):F5}");
                 if (a.Kind!=b.Kind || a.Tick!=b.Tick || a.Source!=b.Source || !a.At.Equals(b.At) || a.Time!=b.Time)
                     throw new Exception($"signal {Tick}:{i}");
             }

@@ -15,10 +15,11 @@ namespace EarthSandbox
         public readonly float Time, Radius, Energy;
         public readonly Occurrence Kind;
         public readonly Vector3 At, Motion, Normal, Offset, Axis, Wind;
+        public readonly Vector2 Travel;
         public readonly float Wetness, Depth, Surface;
 
         public Signal(int sequence,long tick,Occurrence kind,Vector3 point,Vector3 motion,Vector3 normal,
-            float radius,float energy,int source,float phase,Vector3 offset,Vector3 axis,Vector3 wind,float wet,SurfaceSample column,int target=-1)
+            float radius,float energy,int source,float phase,Vector3 offset,Vector3 axis,Vector3 wind,Vector2 travel,float wet,SurfaceSample column,int target=-1)
         {
             Sequence=sequence;
             Source=source;
@@ -34,6 +35,7 @@ namespace EarthSandbox
             Offset=offset;
             Axis=axis;
             Wind=wind;
+            Travel=travel;
             Wetness=wet;
             Depth=column.Depth;
             Surface=column.Level;
@@ -66,7 +68,7 @@ namespace EarthSandbox
             if (wet<1 && Basin.Contains(at.x,at.z) && at.y<=basin.Height(at.x,at.z)+.17f)
                 wet=Mathf.Max(wet,basin.BankWetness[Basin.Cell(at.x,at.z)]/255f);
             entries[Count%Slots] = new Signal(Count,Tick,kind,at,motion,normal,radius,energy,source,phase,
-                offset,axis,atmosphere.WindAt(at),wet,column,target);
+                offset,axis,atmosphere.WindAt(at),atmosphere.TravelAt(at),wet,column,target);
             Count++;
         }
 

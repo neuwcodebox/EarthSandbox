@@ -49,7 +49,7 @@ namespace EarthSandbox
             }
         }
 
-        void Impact(in Signal e,float age,float detail,bool wet,ref Random r)
+        void Impact(in Signal e,Vector3 travel,float age,float detail,bool wet,ref Random r)
         {
             bool soil=e.Kind==Occurrence.Raise || e.Kind==Occurrence.Excavate;
             var normal=e.Normal.sqrMagnitude<.1f ? Vector3.up : e.Normal;
@@ -63,7 +63,7 @@ namespace EarthSandbox
             float cloudExtent=wet ? .45f+scale*.54f : .24f+scale*.57f;
             float dust=wet ? 1 : (1-.93f*e.Wetness)*(1-.82f*e.Wetness);
             int count=(int)(detail*(12+35*strength)*(wet ? 1 : Mathf.Lerp(.18f,1,Mathf.Sqrt(dust))));
-            var curl=wet ? Vector3.zero : e.Wind;
+            var curl=travel/Mathf.Max(age,.016f);
             float life=wet ? 9 : 4.8f;
             for (int i=0;i<count && !Limited;i++)
             {

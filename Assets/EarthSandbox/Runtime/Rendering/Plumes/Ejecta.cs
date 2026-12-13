@@ -8,9 +8,10 @@ namespace EarthSandbox
     {
         // Large blocks and water volume are advanced by the simulation. This represents
         // the unresolved spray and fines between them, including cooling incandescent grains.
-        void Ejecta(in Signal e,float age,float detail,ref Random random)
+        void Ejecta(in Signal e,Vector3 travel,float age,float detail,ref Random random)
         {
             bool wet=e.Depth>.01f;
+            var wind=travel/Max(age,.016f);
             float scale=Min(28,e.Radius);
             float size=Clamp01(scale*.124f);
             float strength=Sqrt(scale*Gravity);
@@ -43,7 +44,7 @@ namespace EarthSandbox
                 {
                     // The cloud decelerates while its base travels along the moving face.
                     float span=t/(1+.815f*t);
-                    var p=origin+speed*span+e.Wind*(t-span)*(.53f+.25f*spin);
+                    var p=origin+speed*span+wind*(t-span)*(.53f+.25f*spin);
                     p.y+=t*(wet ? 1.57f : .56f)-.45f*span*span;
                     float width=(.05f+Sqrt(t)*.61f)*length*scale;
                     var fade=.79f*Ease(t*13)*(1-Ease(fraction));

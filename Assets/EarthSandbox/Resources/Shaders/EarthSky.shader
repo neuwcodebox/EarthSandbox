@@ -54,13 +54,6 @@ Shader "EarthSandbox/Clouds"
             if (d.y < -.005) c = lerp(c,float3(.084,.154,.203),smoothstep(.01,.32,-d.y));
             if (eye.y<3560)
                 c=LowClouds(c,d,eye,i.pos.xy,mu,10200);
-            if (_ESShower.w>.001 && d.y>.001 && eye.y<189)
-            {
-                float2 water=eye.xz+d.xz*(189-eye.y)/max(.041,d.y);
-                float rain=ShowerAt(water);
-                float plume=CloudNoise((water-_ESCloud.xy)*.0027,.79).x;
-                c=lerp(c,float3(.142,.189,.246)+.164*plume,smoothstep(.02,.71,rain)*.87);
-            }
             c = lerp(c,float3(.32,.4,.49),saturate(.92*_ESSky.y*(1-.32*d.y)));
             if (eye.y>780) c=Orbital(d,eye,c);
             else if (_ESDirect.w>.01) c+=float3(.11,.145,.18)*_ESDirect.w*(.028+pow(saturate(dot(d,_ESDirect.xyz)),5));

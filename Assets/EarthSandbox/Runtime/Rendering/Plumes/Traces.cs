@@ -101,7 +101,7 @@ namespace EarthSandbox
                     float d=Vector3.Distance(e.At,eye);
                     if (d>400+28*e.Radius) continue;
                     var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
-                    Ejecta(e,world.Seconds-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
+                    Ejecta(e,world.Weather.Drift(e),world.Seconds-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
                 }
             }
             Burning(world);
@@ -144,7 +144,7 @@ namespace EarthSandbox
                     case Occurrence.BedHit:
                         if (submerged && age<9)
                         {
-                            Impact(e,age,detail,true,ref r);
+                            Impact(e,Vector3.zero,age,detail,true,ref r);
                             if (Quads>before) SiltClouds++;
                         }
                         break;
@@ -169,7 +169,7 @@ namespace EarthSandbox
                             }
                         }
                         if (wet==submerged && age<(wet?8:4.8f) && (wet || e.Wetness<.98f || e.Kind==Occurrence.Break))
-                            Impact(e,age,detail,wet,ref r);
+                            Impact(e,wet ? Vector3.zero : world.Weather.Drift(e),age,detail,wet,ref r);
                         break;
                 }
                 if (before!=Quads) ActiveHits++;

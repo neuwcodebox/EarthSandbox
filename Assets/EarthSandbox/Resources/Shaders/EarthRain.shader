@@ -31,7 +31,16 @@ Shader "EarthSandbox/Showers"
                 float3 rws = (frac(seed+(fall-eye)/box)-.5)*box;
                 float3 p = eye+rws;
                 float4 air = AirAt(p.xz);
-                float3 vel = float3(air.x*.39,-8,air.y*.39);
+                float rate=.56+.16*seed.z;
+                float t=frac(_ESView.x*rate+seed.y+5*seed.x);
+                float2 shift=(air.xy*.39-_ESSky.zw*.308)*(t-.5)/rate;
+                rws.xz+=shift;
+                p.xz+=shift;
+                float descent=saturate((_ESFall.w-p.y)/max(1,_ESFall.w-_ESFall.z));
+                float radius=length(p.xz-_ESShower.xy-_ESFall.xy*descent)/max(3,_ESShower.z);
+                float local=_ESShower.w*(1-smoothstep(.47,1,radius))*smoothstep(0,.13,descent);
+                float drops=max(local,_ESCloud.w*(1-smoothstep(270,613,p.y)));
+                float3 vel = float3(air.x*.39,-7-2*seed.x,air.y*.39);
                 float width = .008+length(rws)*.0013;
                 float3 side = normalize(cross(rws,vel));
                 rws += width*uv.x*side+uv.y*vel*.033;
@@ -40,8 +49,8 @@ Shader "EarthSandbox/Showers"
                 float4 water = WaterAt(p.xz);
                 float over = step(water.x,p.y)+step(water.y,0);
                 float fade = 1-smoothstep(11,20,length(rws));
-                o.alpha = air.w * (.21+.26*seed.z) * fade * saturate(over) * smoothstep(.7,2,length(rws)) *
-                    (1-smoothstep(105,157,p.y))*(1-_ESView.y);
+                o.alpha = drops * (.23+.29*seed.z) * fade * saturate(over) * smoothstep(.7,2,length(rws)) *
+                    smoothstep(0,.105,min(t,1-t))*(1-_ESView.y);
                 return o;
             }
             float4 Rain(Varyings i) : SV_TARGET
