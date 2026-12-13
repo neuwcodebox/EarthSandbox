@@ -20,6 +20,19 @@ namespace EarthSandbox
         public readonly Vector3 Motion => Vector(Velocity);
         public readonly double Speed => math.length(Velocity);
         public readonly double Energy => .5*Mass*math.lengthsq(Velocity);
+        // Fraction of residual kinetic work available to a sharp compression.
+        // Use excess specific energy above sonic speed, independent of launch size.
+        public readonly float Compression(float sound)
+        {
+            double excess=Max(0,math.lengthsq(Velocity)-sound*sound);
+            return (float)(excess/(excess+9*sound*sound));
+        }
+
+        // Proxy for incandescent material: specific work compared with the
+        // heat needed for a large temperature rise in rock (~1 MJ/kg).
+        public readonly float Glow => Mathf.SmoothStep(0,1,
+            Mathf.InverseLerp(.42e6f,3.6e6f,(float)(.5*math.lengthsq(Velocity))));
+
         public readonly double Height => Altitude(Centre);
         public readonly double Radius => Size(Mass);
         public readonly double Strength => Splits==0 ? 1.45e6 : Splits==1 ? 8.7e6 : double.PositiveInfinity;

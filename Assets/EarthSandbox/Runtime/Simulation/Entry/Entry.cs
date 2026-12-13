@@ -165,7 +165,8 @@ namespace EarthSandbox
             var kind=f.Submerged ? Occurrence.BedHit : Occurrence.Contact;
             world.Events.Add(kind,at,velocity,Max(size,.51f*radius),energy,id,normal,phase);
             if (f.Submerged) world.Sediment.Stir(at,Max(size,radius),energy);
-            if (radius<.61f)
+            float compression=f.Compression(Travel.Sound(world.Weather.Ambient(at)));
+            if (radius<.61f || compression==0)
             {
                 // The last metres of a dark flight return to ordinary rigid-body motion.
                 float scale=Pow((float)(f.Mass/(2630*world.Shapes.For(PieceKind.Rock,6).Fill)),1f/3);
@@ -180,14 +181,15 @@ namespace EarthSandbox
             world.Costs?.Add(Stage.Survey,begin);
             cavities.Add(cut);
             float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
-            world.Waves.Pulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade);
+            float air=grade*compression;
+            world.Waves.Pulse(at,Max(7,radius*.67f),air*(f.Submerged ? 490 : 2750),2.57f*grade);
             if (!f.Submerged && f.Primary)
-                world.Waves.Mist.Begin(world,at,Max(12,radius*.98f),grade*2750,phase,true);
+                world.Waves.Mist.Begin(world,at,radius*.98f,air*2750,phase,true);
             if (!f.Submerged)
             {
-                float warmth=Clamp01((float)(f.Speed-450)/2100);
+                float warmth=f.Glow;
                 if (warmth>.001f) world.Thermal.Apply(at,radius*1.13f,980*warmth);
-                Push(at,velocity,radius,energy,phase,id);
+                Push(at,velocity,radius*warmth,energy*warmth*compression,phase,id);
             }
         }
 
@@ -217,17 +219,18 @@ namespace EarthSandbox
             var f=hit.Body;
             var at=hit.At;
             int id=-1-f.Number;
-            var basin=world.Basin;
             float energy=(float)f.Energy;
-            float span=Min(19,Max((float)f.Radius,Excavation.Size(f)*.78f));
+            float span=Min(32,Max((float)f.Radius,Excavation.Size(f)*.78f));
             var direction=f.Motion.normalized;
             float strength=Clamp01(Log10(Max(1,energy))*.15f-.69f);
             world.Events.Add(Occurrence.Entry,at,f.Motion,Max((float)f.Radius,.39f*span),energy,
                 id,Vector3.up,phase);
-            Push(at,f.Motion,span,energy,phase,id);
+            float compression=f.Compression(Travel.Sound(world.Weather.Ambient(at)));
+            float glow=f.Glow;
+            Push(at,f.Motion,span*glow,energy*glow*compression,phase,id);
             if (f.Primary)
-                world.Waves.Mist.Begin(world,at,Max(11,span*1.61f),2780*strength,phase,true);
-            world.Thermal.Apply(at,span*.79f,1760*strength);
+                world.Waves.Mist.Begin(world,at,span*1.61f,2780*strength*compression,phase,true);
+            if (glow>.001f) world.Thermal.Apply(at,span*.79f,1760*strength*glow);
             MoveWater(at,direction,span,strength);
         }
 

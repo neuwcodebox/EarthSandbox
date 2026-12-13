@@ -58,12 +58,16 @@ namespace EarthSandbox
             if (width>10) width=10+9.1f*Log(1+(width-10)/9.1f);
             if (!body.Primary)
                 width=Min(width*.84f,Max(2.15f,.22f*width+1.33f*(float)body.Radius));
-            return Min(39,width);
+            // At low specific work, a surviving stone dents the ground
+            // on its own scale. High-speed excavation approaches the energy law.
+            float dent=(float)body.Radius*1.52f*coupling;
+            float blend=Clamp01((float)body.Speed/1250);
+            return Min(53,Lerp(Min(width,dent),width,blend*blend*(3-2*blend)));
         }
 
         public Excavation(Experiment w,in Crossing hit,float width)
             : this(w,hit.At,hit.Body.Motion.normalized,width,hit.Body.Submerged,
-                Clamp01((float)(hit.Body.Speed-490)/4200),hit.Body.Number,hit.Body.Primary) { }
+                hit.Body.Glow*Clamp01((float)hit.Body.Speed/4200),hit.Body.Number,hit.Body.Primary) { }
 
         internal Excavation(Experiment w,Vector3 centre,Vector3 motion,float width,bool wet,
             float heat,int id,bool primary)

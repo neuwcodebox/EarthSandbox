@@ -80,6 +80,36 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void DeceleratedStoneKeepsContactEnergyWithoutAnExplosiveFlash()
+        {
+            using var basin=new Basin(WorldOptions.Default);
+            using var air=new Weather(basin);
+            var events=Follow(basin,air,new Intervention(Tool.Entry,basin.Lake,.5f,13)
+                { Direction=Flight.Direction(Vector3.right,53) });
+            var wet=events.Find(c=>c.Body.Primary && c.Kind==Arrival.Water);
+            Assert.That(wet.Body.Energy,Is.GreaterThan(1e6));
+            Assert.That(wet.Body.Compression(Travel.Sound(air.Ambient(wet.At))),Is.Zero);
+            Assert.That(wet.Body.Glow,Is.Zero);
+        }
+
+        [Test]
+        public void CompressionAndGlowFollowImpactSpeedAcrossRadii()
+        {
+            float last=0;
+            foreach(float v in new[]{.4f,.8f,1.4f,2f,3f,6f})
+            {
+                Flight a=Flight.Launch(Vector3.zero,Vector3.down,.25f,v);
+                Flight b=Flight.Launch(Vector3.zero,Vector3.down,6,v);
+                Assert.That(a.Compression(340),Is.EqualTo(b.Compression(340)));
+                Assert.That(a.Glow,Is.EqualTo(b.Glow));
+                Assert.That(a.Compression(340),Is.GreaterThan(last));
+                last=a.Compression(340);
+                if(v<=.8f) Assert.Zero(a.Glow);
+                if(v>=3) Assert.AreEqual(1,a.Glow);
+            }
+        }
+
+        [Test]
         public void SmallFastStoneLeavesNoGroundOrWaterContact()
         {
             using var basin=new Basin(WorldOptions.Default);
