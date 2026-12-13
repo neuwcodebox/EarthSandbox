@@ -366,21 +366,31 @@ Shader "EarthSandbox/Jointed rock and wood"
                 }
                 if (kind==3) lit+=float3(.62,.56,.47)*pow(saturate(dot(r,_Sunward)),61)*SunMask(i.rws,n,i.pos.xy);
             }
-            if (kind==1 || kind==2)
+            [branch] if (_ESSize.w>660 && (kind==1 || kind==2))
             {
                 float vein=CloudNoise(q*.89,.2).z;
                 float coal=pow(saturate(.53*vein+.62*fine+.04*grains),11);
                 float breath=.68+.32*sin(_ESView.x*6.31+vein*9+q.y*37);
                 float radiant=burnt*((.071+edge*.81)*(.031+coal)+coals*breath*(.16+.35*edge+.39*_ESHotSpot.w));
-                lit+=glow*glow*float3(1.55,.061+.092*glow*glow,.008)*radiant;
+                float charHeat=_ESSize.w+(vein-.52)*126+(ash-.57)*74;
+                float warmth=saturate(1.24-range*1.16);
+                float core=burnt*(.029+.11*coal)+.14*warmth*warmth;
+                lit+=ThermalGlow(charHeat)*(core+radiant*1.84);
             }
-            else if (_ESSize.w>622)
+            else if (_ESSize.w>660)
             {
-                float heat=smoothstep(671,1560,_ESSize.w+(mottled-.48)*416);
-                float hot=saturate(1.03-range*.71)*(.16+.84*smoothstep(.46,.79,ash));
                 float plates=CloudNoise(q*.26,.29).z;
-                float skin=smoothstep(.46,.91,plates+.26*ash);
-                lit+=hot*heat*heat*float3(2.74,.36*heat,.032)*(.19+.81*skin);
+                float skin=smoothstep(.37,.85,.69*plates+.43*ash);
+                float metal=kind==4 ? 1 : 0;
+                // Spread further through thin metal. Keep the hot face and
+                // mineral grain in the original local frame through cuts.
+                float intensity=saturate((_ESSize.w-580)*.0011);
+                float distanceLoss=lerp(445,183,metal)*saturate(range-.16);
+                float mottling=lerp(312,126,metal)*(.52*ash+.48*mottled-.46);
+                float localK=_ESSize.w+intensity*(mottling-distanceLoss+(skin-.5)*141);
+                float emissivity=lerp(.28+.84*skin,.74+.24*skin,metal);
+                lit*=1-.35*smoothstep(680,1180,localK);
+                lit+=ThermalGlow(localK)*emissivity;
             }
             lit=AerialClouds(lit,i.rws,i.pos.xy);
             return float4(lit,1);

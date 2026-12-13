@@ -152,12 +152,14 @@ Shader "EarthSandbox/Conifers"
             col=lerp(col, col*.078+float3(.019,.016,.014),burnt*.92);
             float3 c = SurfaceLight(col,nn,n,i.rws,i.pos.xy,ao,wet*.44);
             c += col*float3(1.31,1.03,.49)*trans;
-            if (i.state.z>518)
+            if (i.state.z>660)
             {
                 float coal=CloudNoise(projected*.53,.25).z;
                 float rim=1-smoothstep(.018,.31,abs(charring-.095));
                 float glow=burnt*rim*pow(saturate(coal+.28*irregular),5);
-                c+=float3(1.62,.12,.008)*glow*smoothstep(558,1130,i.state.z);
+                float fuel=i.leaf.x>.5 ? .37 : 1;
+                float heat=i.state.z+(coal-.44)*149;
+                c+=ThermalGlow(heat)*fuel*(glow*1.36+burnt*(.027+.053*coal));
             }
             c=AerialClouds(c,i.rws,i.pos.xy);
             return float4(c,1);

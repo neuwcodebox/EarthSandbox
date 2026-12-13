@@ -51,8 +51,8 @@ namespace EarthSandbox
             shadow.maxShadowDistance.Override(285);
             Get<Tonemapping>().mode.Override(TonemappingMode.ACES);
             var bloom = Get<Bloom>();
-            bloom.intensity.Override(.13f);
-            bloom.threshold.Override(1.5f);
+            bloom.intensity.Override(.19f);
+            bloom.threshold.Override(1.24f);
             var fog = Get<Fog>();
             fog.enabled.Override(false);
             fog.enableVolumetricFog.Override(false);

@@ -94,7 +94,24 @@ float2 BasinUV(float2 p)
 
 float4 HeatAt(float2 p)
 {
-    return _ESHeat.SampleLevel(sampler_ESHeat,BasinUV(p),0);
+    float4 state=_ESHeat.SampleLevel(sampler_ESHeat,BasinUV(p),0);
+    state.x+=max(0,state.x-125.0/255.0)*(.139/.0866-1);
+    return state;
+}
+
+// Exposed linear radiance for the fixed daylight view. Compress the
+// temperature range so the dark-red onset and hotter centres survive ACES.
+// Keep this separate from reflected light, wetness and sun shadows.
+float3 ThermalGlow(float kelvin)
+{
+    float onset=saturate((kelvin-665)*.00175);
+    float amber=smoothstep(910,1480,kelvin);
+    float gold=smoothstep(1430,2120,kelvin);
+    float flux=onset*onset*(.96+1.23*onset)+3.64*smoothstep(1160,1730,kelvin)
+        +5.1*smoothstep(1680,2430,kelvin);
+    float3 colour=float3(1,.012+.116*amber+.41*gold,
+        .0013+.013*amber*amber+.235*gold*gold);
+    return flux*colour;
 }
 
 float3 FireLight(float3 p,float3 n)

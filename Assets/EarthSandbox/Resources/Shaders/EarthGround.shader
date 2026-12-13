@@ -133,7 +133,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 normal = normalize(n + lerp(fineN * .74, cliffN * 1.14, rock));
             float4 heat=HeatAt(p.xz)*interior;
             float3 glowing=0;
-            if (heat.y+heat.w+heat.z>.001 || heat.x>.29)
+            [branch] if (heat.y+heat.w+heat.z>.001 || heat.x>.21)
             {
                 float2 thermalUV=p.xz+float2(.44,.76)*p.y;
                 float2 spot=thermalUV*.72;
@@ -166,11 +166,13 @@ Shader "EarthSandbox/Coastal rock and soil"
                     ash+=colour*float3(.11,.063,.048);
                     colour=lerp(colour,ash,charred);
                     normal=normalize(normal+charred*float3(bits.x-.5,0,bits.y-.5)*.32);
-                    float fire=smoothstep(.152,.538,heat.x)*(heat.z+.061*charred);
+                    float kelvin=273+1834.53*heat.x;
+                    float fire=heat.z+.19*charred;
                     float coals=smoothstep(.73,.981,.18*grain.x+.28*coarse.x+.32*bits.x+.35*flake.x);
-                    glowing=float3(1.42,.103,.006)*fire*(coals*coals+.12*chips+.028*charred);
+                    glowing=ThermalGlow(kelvin+(coarse.y-.33)*119)*fire*
+                        (1.71*coals*coals+.28*chips+.056*charred);
                 }
-                if (heat.w>.01 || heat.x>.61)
+                if (heat.w>.002 || heat.x>.21 && heat.y<.06)
                 {
                     float exposed=smoothstep(.51,.986,heat.w);
                     float active=smoothstep(.472,.56,heat.w);
@@ -179,20 +181,25 @@ Shader "EarthSandbox/Coastal rock and soil"
                     float3 drift=pos+float3(.26,.98,.23)*t;
                     float3 ripple=CloudNoise(drift.xz,.35)*wt.y+CloudNoise(drift.zy,.35)*wt.x
                         +CloudNoise(drift.xy,.35)*wt.z;
-                    float3 layer=pos*1.48+(.24+.18*exposed)*(ripple-.5);
+                    // Keep crust in rock coordinates while hot material moves beneath it.
+                    float3 layer=pos*1.48+.28*(grain-.5)+.47*exposed*(ripple-.5);
                     float3 pat=CloudNoise(layer.xz,.28)*wt.y+CloudNoise(layer.zy,.28)*wt.x
                         +CloudNoise(layer.xy,.28)*wt.z;
-                    float crack=abs(pat.y-.52)+.072*abs(pat.x-.48);
-                    float fissure=1-smoothstep(.004,.019+.032*exposed,crack);
-                    float crust=smoothstep(.011,.43,heat.w*1.28+max(0,heat.x-.55)*.6);
-                    float3 basalt=stone*float3(.156,.151,.159)+float3(.014,.014,.018);
-                    colour=lerp(colour,basalt*(.67+.62*grain.z),crust);
-                    float a=saturate(.61*pat.z+.33*pat.x+.32*grain.x);
-                    float incandescent=smoothstep(.32,.69,heat.x+.12*(edge-.52));
-                    float mouth=smoothstep(.81-.16*exposed,.998,a*.86*exposed+.067*active)*active;
-                    float flow=incandescent*saturate(mouth+fissure*(.37+.62*active)+.081*active);
-                    flow*=smoothstep(.08,.39,n.y);
-                    glowing+=float3(1.41,.083*flow+.023,.009)*flow*flow;
+                    float fracture=abs(pat.y-.51)+.078*abs(pat.x-.48);
+                    float fissure=1-smoothstep(.003,.022+.046*exposed,fracture);
+                    float irregularity=.43*grain.x+.29*pat.z+.28*edge;
+                    float stain=smoothstep(.014,.42,heat.w*1.03+(irregularity-.52)*.35);
+                    float crust=stain*(.63+.37*smoothstep(.38,.68,pat.x+.19*grain.z));
+                    float3 basalt=stone*float3(.214,.181,.173)+float3(.014,.012,.017);
+                    colour=lerp(colour,basalt*(.47+.76*grain.z+.42*pat.y),crust);
+                    float mouth=smoothstep(.51,.82,.68*pat.z+.38*grain.x+.15*ripple.x)*exposed;
+                    float flow=saturate(mouth+fissure*(.78+.24*active));
+                    float temp=273+1834.53*heat.x;
+                    float blanket=(1-flow)*crust;
+                    float localK=temp+saturate((temp-620)*.0017)*
+                        ((irregularity-.53)*448-blanket*(245-110*exposed)+flow*153);
+                    float intensity=lerp(.66,.24,blanket)+.27*exposed+.72*flow;
+                    glowing+=ThermalGlow(localK)*intensity;
                 }
             }
             float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);

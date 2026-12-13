@@ -9,6 +9,7 @@ Shader "EarthSandbox/Window panes"
         _ESSize("Scale",Vector)=(1,1,1,288)
         _ESCrack("Impact",Vector)=(0,0,0,0)
         _ESDetail("Treatment",Vector)=(0,0,0,0)
+        _ESHotSpot("Heat origin", Vector) = (0,0,0,0)
         _ESLocal("Offset",Vector)=(0,0,0,0)
     }
     SubShader
@@ -30,7 +31,7 @@ Shader "EarthSandbox/Window panes"
             #include "EarthCommon.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _ESAnchored;
-                float4 _ESSize, _ESDetail, _ESFinish, _ESLocal, _ESCrack;
+                float4 _ESSize, _ESDetail, _ESFinish, _ESLocal, _ESCrack, _ESHotSpot;
                 float4 _ESBackShift, _ESBackTurn;
             CBUFFER_END
             #include "DisplayMotion.hlsl"
@@ -218,6 +219,13 @@ Shader "EarthSandbox/Window panes"
                 reflection=lerp(reflection,float3(.48,.73,.84)*sparkle,edge*.74);
                 reflection+=float3(.61,.81,.91)*crack*(.33+1.12*sparkle);
                 float opacity=saturate(.34+.53*grazing+.092*dust+lens.z*.59+crack*.52+edge*.33);
+                if (_ESSize.w>660)
+                {
+                    float range=length((u-_ESHotSpot.xy)/max(.35,_ESSize.xy));
+                    float heat=_ESSize.w-190*range+(dust-.48)*73;
+                    opacity=lerp(opacity,1,smoothstep(740,1270,heat));
+                    reflection+=ThermalGlow(heat)*(.83+.57*edge+.54*crack);
+                }
                 if (_ESView.y>.5) reflection=InWater(reflection,i.rws,0);
                 return float4(reflection,opacity);
             }

@@ -375,7 +375,11 @@ namespace EarthSandbox
                 {
                     ref Cell c=ref ground[i];
                     c.Dirty=false;
-                    var next=new Color32((byte)Clamp((c.Heat.Temperature-273)*.139f,0,255),
+                    // Keep resolution near boiling, then spend the upper
+                    // half of the byte on the full incandescent range.
+                    float scale=c.Heat.Temperature-273;
+                    float thermal=Min(scale*.139f,125+(scale-125/.139f)*.0866f);
+                    var next=new Color32((byte)Clamp(thermal,0,255),
                         (byte)(c.Heat.Char*255),(byte)(c.Heat.Flame*255),
                         (byte)(c.Liquid>.001f ? 136+119*c.Exposed : 118*Clamp01(c.Crust)));
                     var prev=pixels[i];
