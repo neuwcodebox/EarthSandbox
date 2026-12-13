@@ -12,6 +12,7 @@ namespace EarthSandbox
         internal readonly Mesh Liquid,Ocean;
         public readonly ShapeLibrary Shapes;
         internal readonly Conifer Trees;
+        readonly int firstFrame=Time.frameCount;
         readonly Sky sky;
         readonly Traces traces;
         readonly Fireball fireball;
@@ -92,7 +93,10 @@ namespace EarthSandbox
         {
             var water = Swell.Observe(world,eye);
             Submerged = water.Depth > .01f && eye.y < water.Level;
-            sky.Update(world.Weather,eye);
+            // Prime the actual HDRP vertex layouts, blend states and targets
+            // during startup. Empty quads never cover a pixel or enter history.
+            bool prime=Time.frameCount==firstFrame;
+            sky.Update(world.Weather,eye,prime);
             world.Thermal.Upload();
             bool active=world.Waves.Active;
             Shader.SetGlobalFloat("_ESShaking",active ? 1 : 0);
@@ -108,8 +112,8 @@ namespace EarthSandbox
                 lastMotion=world.Tick;
                 motionGeneration=world.Generation;
             }
-            fireball.Draw(world);
-            traces.Render(world,Submerged);
+            fireball.Draw(world,prime);
+            traces.Render(world,Submerged,prime);
             var wind = world.Weather.State.Background / 12;
             Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);

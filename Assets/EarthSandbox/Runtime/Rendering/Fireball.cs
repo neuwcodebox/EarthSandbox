@@ -171,7 +171,7 @@ namespace EarthSandbox
             Shader.SetGlobalVector("_ESDirect",new Vector4(Direction.x,Direction.y,Direction.z,light));
         }
 
-        public void Draw(Experiment w)
+        public void Draw(Experiment w,bool prime)
         {
             Cast(w);
             count=0;
@@ -219,6 +219,7 @@ namespace EarthSandbox
                     Flare(e.At+Vector3.up*(ground ? (.063f+age)*e.Radius : 0),width,bright,e.Sequence,ground ? 3 : 1);
                 }
             }
+            if (prime && count==0) count=1;
             if (ribbon.activeSelf!=(count>0)) ribbon.SetActive(count>0);
             if (count==0) return;
             mesh.SetVertexBufferData(points,0,0,count*4,0,Fast);

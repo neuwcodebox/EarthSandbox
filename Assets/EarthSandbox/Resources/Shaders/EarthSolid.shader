@@ -318,6 +318,7 @@ Shader "EarthSandbox/Jointed rock and wood"
                 float skin=smoothstep(.46,.91,plates+.26*ash);
                 lit+=hot*heat*heat*float3(2.74,.36*heat,.032)*(.19+.81*skin);
             }
+            lit=AerialClouds(lit,i.rws,i.pos.xy);
             return float4(lit,1);
         }
         ENDHLSL

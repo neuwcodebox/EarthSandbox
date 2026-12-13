@@ -90,6 +90,7 @@
 | [위치별 힘](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/rigidbody/addforceatposition) | 작용점은 토크를 바꾼다. 잠긴 부분에서 벗어난 먼 점에 힘을 걸지 않는다. |
 | [비동기 GPU 읽기](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/rendering/asyncgpureadback) | 수 프레임 지연될 수 있어 즉시 필요한 접촉 판정에 쓰지 않는다. |
 | [시각 효과 시간](https://docs.unity.com/ko-kr/engine/6000.7/script-reference/unityengine/vfx/visualeffect/simulate) · [음원 예약](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/audiosource/playscheduled) | 효과를 앞으로 진행하는 API와 DSP 절대 시각 예약은 서로 다른 시간축이다. 되감기 때 모의 시각에서 둘을 다시 맞춘다. |
+| [Unity 6.0, ShaderWarmup](https://docs.unity3d.com/cn/6000.0/ScriptReference/Experimental.Rendering.ShaderWarmup.WarmupShader.html) | DirectX 12에서 렌더 대상과 상태, 정점 형식까지 일치해야 한다. 6.7에서는 첫 HDRP 화면을 준비할 때 실제 비말·비·발광체 재질과 정점 형식으로 화면에 보이지 않는 도형을 그려 보고 첫 사용 지연을 다시 잰다. |
 | [FrameTimingManager](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/frametimingmanager) | 개발용과 일반 빌드의 활성 조건이 다르다. 결과가 4프레임 늦고 GPU 표본이 빠질 수 있어 실제 표본 시각과 누락률을 기록한다. |
 
 

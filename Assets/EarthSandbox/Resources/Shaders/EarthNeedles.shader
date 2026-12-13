@@ -127,6 +127,7 @@ Shader "EarthSandbox/Conifers"
                 float glow=burnt*rim*pow(saturate(coal+.28*irregular),5);
                 c+=float3(1.62,.12,.008)*glow*smoothstep(558,1130,i.state.z);
             }
+            c=AerialClouds(c,i.rws,i.pos.xy);
             return float4(c,1);
         }
         ENDHLSL

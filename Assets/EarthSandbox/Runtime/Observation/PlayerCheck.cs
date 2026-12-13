@@ -136,6 +136,8 @@ namespace EarthSandbox
                     yield return Interact();
                     break;
                 case "tour": yield return Tour(); break;
+                case "storm":
+                    yield return Measure(240,1080,()=>Examples.Begin(game,Example.Storm)); break;
                 case "weather":
                     world.Weather.Set(new Vector2(-12,5),.94f,.91f);
                     yield return Measure(360,1080); break;

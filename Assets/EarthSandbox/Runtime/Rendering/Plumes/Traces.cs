@@ -83,7 +83,7 @@ namespace EarthSandbox
             Object.Destroy(mesh);
         }
 
-        public void Render(Experiment world,bool underwater)
+        public void Render(Experiment world,bool underwater,bool prime)
         {
             Quads=ActiveHits=Sprays=SiltClouds=0;
             var pose=camera.transform;
@@ -176,11 +176,12 @@ namespace EarthSandbox
             }
             if (!Limited) Whitewater(world);
             if (submerged) Motes(now);
-            bool visible=Quads>0;
+            int drawn=prime ? Mathf.Max(1,Quads) : Quads;
+            bool visible=drawn>0;
             if (go.activeSelf!=visible) go.SetActive(visible);
             if (!visible) return;
-            mesh.SetVertexBufferData(buffer,0,0,Quads*4,0,Fast);
-            var section=new SubMeshDescriptor(0,Quads*6) { vertexCount=Quads*4, bounds=mesh.bounds };
+            mesh.SetVertexBufferData(buffer,0,0,drawn*4,0,Fast);
+            var section=new SubMeshDescriptor(0,drawn*6) { vertexCount=drawn*4, bounds=mesh.bounds };
             mesh.SetSubMesh(0,section,Fast);
         }
 

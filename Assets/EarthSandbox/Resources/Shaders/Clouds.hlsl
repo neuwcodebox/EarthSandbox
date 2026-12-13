@@ -33,8 +33,12 @@ float CloudCoreAt(float3 p,float lod)
 
 float ThroughCloud(float3 origin,float3 delta)
 {
-    if (abs(delta.y)<.1) return 1;
-    float2 cut=(float2(CloudBottom,CloudBottom+CloudHeight)-origin.y)/delta.y;
+    // A nearly horizontal sightline can remain inside the layer all
+    // the way to the emitter. Keep its optical depth across the horizon.
+    float endY=origin.y+delta.y;
+    if (max(origin.y,endY)<CloudBottom || min(origin.y,endY)>CloudBottom+CloudHeight) return 1;
+    float dyRay=abs(delta.y)<.0001 ? .0001 : delta.y;
+    float2 cut=(float2(CloudBottom,CloudBottom+CloudHeight)-origin.y)/dyRay;
     float2 limits=saturate(float2(min(cut.x,cut.y),max(cut.x,cut.y)));
     float dy=limits.y-limits.x;
     if (dy<=0) return 1;

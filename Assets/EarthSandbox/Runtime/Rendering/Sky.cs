@@ -55,7 +55,7 @@ namespace EarthSandbox
                 name=label, wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear
             };
 
-        public void Update(Weather air, Vector3 eye)
+        public void Update(Weather air, Vector3 eye, bool prime)
         {
             if (air != last || air.Revision != version)
             {
@@ -87,13 +87,15 @@ namespace EarthSandbox
                 float inside=(1-smoothstep(.47f,1,d))*smoothstep(0,.36f,descent);
                 rainAtEye=max(rainAtEye,strength*inside*.48f);
             }
-            if ((strength>0)!=curtain.activeSelf) curtain.SetActive(strength>0);
+            else if (prime) curtain.transform.position=eye+sky.transform.forward*24;
+            bool visible=prime || strength>0;
+            if (visible!=curtain.activeSelf) curtain.SetActive(visible);
             Shader.SetGlobalVector("_ESCloud",new Vector4(state.Advection.x,state.Advection.y,overcast,state.Rain));
             Shader.SetGlobalVector("_ESShower",new Vector4(state.Cloud.x,state.Cloud.y,
                 state.ShowerRadius,strength));
             Shader.SetGlobalVector("_ESFall",new Vector4(state.Fall.x,state.Fall.y,state.ShowerGround,deck));
             Shader.SetGlobalVector("_ESSky",new Vector4(state.Humidity,rainAtEye,state.Background.x,state.Background.y));
-            bool show = state.Rain>.005f || state.ShowerTime>0;
+            bool show = prime || state.Rain>.005f || state.ShowerTime>0;
             if (show != shower.activeSelf) shower.SetActive(show);
         }
 
