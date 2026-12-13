@@ -65,9 +65,10 @@ namespace EarthSandbox
             var pin=ui.Button(readout,"고정   P",19,244,139,39,AddGauge,true);
             addCaption=pin.GetComponentInChildren<TextMeshProUGUI>();
             follow=ui.Button(readout,"물체 추적   T",165,244,138,39,Track);
-            station=ui.Panel(ui.Root,"Lens",20,-23,260,46,BL);
+            // At the minimum 1600-unit canvas width the 15-tool dock starts at x=264.
+            station=ui.Panel(ui.Root,"Lens",20,-23,228,46,BL);
             ui.Icon(station,Mark.Camera,13,12,22,Subtle);
-            stationText=ui.Label(station,"",44,0,210,46,14);
+            stationText=ui.Label(station,"",44,0,178,46,14);
 
             flight=ui.Panel(ui.Root,"Entry track",-20,87,327,99,TR);
             ui.Icon(flight,Mark.Entry,17,15,23,Sun);
