@@ -68,6 +68,9 @@ namespace EarthSandbox
                 var e=events[nextSignal];
                 bool entry=e.Kind==Occurrence.Entry;
                 if (e.Energy<9200 || !entry && e.Kind!=Occurrence.BedHit && e.Kind!=Occurrence.Contact) continue;
+                // A fast solid crossing already forced both media at its
+                // fractional contact time. Don't reinject it as falling rubble.
+                if (e.Source<0 && !entry) continue;
                 float amplitude=Sqrt(e.Energy);
                 float solid=entry ? 0 : e.Target<0 ? .000092f : .000039f;
                 float coupling=e.Kind==Occurrence.BedHit ? .009f : .047f;

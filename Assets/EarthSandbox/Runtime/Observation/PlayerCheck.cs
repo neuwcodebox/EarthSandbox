@@ -402,7 +402,7 @@ namespace EarthSandbox
                 if (age is 15 or 55 or 150 or 360 or 780 or 1080)
                 {
                     var p=action.Point;
-                    var eye=p+new Vector3(15,16,-36);
+                    var eye=p+new Vector3(12,33,-55);
                     eye.y=Math.Max(eye.y,w.Basin.Sample(eye).Level+3);
                     game.Eye.SetView(eye,p+Vector3.up*4,64);
                     yield return Shot($"Near{age:0000}");

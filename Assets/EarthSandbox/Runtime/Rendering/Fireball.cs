@@ -82,13 +82,13 @@ namespace EarthSandbox
             Object.Destroy(ribbon);
         }
 
-        void Flare(Vector3 p,float width,float intensity,float seed,float kind,Vector3 motion=default)
+        void Flare(Vector3 p,float width,float intensity,float seed,float kind,Vector3 motion=default,float phase=0)
         {
             if (count>=Slots || Vector3.Dot(p-eye,gaze)<0) return;
             int i=4*count++;
             var r=width*right;
             var u=width*up;
-            float aspect=0;
+            float aspect=phase;
             if (motion.sqrMagnitude>.001f)
             {
                 Vector3 tangent=Vector3.ProjectOnPlane(motion.normalized,(p-eye).normalized);
@@ -133,6 +133,7 @@ namespace EarthSandbox
                 float u=InverseLerp(q.A.Time,q.B.Time,now);
                 q.B.Position=Vector3.Lerp(q.A.Position,q.B.Position,u);
                 q.B.Light=Lerp(q.A.Light,q.B.Light,u);
+                q.B.Clearance=Lerp(q.A.Clearance,q.B.Clearance,u);
                 q.B.Width=Lerp(q.A.Width,q.B.Width,u);
                 q.B.Time=now;
                 age=0;
@@ -150,7 +151,7 @@ namespace EarthSandbox
             var sideA=Vector3.Cross(direction,eye-start).normalized*Span(q.A.Width,q.A.Light,old,da);
             float t=old;
             float va=q.A.Time;
-            float la=q.A.Light*Min(1,.32f+.51f*q.A.Width);
+            float la=q.A.Light*Min(1,.32f+.51f*q.A.Width)*q.A.Clearance;
             for (int j=0;j<steps && count<Slots;j++)
             {
                 float f=(j+1f)/steps;
@@ -158,7 +159,7 @@ namespace EarthSandbox
                 float radius=Lerp(q.A.Width,q.B.Width,f),power=Lerp(q.A.Light,q.B.Light,f);
                 var b=Vector3.Lerp(start,end,f);
                 var sideB=Vector3.Cross(direction,eye-b).normalized*Span(radius,power,s,Lerp(da,db,f));
-                float lb=power*Min(1,.32f+.51f*radius);
+                float lb=power*Min(1,.32f+.51f*radius)*Lerp(q.A.Clearance,q.B.Clearance,f);
                 int i=4*count++;
                 points[i]=new Point(a-sideA,-1,va,t,la,0,seed);
                 points[i+1]=new Point(a+sideA,1,va,t,la,0,seed);
@@ -247,12 +248,24 @@ namespace EarthSandbox
                     var e=log[i];
                     float age=now-e.Time;
                     if (age>.61f) break;
-                    if (age<0 || e.Kind!=Occurrence.Flash && e.Kind!=Occurrence.Strike) continue;
-                    bool ground=e.Kind==Occurrence.Strike;
-                    float bright=Clamp01((Log10(e.Energy)-6)*.22f)*Exp(-age*(ground ? 8.6f : 6.8f));
-                    float width=ground ? Max(1.7f,e.Radius)*(1.06f+5.3f*age) :
-                        12*e.Radius+Vector3.Distance(e.At,eye)*.078f;
-                    Flare(e.At+Vector3.up*(ground ? (.063f+age)*e.Radius : 0),width,bright,e.Sequence,ground ? 3 : 1);
+                    if (age<0 || e.Kind!=Occurrence.Flash) continue;
+                    float bright=Clamp01((Log10(e.Energy)-6)*.22f)*Exp(-age*6.8f);
+                    Flare(e.At,12*e.Radius+Vector3.Distance(e.At,eye)*.078f,bright,e.Sequence,1);
+                }
+                // Thousands of individual contact or ignition events can pass
+                // through the sound queue while the primary flash is still rising.
+                var strikes=w.Entry.Strikes;
+                for (int i=0;i<strikes.Count;i++)
+                {
+                    var e=strikes[i];
+                    float age=now-e.Time;
+                    float size=Max(1.7f,e.Radius);
+                    float t=age/(.33f+size*.026f);
+                    if (t<0 || t>=1) continue;
+                    float rise=.052f+.64f*Sqrt(t);
+                    float width=size*(.68f+1.52f*Sqrt(t));
+                    float bright=Clamp01((Log10(e.Energy)-6)*.22f)*(1-SmoothStep(0,1,t));
+                    Flare(e.At+Vector3.up*(rise*size),width,bright,e.Sequence*.0037f,3,phase:t);
                 }
             }
             if (prime && count==0) count=1;

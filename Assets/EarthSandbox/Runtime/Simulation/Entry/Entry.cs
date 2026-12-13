@@ -148,7 +148,7 @@ namespace EarthSandbox
             if (f.Primary) Solid=hit;
             var normal=world.Basin.Normal(at.x,at.z);
             float coupling=Clamp01(-Vector3.Dot(normal,velocity.normalized));
-            float radius=Excavation.Size(energy*(.27f+.73f*coupling));
+            float radius=Excavation.Size(f,coupling);
             var kind=f.Submerged ? Occurrence.BedHit : Occurrence.Contact;
             world.Events.Add(kind,at,velocity,Max(size,.51f*radius),energy,id,normal,phase);
             if (f.Submerged) world.Sediment.Stir(at,Max(size,radius),energy);
@@ -164,7 +164,7 @@ namespace EarthSandbox
 
             var cut=new Excavation(world,hit,radius);
             cavities.Add(cut);
-            float grade=Clamp01(radius*.05f);
+            float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
             world.Waves.Pulse(at,Max(7,radius*.67f),grade*(f.Submerged ? 490 : 2750),2.57f*grade);
             if (!f.Submerged)
             {
@@ -192,7 +192,7 @@ namespace EarthSandbox
             int id=-1-f.Number;
             var basin=world.Basin;
             float energy=(float)f.Energy;
-            float span=Min(19,Max((float)f.Radius,Excavation.Size(energy)*.78f));
+            float span=Min(19,Max((float)f.Radius,Excavation.Size(f)*.78f));
             var direction=f.Motion.normalized;
             float strength=Clamp01(Log10(Max(1,energy))*.15f-.69f);
             world.Events.Add(Occurrence.Entry,at,f.Motion,Max((float)f.Radius,.39f*span),energy,

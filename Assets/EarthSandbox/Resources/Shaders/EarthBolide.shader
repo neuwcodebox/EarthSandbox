@@ -103,7 +103,7 @@ Shader "EarthSandbox/Entry wake"
                     float shell=saturate(tuft*(.16+.31*density+.43*stream)+.17*roll);
                     float skin=exp2(-x*x*4.2)*smoothstep(.46,.83,cell-.25*x);
                     shell=lerp(shell,.37*shell+1.73*skin,strip*(.34+.65*curl));
-                    float3 hot=lerp(float3(2,.41,.06),float3(2.1,2.65,3.4),saturate(.15+heat*inner));
+                    float3 hot=lerp(float3(1.55,.29,.038),float3(1.7,1.83,2.2),saturate(.15+heat*inner));
                     float3 plasma=hot*heat*flux*flux*(inner*(.33+1.39*stream)+.088*roll);
                     plasma+=float3(1.78,.47,.127)*shell*flux*exp2(-age*11)*(.17+.93*stream);
                     float thickening=smoothstep(.002,.078,age);
@@ -113,6 +113,9 @@ Shader "EarthSandbox/Entry wake"
                     plasma+=float3(1.8,.55,.12)*(curtain*.31+spark*skirt*1.04)*strip*curl*flux;
                     float shred=lerp(1,.3+1.04*knot,thickening*(1-broken));
                     alpha*=shred;
+                    float nearGround=1-smoothstep(30,220,p.y);
+                    alpha*=1-nearGround*(.18+.39*cool);
+                    plasma*=1-nearGround*.51;
                     return float4(smoke*alpha+plasma*shadow,alpha);
                 }
 
@@ -158,12 +161,21 @@ Shader "EarthSandbox/Entry wake"
                 }
                 if (layer==3)
                 {
-                    float3 curl=CloudNoise(uv*float2(.64,1.17)+v.xy*.095+seed*.13,.67);
-                    float plumes=smoothstep(.02,.93,curl.x*.81+v.g*.41);
-                    float edge=smoothstep(-.74,-.09,uv.y+curl.b*.16);
-                    float radial=exp2(-r2*(8+8*v.b))*fading;
-                    c=float3(1.41,.57,.21)*radial*(.5+2.8*plumes)*edge;
-                    c+=float3(1.38,.74,.33)*exp2(-r2*76)*fading*(.68+2.9*plumes);
+                    float2 local=uv*float2(.85,1.09)+float2(0,-.22*age);
+                    float3 roll=CloudNoise(local*.62+v.xy*.134+seed*.13,.67);
+                    float3 fine=CloudNoise(local*1.17+roll.yz*.28+seed*3.17,.2);
+                    float3 lobe=CloudNoise(local*2.82+fine.yz*.29+float2(.19,-.23)*age,.54);
+                    float pockets=.46*roll.r+.35*fine.g+.19*lobe.b;
+                    float rim=r+.27*(.55-pockets)+.13*(.49-roll.b);
+                    float plume=1-smoothstep(.18,.57,rim+age*.16);
+                    float edge=smoothstep(-.58,-.05,uv.y+roll.g*.17);
+                    float tongues=smoothstep(.26,.75,pockets+.37*(fine.b-.5));
+                    float core=saturate(1.18-age*2.2-rim*1.7);
+                    float3 hot=lerp(float3(1.47,.115,.006),float3(3.1,1.32,.21),tongues);
+                    hot=lerp(hot,float3(4.3,3.66,2.4),core);
+                    c=hot*plume*(.43+1.3*tongues)*edge;
+                    c+=float3(1.81,.53,.13)*exp2(-r2*8)*fading*(1-age)*.48;
+                    c+=float3(4.7,4.2,3.7)*exp2(-r2*56-age*14)*fading;
                 }
                 return float4(c*flux*flux*shadow,0);
             }

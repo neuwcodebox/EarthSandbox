@@ -35,8 +35,18 @@ namespace EarthSandbox
         public double Returned { get; private set; }
         public double Loose => Displaced-Ejected-Returned;
 
-        public static float Size(double joules) =>
-            Min(32,.0305f*Pow((float)joules,.225f));
+        public static float Size(in Flight body,float coupling=1)
+        {
+            // Roll off the near field instead of making every large fragment
+            // excavate the same disk. Loose chips spread much of the work in
+            // the atmosphere and surface plume instead of cutting a deep bed.
+            float work=(float)body.Energy*(.27f+.73f*coupling);
+            float width=.0305f*Pow(work,.225f);
+            if (width>10) width=10+9.1f*Log(1+(width-10)/9.1f);
+            if (!body.Primary)
+                width=Min(width*.84f,Max(2.15f,.22f*width+1.33f*(float)body.Radius));
+            return Min(39,width);
+        }
 
         public Excavation(Experiment w,in Crossing hit,float width)
         {
@@ -48,7 +58,7 @@ namespace EarthSandbox
             duration=.117f+.015f*width;
             hot=Clamp01((float)(hit.Body.Speed-490)/4200);
             random=new Random((uint)unchecked(1234567*hit.Body.Number+w.Basin.Shape.Options.Seed)|1u);
-            count=Clamp((int)(1.72f*width),0,30);
+            count=Clamp((int)((hit.Body.Primary ? 1.72f : .86f)*width),0,30);
             Survey(w);
             if (radius>1.1f) Collect(w);
         }
@@ -101,7 +111,7 @@ namespace EarthSandbox
         void Survey(Experiment w)
         {
             var b=w.Basin;
-            float reach=radius*2.27f;
+            float reach=radius*2.38f;
             int l=Max(1,FloorToInt((at.x-reach+Basin.Radius)*2));
             int r=Min(Basin.GroundSide-2,CeilToInt((at.x+reach+Basin.Radius)*2));
             int n=Max(1,FloorToInt((at.z-reach+Basin.Radius)*2));
@@ -116,16 +126,16 @@ namespace EarthSandbox
                 if (range>reach) continue;
                 float downrange=Vector3.Dot(offset,forward)/Max(.1f,range);
                 float distance=range/radius;
-                if (distance>2.23f) continue;
+                if (distance>2.38f) continue;
                 float waviness=PerlinNoise(357.34f+px*.18f,72.17f+pz*.18f);
                 float grain=PerlinNoise(11.7f+px*.63f,37.11f+pz*.63f);
                 float u=distance/(.905f+.14f*waviness+.049f*grain+.183f*downrange);
-                if (u>=1.8f) continue;
+                if (u>=2.11f) continue;
                 float height=b.Ground[x+z*Basin.GroundSide];
                 if (u<1)
                 {
                     var section=w.Terrain.Profile(px,pz);
-                    float depth=radius*(.38f+.094f*waviness+.03f*grain)*(1-u*u);
+                    float depth=radius*(.354f+.076f*waviness+.023f*grain)*(1-u*u);
                     // Intersect the work profile with local rock and the pre-existing slope.
                     float firm=Max(0,section.Weathered-(height-depth));
                     float bed=Max(0,section.Rock-(height-depth));
@@ -133,12 +143,15 @@ namespace EarthSandbox
                     depth=Max(0,depth+.47f*(height-at.y+Vector3.Dot(normal,offset))*(1-u*u));
                     floor.Add(new Sample { X=x,Z=z,Amount=depth,Start=.32f*u*u,Duration=.34f+.14f*u });
                 }
-                else
+                if (u>.84f)
                 {
-                    float arc=(u-1.16f)*(u<1.16f ? 5.6f : 1.66f);
+                    // Collapse the outer wall into the rim. A wider apron takes
+                    // the remaining volume downhill instead of forming a sharp fence.
+                    float arc=(u-1.13f)*(u<1.13f ? 3.45f : 1.03f);
                     float mound=Max(0,1-arc*arc);
-                    float weight=mound*mound*(.58f+waviness+.5f*grain)*(1+.6f*downrange);
-                    if (weight>.0001f) lip.Add(new Sample { X=x,Z=z,Amount=weight,Start=.26f+.43f*(u-1),Duration=.37f });
+                    float relief=Clamp(1+(at.y-height)/Max(4,radius),.44f,1.62f);
+                    float weight=mound*mound*(.73f+.67f*waviness+.29f*grain)*(1+.49f*downrange)*relief;
+                    if (weight>.0001f) lip.Add(new Sample { X=x,Z=z,Amount=weight,Start=.26f+.38f*(u-1),Duration=.37f });
                 }
             }
         }
@@ -194,7 +207,7 @@ namespace EarthSandbox
             }
             if (changed>0)
             {
-                Vector2 q=new Vector2(at.x,at.z),span=Vector2.one*(2.27f*radius);
+                Vector2 q=new Vector2(at.x,at.z),span=Vector2.one*(2.38f*radius);
                 terrain.Include(new EditRegion(q-span,q+span,changed,(float)(prior-Loose)));
             }
             if (t>=1 && hot>.01f && !submerged)

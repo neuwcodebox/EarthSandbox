@@ -25,7 +25,7 @@ namespace EarthSandbox
     public struct TrainPoint
     {
         public Vector3 Position, Wind;
-        public float Time, Width, Light;
+        public float Time, Width, Light, Clearance;
     }
 
     public struct Condensation
@@ -200,6 +200,14 @@ namespace EarthSandbox
             Mathf.Clamp01((float)(Log10(Max(1,power))-7.3)*.23f)*
             Mathf.SmoothStep(0,1,Mathf.InverseLerp(1200,3700,(float)speed));
 
+        float FreeAir(in Flight f)
+        {
+            Vector3 p=f.Position;
+            if (p.y>250 || !Basin.Contains(p.x,p.z)) return 1;
+            float r=(float)f.Radius;
+            return Mathf.Clamp01((p.y-basin.Sample(p).Level-r)/Mathf.Max(1,r*3.5f));
+        }
+
         void Deposit(in Flight a,ref Flight b)
         {
             if (a.Submerged) return;
@@ -213,9 +221,9 @@ namespace EarthSandbox
             var previous=a.LastWake>First ? Wake(a.LastWake-1) : default;
             var left=previous.Body==a.Number && previous.B.Time==start ? previous.B :
                 new TrainPoint { Position=a.Position,Time=start,Wind=weather.WindAt(a.Position),
-                    Width=(float)a.Radius,Light=glow };
+                    Width=(float)a.Radius,Light=glow,Clearance=FreeAir(a) };
             var right=new TrainPoint { Position=b.Position,Time=(float)(b.Born+b.Age),
-                Wind=weather.WindAt(b.Position),Width=(float)b.Radius,Light=glow };
+                Wind=weather.WindAt(b.Position),Width=(float)b.Radius,Light=glow,Clearance=FreeAir(b) };
             wake[WakeCount++%Length]=new Condensation { A=left,B=right,Body=b.Number };
             b.LastWake=WakeCount;
         }
