@@ -170,6 +170,41 @@ public static class CheckRevisions
         return rows.ToString();
     }
 
+    public static string Reheat()
+    {
+        var g=Object.FindAnyObjectByType<SandboxGame>();
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        var w=g.World;
+        var b=w.Basin;
+        float smallestRise=float.PositiveInfinity;
+        int trials=0;
+        for (int j=0;j<18 && trials<9;j++)
+        {
+            float x=Mathf.Round(b.Bluff.x)-20+3*j;
+            float z=Mathf.Round(b.Bluff.z);
+            var p=new Vector3(x,b.Height(x,z),z);
+            if (!Basin.Contains(x,z) || b.Sample(p).Depth>.01f) continue;
+            float cold=w.Thermal.At(p).Temperature;
+            var warm=new Intervention(Tool.Heat,p,1) { Duration=.125f };
+            if (!w.Actions.Submit(warm)) throw new Exception("First input rejected");
+            for (int i=0;i<15+trials;i++) g.AdvanceOne();
+            float before=w.Thermal.At(p).Temperature;
+            if (before<cold+20) throw new Exception("First heating missed");
+            warm.Duration=1f/60;
+            w.Actions.Submit(warm);
+            for (int i=0;i<4;i++) g.AdvanceOne();
+            float rise=w.Thermal.At(p).Temperature-before;
+            if (rise<2 || rise>4.1f) throw new Exception($"Reheating delayed or integrated twice {rise}");
+            smallestRise=Mathf.Min(smallestRise,rise);
+            trials++;
+        }
+        if (trials<5) throw new Exception("Not enough dry cells");
+        g.Generate(WorldOptions.Default);
+        g.Clock.Pause(true);
+        return $"Reheated {trials} cooling sites within four ticks, least change {smallestRise:F3} K";
+    }
+
     public static async Task<string> Mixed()
     {
         var g=Object.FindAnyObjectByType<SandboxGame>();

@@ -21,6 +21,8 @@ namespace EarthSandbox
         void QueueFlow(int i,ref Cell c)
         {
             TrackLight(i,ref c);
+            Paint(i,ref c);
+            c.Slow=false;
             if (c.Pending || c.Liquid<=0) return;
             c.Pending=true;
             int patch=(i%N>>3)+(i/N>>3)*17;
@@ -197,6 +199,8 @@ namespace EarthSandbox
             if (deposit<=0) return;
             ref Cell other=ref Wake(dest);
             c.Liquid-=deposit;
+            TrackLight(i,ref c);
+            Paint(i,ref c);
             c.Crust=Clamp01(c.Crust+deposit*4);
             float t=other.Liquid;
             other.Liquid+=deposit;

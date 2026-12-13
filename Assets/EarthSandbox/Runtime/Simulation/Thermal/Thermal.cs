@@ -21,6 +21,7 @@ namespace EarthSandbox
         readonly List<Piece> pieces=new List<Piece>();
         readonly List<int>[] stripes=new List<int>[Groups];
         readonly List<int> marked=new List<int>();
+        readonly List<int> dirty=new List<int>();
         readonly List<int> emissive=new List<int>();
         readonly Cell[] ground=new Cell[N*N];
         bool changed=true;
@@ -39,6 +40,8 @@ namespace EarthSandbox
             public float MaterialHeight;
             internal int Lamp;
             public bool Active,Pending;
+            internal bool Slow,Dirty;
+            internal byte Skipped;
         }
 
         public Thermal(Experiment w)
@@ -134,6 +137,7 @@ namespace EarthSandbox
 
         void Surface(Vector3 point,float radius,float amount,float source=0)
         {
+            long start=world.Costs?.Sample()??0;
             float span=Max(.86f,radius);
             int x0=Max(1,CeilToInt(point.x-span)+Edge),x1=Min(N-2,FloorToInt(point.x+span)+Edge);
             int z0=Max(1,CeilToInt(point.z-span)+Edge),z1=Min(N-2,FloorToInt(point.z+span)+Edge);
@@ -147,10 +151,12 @@ namespace EarthSandbox
                 ref Cell c=ref Wake(i);
                 c.Energy+=source>0 ? HeatTransfer.Incident(amount*f,source,c.Heat.Temperature,c.Energy) : amount*f;
             }
+            world.Costs?.Add(Stage.GroundFlux,start);
         }
 
         void Neighbours(Vector3 at,float radius,float heat,Piece except,float source=0)
         {
+            long start=world.Costs?.Sample()??0;
             int n=world.Physics.OverlapSphere(at,radius,nearby,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
             for (int i=0;i<n;i++)
             {
@@ -163,6 +169,7 @@ namespace EarthSandbox
                 float delta=source>0 ? HeatTransfer.Incident(heat*f,source,p.Temperature,p.Flux) : heat*f;
                 if (Abs(delta)>.001f) Receive(p,near,delta);
             }
+            world.Costs?.Add(Stage.NearHeat,start);
         }
 
         public void Receive(Piece p,Vector3 point,float amount)
@@ -217,10 +224,19 @@ namespace EarthSandbox
             for (int j=active.Count-1;j>=0;j--)
             {
                 int id=active[j];
+                ref var c=ref ground[id];
+                // Only passive cooling may wait. A new impulse rejoins the
+                // normal stripe immediately, even between two slow updates.
+                if (c.Slow && c.Energy==0 && c.Liquid==0 && (tick/Groups+id)%7!=0)
+                {
+                    c.Skipped++;
+                    continue;
+                }
                 if (UpdateCell(id)) continue;
                 active[j]=active[^1];
                 active.RemoveAt(active.Count-1);
                 ground[id].Active=false;
+                c.Slow=false;
                 Active--;
             }
             FlowStep();
@@ -248,6 +264,13 @@ namespace EarthSandbox
             }
         }
 
+        void Paint(int i,ref Cell c)
+        {
+            if (c.Dirty) return;
+            c.Dirty=true;
+            dirty.Add(i);
+        }
+
         bool UpdateCell(int i)
         {
             ref Cell c=ref ground[i];
@@ -260,11 +283,13 @@ namespace EarthSandbox
             float speed=wind.magnitude;
             bool was=c.Heat.Burning;
             float input=c.Energy;
+            float dt=(c.Skipped+1)*Dt;
+            c.Skipped=0;
             c.Energy=0;
             c.Steam=MoveTowards(c.Steam,0,Dt*1.81f);
             if (basin.Water.Cells[i].Depth>.019f)
             {
-                WaterHeat(i,p,ref c,input,ambient);
+                WaterHeat(i,p,ref c,input,ambient,dt);
                 ambient=Max(277,ambient);
             }
             else
@@ -274,8 +299,17 @@ namespace EarthSandbox
                 {
                     c.Heat=Initial(i,p);
                     c.MaterialHeight=floor;
+                    dt=Dt;
                 }
-                float gone=HeatTransfer.Advance(ref c.Heat,input,Dt,ambient,weather.State.Humidity,speed,
+                if (dt>Dt && input!=0)
+                {
+                    // Integrate the waiting period first. Its duration cannot
+                    // accelerate a fire which has just been lit.
+                    HeatTransfer.Advance(ref c.Heat,0,dt-Dt,ambient,weather.State.Humidity,speed,
+                        air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
+                    dt=Dt;
+                }
+                float gone=HeatTransfer.Advance(ref c.Heat,input,dt,ambient,weather.State.Humidity,speed,
                     air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
                 if (gone>0) basin.BankWetness[i]=(byte)Min(basin.BankWetness[i],RoundToInt(c.Heat.Moisture*255));
                 c.Steam=Clamp01(c.Steam+gone*4);
@@ -292,7 +326,9 @@ namespace EarthSandbox
                 Emit(p,i,.73f,c.Heat.Flame,c.Heat.Char,c.Heat.Temperature,c.Steam,false);
             if (c.Heat.Burning || c.Liquid>.01f) Radiate(i,p,in c,wind,speed);
             TrackLight(i,ref c);
-            changed=true;
+            Paint(i,ref c);
+            c.Slow=c.Heat.Flame==0 && c.Heat.Temperature<486 && c.Liquid==0 && c.Steam==0 &&
+                c.Vapour==0 && c.Frost==0;
             return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;
         }
@@ -324,24 +360,31 @@ namespace EarthSandbox
                         c.Heat=Initial(i,Position(i));
                         c.MaterialHeight=h;
                     }
-                    changed=true;
+                    c.Slow=false;
+                    Paint(i,ref c);
                 }
             }
         }
 
         public void Upload()
         {
-            if (changed)
+            if (dirty.Count>0 || changed)
             {
                 var pixels=state.GetRawTextureData<Color32>();
-                foreach (var i in marked)
+                foreach (int i in dirty)
                 {
-                    var c=ground[i];
-                    pixels[i]=new Color32((byte)Clamp((c.Heat.Temperature-273)*.139f,0,255),
+                    ref Cell c=ref ground[i];
+                    c.Dirty=false;
+                    var next=new Color32((byte)Clamp((c.Heat.Temperature-273)*.139f,0,255),
                         (byte)(c.Heat.Char*255),(byte)(c.Heat.Flame*255),
                         (byte)(c.Liquid>.001f ? 136+119*c.Exposed : 118*Clamp01(c.Crust)));
+                    var prev=pixels[i];
+                    if (next.r==prev.r && next.g==prev.g && next.b==prev.b && next.a==prev.a) continue;
+                    pixels[i]=next;
+                    changed=true;
                 }
-                state.Apply(false,false);
+                dirty.Clear();
+                if (changed) state.Apply(false,false);
                 changed=false;
             }
             Shader.SetGlobalTexture("_ESHeat",state);

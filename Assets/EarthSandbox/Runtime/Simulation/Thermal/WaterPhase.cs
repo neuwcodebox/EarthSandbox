@@ -21,11 +21,11 @@ namespace EarthSandbox
         public double HeldWater => Evaporated-Condensed+Frozen-Melted;
         public int Floes { get; private set; }
 
-        void WaterHeat(int i,Vector3 at,ref Cell cell,float input,float ambient)
+        void WaterHeat(int i,Vector3 at,ref Cell cell,float input,float ambient,float seconds)
         {
             float air=Max(277,ambient);
             float temperature=cell.Heat.Temperature;
-            temperature+=.23f*input+(air-temperature)*.21f*Dt;
+            temperature+=.23f*input+(air-temperature)*.21f*seconds;
             cell.Heat.Flame=0;
             cell.Heat.Moisture=1;
             if (cell.Liquid>0)

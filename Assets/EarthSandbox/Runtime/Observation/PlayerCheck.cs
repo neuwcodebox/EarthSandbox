@@ -171,6 +171,10 @@ namespace EarthSandbox
                         world.Actions.Submit(new Intervention(Tool.Dig,world.Settlement.Footing.Origin,1.93f,3.73f));
                     });
                     break;
+                case "glow":
+                case "roof":
+                case "bark":
+                    yield return HeatFrames(scenario); break;
                 case "melt":
                     var rock=world.Pieces.Headstone;
                     game.Eye.Visit(world,Lookout.Cliff);
@@ -432,6 +436,7 @@ namespace EarthSandbox
                 int standing=0;
                 foreach (var tree in w.Forest.Trees)
                     if (tree.Attached) standing++;
+                HeatReport(age);
                 Note($"age={age} air={air:F2} ground={ground:F3} standing={standing} events={w.Events.Count} bodies={w.Dynamics.Awake} land={w.Thermal.Burning} wood={w.Thermal.LitPieces} liquid={w.Thermal.Flowing:F2} smoke={w.Thermal.Smoke.Count} sprites={game.View.Quads}");
                 yield return Shot($"Wide{age:0000}");
                 if (age is 15 or 55 or 150 or 360 or 780 or 1080)

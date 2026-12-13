@@ -15,7 +15,9 @@ namespace EarthSandbox
         // A breakdown of Display. These columns are already in its total.
         Listener, Surface, Trees, Atmosphere, Bolide, Particles, GroundCover,
         // Components of the particle batch. Included in both Particles and Display.
-        Ejecta, Fire, PlumeHits, Foam
+        Ejecta, Fire, PlumeHits, Foam,
+        // Non-contiguous samples contained in Heating and Heat.
+        NearHeat, GroundFlux, Spread
     }
 
     internal sealed class FrameCosts
@@ -30,6 +32,9 @@ namespace EarthSandbox
             Array.Clear(ticks,0,ticks.Length);
             then=Stopwatch.GetTimestamp();
         }
+
+        public long Sample() => Stopwatch.GetTimestamp();
+        public void Add(Stage stage,long start) => ticks[(int)stage]+=Stopwatch.GetTimestamp()-start;
 
         public void Mark(Stage stage)
         {

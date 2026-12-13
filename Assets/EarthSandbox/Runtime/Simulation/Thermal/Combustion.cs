@@ -152,6 +152,7 @@ namespace EarthSandbox
 
         void Radiate(int i,Vector3 p,in Cell c,Vector2 wind,float speed)
         {
+            long start=world.Costs?.Sample()??0;
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
             float energy=rate*Dt;
             Vector2 drift=wind/(1.7f+speed);
@@ -172,6 +173,7 @@ namespace EarthSandbox
                 ref Cell r=ref Wake(n);
                 r.Energy+=HeatTransfer.Incident(energy*share*gain*120,c.Heat.Temperature,r.Heat.Temperature,r.Energy);
             }
+            world.Costs?.Add(Stage.Spread,start);
             if (SpreadKey(i,world.Tick,6)==0)
             {
                 Vector3 flow=new Vector3(wind.x,0,wind.y);
