@@ -55,12 +55,12 @@ namespace EarthSandbox
                 batches[i] = new GroveBatch(library.Material, library.Meshes[i]);
             var b = world.Basin;
             var rng = Geography.Stream(unchecked((uint)b.Shape.Options.Seed * 1129u + 4397));
-            const float spacing = 3.55f;
-            for (float z0 = -141; z0 < Basin.Radius-1; z0 += spacing)
-            for (float x0 = -Basin.Radius+2; x0 < Basin.Radius-1; x0 += spacing)
+            const float spacing = 5.1f;
+            for (float z0 = -Basin.Radius+2; z0 < Basin.Radius-1; z0 += spacing)
+            for (float x0 = -Basin.Radius+3; x0 < Basin.Radius-1; x0 += spacing)
             {
-                float x = x0 + rng.NextFloat(-1.43f,1.43f);
-                float z = z0 + rng.NextFloat(-1.43f,1.43f);
+                float x = x0 + rng.NextFloat(-2.07f,2.07f);
+                float z = z0 + rng.NextFloat(-2.07f,2.07f);
                 float h = b.Height(x,z);
                 if (h <= b.Shape.Stage(z)+.75f || b.Normal(x,z).y < .694f) continue;
                 if (abs(x-b.Pier.x)<6.2f && abs(z-b.Pier.z)<3.5f) continue;
@@ -112,7 +112,7 @@ namespace EarthSandbox
                 var tree=plant.Tree;
                 if (tree!=null && (!plant.Hidden && tree.Removed || tree.Support!=Fixing.Rooted)) continue;
                 float2 point=new float2(plant.Root.x,plant.Root.z);
-                float chance=Density(point,shape.Phase,Cover);
+                float chance=Density(point,shape.Phase,Cover)*Woodland(shape,plant.Root.y);
                 if (plant.Distance<16*16) chance=max(chance,.98f*Cover);
                 bool retain=tree!=null && (tree.Damage>0 || tree.Char>0 || tree.Temperature>343);
                 bool present=plant.Chance<chance || retain;
@@ -218,6 +218,13 @@ namespace EarthSandbox
             if (Focal==null || Focal.Removed) Focal=fragment;
         }
 
+        static float Woodland(Geography shape,float elevation)
+        {
+            if (shape.Form==Landform.Mesa) return .32f;
+            if (shape.Form==Landform.Inlets) return 1-smoothstep(52,79,elevation);
+            return 1;
+        }
+
         static float Density(float2 point, float2 shift, float total)
         {
             float broad = noise.snoise(point*.014f + shift);
@@ -228,7 +235,7 @@ namespace EarthSandbox
         [BurstCompile(CompileSynchronously = true)]
         struct Rim : IJobParallelFor
         {
-            public const int Samples = 182;
+            public const int Samples = 254;
             public Geography Shape;
             [WriteOnly] public NativeArray<Stand> Items;
             public void Execute(int index)
@@ -236,10 +243,10 @@ namespace EarthSandbox
                 var r = Geography.Stream(unchecked((uint)(index+Shape.Options.Seed*121)));
                 float2 p = (new float2(index%Samples,index/Samples)-Samples*.5f)*5.4f + r.NextFloat2(-2.6f,2.6f);
                 float distance = cmax(abs(p));
-                if (distance < Basin.Radius || p.y < -150 || r.NextFloat() >
-                    Density(p,Shape.Phase,Shape.Options.TreeCover)*(1-smoothstep(288,478,distance))) return;
+                if (distance < Basin.Radius || p.y < -Basin.Radius || r.NextFloat() >
+                    Density(p,Shape.Phase,Shape.Options.TreeCover)*(1-smoothstep(95,289,distance-Basin.Radius))) return;
                 float h = Shape.Elevation(p);
-                if (h < 1 || h > 165) return;
+                if (h < 1 || h > 165 || r.NextFloat()>Woodland(Shape,h)) return;
                 float scale = r.NextFloat(6.5f,16);
                 Items[index] = new Stand
                 {

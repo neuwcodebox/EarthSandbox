@@ -5,7 +5,7 @@ SamplerState sampler_ESTrails;
 
 float ContactHeight(float2 root,out float2 slope,out float disturbed)
 {
-    float2 grid=clamp((root+192)*2,0,767.999);
+    float2 grid=clamp((root+_ESDomain.x)*2,0,_ESDomain.y*2-.001);
     int2 cell=(int2)floor(grid);
     float2 uv=frac(grid);
     int farCorner=uv.x+uv.y>1 ? 1 : 0;

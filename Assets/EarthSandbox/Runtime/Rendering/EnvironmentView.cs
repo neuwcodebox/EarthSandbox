@@ -93,6 +93,8 @@ namespace EarthSandbox
 
         public void Present(Experiment world, Vector3 eye)
         {
+            Shader.SetGlobalVector("_ESDomain",new Vector4(Basin.Radius,Basin.Span,
+                Basin.Span+world.Waves.Air.Spacing,Basin.Span+Weather.Interval));
             Shader.SetGlobalFloat("_ESBack",world.Motion.Back);
             var water = Swell.Observe(world,eye);
             Submerged = water.HasSurface && eye.y < water.Level;
@@ -133,7 +135,7 @@ namespace EarthSandbox
             Shader.SetGlobalVector("_ESSeaX",swell.Across);
             Shader.SetGlobalVector("_ESSeaZ",swell.Along);
             var options=shape.Options;
-            Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,world.Forest.Cover,options.Climate,0));
+            Shader.SetGlobalVector("_ESSeason",new Vector4(options.Season,world.Forest.Cover,options.Climate,(int)shape.Form));
             herbs.Draw(world,eye);
             Shader.SetGlobalFloat("_ESImmersion",Submerged ? water.Level-eye.y : 0);
         }

@@ -16,15 +16,18 @@ namespace EarthSandbox
         };
     }
 
+    public enum Landform { Highlands, Inlets, Caldera, Delta, Mesa, Islands, Twins }
+
     /// <summary>World coordinates in metres. Drainage and shorelines are shared by the preview and the full grid.</summary>
     public struct Geography
     {
-        public const int Version = 2;
+        public const int Version = 3;
+        public Landform Form;
         public WorldOptions Options;
         public float2 Lake, Radius;
         public float Level, Outlet, Mouth;
         public float2 Phase;
-        float turn, delta, bend, slope, coastZ, breadth, side;
+        float turn, delta, bend, slope, coastZ, breadth, side, orientation, frequency, coastWidth, uplift;
 
         // CreateFromIndex reserves 0xffffffff. Reducing every index modulo that
         // value used to give the common signed seeds -1 and 0 identical terrain.
@@ -38,18 +41,39 @@ namespace EarthSandbox
             var random = Stream(unchecked((uint)options.Seed));
             Phase = random.NextFloat2(-436, 436);
             if (options.Seed == -1) Phase.x += 179.53f;
-            Lake = new float2(random.NextFloat(-21, 21), random.NextFloat(53, 70));
-            Radius = new float2(random.NextFloat(42, 62), random.NextFloat(41, 53));
-            Level = random.NextFloat(5.2f, 7.5f);
+            // Adjacent seeds sample different landforms. The remaining choices use
+            // independent draws so distant worlds of one type have different scales.
+            Form = (Landform)((unchecked((uint)options.Seed) % 7) * 3 % 7);
+            float2 size = random.NextFloat2(0,1);
+            Radius = Form switch
+            {
+                Landform.Inlets => lerp(float2(40,108),float2(57,151),size),
+                Landform.Caldera => lerp(float2(85,82),float2(123,118),size),
+                Landform.Delta => lerp(float2(64,42),float2(120,66),size),
+                Landform.Mesa => lerp(float2(43,54),float2(74,101),size),
+                Landform.Islands => lerp(float2(57,51),float2(112,92),size),
+                Landform.Twins => lerp(float2(48,56),float2(86,110),size),
+                _ => lerp(float2(57,47),float2(95,91),size)
+            };
+            float x = random.NextFloat(-146,146);
+            if (Form==Landform.Twins) x=random.NextFloat(-167,-29);
+            Lake = float2(x,random.NextFloat(Radius.y-29,min(233,342-Radius.y)));
+            Level = random.NextFloat(5.2f, 10.7f);
             Outlet = Lake.y - Radius.y;
-            turn = random.NextFloat(-1.2f, 1.2f);
-            delta = random.NextFloat(-31, 31);
-            bend = random.NextFloat(12, 22);
-            breadth = random.NextFloat(5.4f, 7);
+            turn = random.NextFloat(-PI, PI);
+            delta = random.NextFloat(-138,138);
+            bend = random.NextFloat(19,54);
+            breadth = random.NextFloat(6.4f,11.8f);
             side = random.NextBool() ? -1 : 1;
-            slope = random.NextFloat(-.135f, .135f);
-            coastZ = lerp(-141, -77, options.Coast);
-            Mouth = coastZ + 21;
+            slope = random.NextFloat(-.21f,.21f);
+            orientation = random.NextFloat(-.46f,.46f);
+            frequency = random.NextFloat(5.3f,13.7f);
+            float shift = Form==Landform.Islands ? 116 : Form==Landform.Delta ? 49 : Form==Landform.Mesa ? -63 : 0;
+            coastZ = clamp(lerp(-299,-100,options.Coast)+shift+random.NextFloat(-44,44),-327,min(-39,Outlet-147));
+            coastWidth = random.NextFloat(22,54);
+            if (Form==Landform.Islands || Form==Landform.Inlets) coastWidth *= 1.85f;
+            uplift = random.NextFloat(.84f,1.28f);
+            Mouth = coastZ + 26;
         }
 
         public float Stage(float z) => Level * smoothstep(Mouth, Outlet - 5, z);
@@ -57,14 +81,18 @@ namespace EarthSandbox
         public float Channel(float z)
         {
             float u = saturate((Outlet + 14 - z) / (Outlet + 14 - coastZ));
-            return Lake.x + delta * u + side * bend * (sin(8.2f * u + turn) - sin(turn))
-                * smoothstep(0, .32f, u) + 3.2f * sin(17 * u) * u;
+            float reach = min(bend,(Outlet+14-coastZ)*.134f);
+            float wave = sin(frequency*u+turn)-sin(turn);
+            float path = Lake.x + delta*u + side*reach*wave*smoothstep(0,.29f,u)
+                + 6.3f*sin(22*u+turn)*u;
+            return clamp(path,-Basin.Radius+49,Basin.Radius-49);
         }
 
         public float Shore(float x)
         {
-            return coastZ + slope * x + 18 * noise.snoise(new float2(x * .0062f, Phase.x))
-                + 5 * noise.snoise(new float2(Phase.y, x * .019f));
+            float edge = coastZ + slope*x + coastWidth*noise.snoise(float2(x*.0052f,Phase.x))
+                + 10*noise.snoise(float2(Phase.y,x*.019f));
+            return clamp(edge,-Basin.Radius+20,min(52,Outlet-52));
         }
 
         public float Cliff(float2 p)
@@ -84,16 +112,60 @@ namespace EarthSandbox
             float2 q = p * .027f + Phase;
             float shoreNoise = 2.8f * noise.snoise(q) + 1.1f * noise.snoise(q * 2.6f);
             float sea = p.y - Shore(p.x) + shoreNoise;
-            float2 basin = (p - Lake) / Radius;
-            float lake = (length(basin) - 1) * Radius.y + 6.3f * noise.snoise(q * .39f) + shoreNoise;
-            float estuary = 1 - smoothstep(coastZ - 5, Mouth + 18, p.y);
-            float width = breadth + 10 * estuary + 1.6f * sin(p.y * .118f + turn);
-            float offset = p.x - Channel(p.y);
-            float river = max(abs(offset) - width + shoreNoise * .41f, p.y - Outlet - 19);
-            // Submerged lip on the inside of a bend becomes an exposed sand bar.
-            float bar = 1 - length(new float2((offset - side * 2) * .32f, (p.y - Mouth + 3) * .09f));
-            river = max(river, 4.2f * bar);
-            return SmoothUnion(SmoothUnion(lake, river, 7), sea, 13);
+            float2 rel=p-Lake;
+            float2 basin=rel/Radius;
+            // Skew and narrow the arms independently of the rock face at the
+            // broadest part. Every form keeps a navigable core and lake outlet.
+            float arm=smoothstep(.12f,1,basin.y);
+            basin.x+=arm*(orientation*basin.y+.22f*sin(4*basin.y+turn));
+            float shore=(length(basin)-1)*min(Radius.x,Radius.y);
+            float lake=shore+6.3f*noise.snoise(q*.39f)+shoreNoise;
+            float u=saturate((Outlet-p.y)/(Outlet-coastZ));
+            float estuary=1-smoothstep(coastZ-5,Mouth+18,p.y);
+            float width=breadth+15*estuary+1.6f*sin(p.y*.118f+turn);
+            float offset=p.x-Channel(p.y);
+            float river=max(abs(offset)-width+shoreNoise*.41f,p.y-Outlet-21);
+            float bar=1-length(float2((offset-side*2)*.32f,(p.y-Mouth+3)*.09f));
+            river=max(river,4.2f*bar);
+            if (Form==Landform.Inlets)
+            {
+                // Long drowned side valleys split the upper reach.
+                float2 branch=rel-float2(side*68,Radius.y*.46f);
+                branch.x-=side*branch.y*.81f;
+                lake=SmoothUnion(lake,(length(branch/float2(34,82))-1)*34+shoreNoise,17);
+                river-=u*(11+12*sin(10*u+turn));
+            }
+            else if (Form==Landform.Twins)
+            {
+                float2 branch=rel-float2(Radius.x+104,orientation*127);
+                branch.y+=.46f*branch.x;
+                float second=(length(branch/float2(83,109))-1)*83+shoreNoise*2;
+                float cut=abs(rel.y-orientation*.45f*rel.x-9*sin(rel.x*.053f))-5.9f;
+                second=min(second,max(cut,max(-rel.x,rel.x-Radius.x-96)));
+                lake=SmoothUnion(lake,second,8);
+            }
+            else if (Form==Landform.Caldera)
+            {
+                float2 plug=basin-float2(.37f,.24f);
+                lake=max(lake,(.23f-length(plug))*Radius.x+shoreNoise);
+            }
+            else if (Form==Landform.Delta && u>0)
+            {
+                float fork=112*smoothstep(.22f,.97f,u);
+                float branch=abs(offset-fork*(1+.32f*sin(13*u)))-width*.74f;
+                float creek=abs(offset+fork*(.73f+.36f*cos(11*u)))-width*.55f;
+                river=SmoothUnion(river,min(branch,creek)+shoreNoise,9);
+            }
+            else if (Form==Landform.Islands && p.y<Mouth+68)
+            {
+                float island=34*noise.snoise(q*.45f)+13*noise.snoise(q*.91f)+shoreNoise-8;
+                // New islets must not dam the estuary or seal the open sea boundary.
+                float fringe=min(abs(offset)-27,p.y+Basin.Radius-28);
+                sea=max(sea,min(fringe,island));
+            }
+            // A narrow guaranteed path connects a skewed lake to the channel.
+            float throat=max(abs(p.x-Lake.x)-6,max(Outlet-2-p.y,p.y-Lake.y));
+            return SmoothUnion(SmoothUnion(min(lake,throat),river,7),sea,13);
         }
 
         static float Ridged(float2 p)
@@ -136,7 +208,45 @@ namespace EarthSandbox
             float uplands = (spur * spur * 14 + 22 * ridges + 2.3f * n) * (.23f + relief);
             float headland = cliff * smoothstep(0, 6.8f, d) * (9.8f + n * 2.3f + 1.8f * ridges);
             float range = smoothstep(7, 98, d) * lerp(.34f, 1, coast);
-            float earth = min(17, shelf) + headland + max(0, uplands) * range;
+            float broad = .5f+.5f*noise.snoise(q*.19f);
+            float plateau = max(0,uplands)*uplift;
+            float foot = min(19,shelf);
+            switch (Form)
+            {
+                case Landform.Highlands:
+                    plateau*=1.4f+2.1f*broad;
+                    break;
+                case Landform.Inlets:
+                    plateau=plateau*2.2f+39*broad*relief;
+                    range=smoothstep(6,62,d);
+                    break;
+                case Landform.Caldera:
+                    float rim=1-smoothstep(.09f,.62f,abs(length((p-Lake)/Radius)-1.62f));
+                    plateau=plateau*1.18f+rim*(49+36*ridges)*(.38f+relief);
+                    range=smoothstep(7,39,d);
+                    break;
+                case Landform.Delta:
+                    plateau*=.24f+.84f*smoothstep(Outlet-98,Outlet+156,p.y);
+                    foot=lerp(foot,min(6,shelf*.54f),smoothstep(18,53,d));
+                    break;
+                case Landform.Mesa:
+                    float rise=14+relief*62;
+                    float ledge=(d+13*n+39*noise.snoise(q*.52f))/47;
+                    plateau=plateau*.47f+rise*(.47f*smoothstep(.46f,.62f,ledge)
+                        +.32f*smoothstep(1.19f,1.34f,ledge)+.21f*smoothstep(2.1f,2.22f,ledge));
+                    range=smoothstep(6,34,d);
+                    break;
+                case Landform.Islands:
+                    foot+=min(19,d*.51f)*(1-coast);
+                    plateau*=.67f;
+                    break;
+                case Landform.Twins:
+                    plateau*=.64f+1.85f*smoothstep(.26f,.57f,broad);
+                    break;
+            }
+            float earth = foot + headland + plateau * range;
+            // Approach the editing ceiling continuously, even with maximum relief.
+            if (earth>129) earth=129+35*(1-exp((129-earth)/35));
             float shade = noise.snoise(q * 4.8f) * (.28f + 1.2f * cliff + .32f * range);
             earth += (shade + fine * (1 + 2 * cliff + range)) * smoothstep(0, 4, d);
 
@@ -156,7 +266,7 @@ namespace EarthSandbox
             }
 
             // Long, broken ridgelines beyond the editable catchment. Keep the join continuous.
-            float far = smoothstep(94, 915, d);
+            float far = smoothstep(Basin.Radius-30, 1210, cmax(abs(p)));
             if (far > 0)
             {
                 float2 remote = Phase + p * .00078f;

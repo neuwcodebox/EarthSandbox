@@ -48,7 +48,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float gravel = Noise(q * 1.38);
             float irregular = .44 * broad + .35 * patches + .21 * gravel;
             float4 water = WaterAt(p.xz);
-            float interior = 1 - step(192.1, max(abs(p.x),abs(p.z)));
+            float interior = 1 - step(_ESDomain.x+.1, max(abs(p.x),abs(p.z)));
             float waterline = lerp(0,water.r,interior);
             float delta = p.y - waterline + 5 * interior * saturate(-water.g);
             // Long-term beach deposits follow the bank, even where no hydraulic
@@ -76,7 +76,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float straw=smoothstep(.51,.98,_ESSeason.x+patches*.18)+(1-_ESSeason.z)*.11;
             sod=lerp(sod,sod*float3(1.86,1.14,.78),saturate(straw));
             sod *= lerp(float3(.74,.82,.72),float3(1.29,1.11,.79),broad);
-            float accumulation=_ESLitterMask.Sample(sampler_ESMeadow,p.xz/384+.5).r*interior;
+            float accumulation=_ESLitterMask.Sample(sampler_ESMeadow,p.xz/_ESDomain.y+.5).r*interior;
             float2 needleUV=q*.44+float2(.173,.359);
             float3 litter=TEX(_ESLitter,needleUV);
             float needles=accumulation+.68*(patches-.5)+.71*(gravel-.5)+.82*(litter.r-.2)+.51*(moss.g-.18);
@@ -91,7 +91,7 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 shingle=lerp(soil*float3(.71,.8,.91),grit*float3(2.06,1.8,1.48),gravelBar);
             ground = lerp(ground,shingle,drift*.64);
 
-            float tread = _ESTrails.SampleLevel(sampler_ESMeadow,p.xz/384.5+.5,0).x * interior;
+            float tread = _ESTrails.SampleLevel(sampler_ESMeadow,p.xz/(_ESDomain.y+.5)+.5,0).x * interior;
             tread = smoothstep(.12,.94,tread + (gravel-.5)*.42) * (1-cut);
             float3 trodden = TEX(_ESScree,q*.64)*float3(1.73,1.41,1.26);
             ground = lerp(ground,trodden*(.74+.54*patches),tread);
@@ -107,6 +107,9 @@ Shader "EarthSandbox/Coastal rock and soil"
             [branch] if (rock>.001 && length(i.rws)<93)
                 joint=Joints(p,length(i.rws));
             stone *= 1-.66*joint.x;
+            float arid=1-step(.5,abs(_ESSeason.w-4)); // terraced sandstone
+            stone*=lerp(1,float3(2.18,1.05,.57),arid);
+            ground*=lerp(1,float3(1.49,1.04,.68),arid);
             float3 colour = lerp(ground, stone, rock);
             float4 sediment = SurfaceAt(p.xz)*interior;
             float layer=(sediment.b*255-128)/127*interior;
@@ -118,7 +121,8 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 sand = float3(.34,.224,.14)*(.68+irregular*.61+soil.r*.61);
             colour = lerp(colour, sand, saturate(layer)*(.68+.29*patches));
             colour = lerp(colour, lerp(soil,stone,.37),saturate(-layer)*.72);
-            float snow = smoothstep(188,266,p.y+103*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
+            float alpine=1-step(.5,abs(_ESSeason.w-1));
+            float snow = smoothstep(188-112*alpine,266-148*alpine,p.y+(103-45*alpine)*(irregular-.42)) * smoothstep(.28,.82,n.y+(patches-.5)*.53);
             colour = lerp(colour, float3(.84,.87,.91), snow);
             colour *= lerp(1,.49,wet);
             float2 perturb = lerp(TEX(_ESScreeN,floorUV).xy, TEX(_ESMeadowN,q*.116).xy, meadow) * 2 - 1;

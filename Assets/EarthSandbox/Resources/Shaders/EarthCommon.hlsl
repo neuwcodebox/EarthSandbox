@@ -11,6 +11,7 @@
 
 float4 _ESView; // t, submerged, wind xz
 float4 _ESSeason;
+float4 _ESDomain; // radius, span, motion and wind texture spans (including half-texel borders)
 float4 _ESBasin; // lake level, mouth, upper reach
 
 float MeanWaterLevel(float z)
@@ -33,19 +34,19 @@ float _ESShaking;
 float4 MotionAt(float2 p)
 {
     float4 motion = float4(0,0,0,0);
-    [branch] if (_ESShaking>=.5 && max(abs(p.x),abs(p.y))<192)
-        motion = _ESMotion.SampleLevel(sampler_ESMotion,p/386.0+.5,0);
+    [branch] if (_ESShaking>=.5 && max(abs(p.x),abs(p.y))<_ESDomain.x)
+        motion = _ESMotion.SampleLevel(sampler_ESMotion,p/_ESDomain.z+.5,0);
     return motion;
 }
 
 float4 AirAt(float2 p)
 {
-    return _ESWind.SampleLevel(sampler_ESWind,p/388.0+.5,0);
+    return _ESWind.SampleLevel(sampler_ESWind,p/_ESDomain.w+.5,0);
 }
 
 float2 WindOnWater(float2 p)
 {
-    return _ESWaveWind.SampleLevel(sampler_ESWind,p/388.0+.5,0).xy;
+    return _ESWaveWind.SampleLevel(sampler_ESWind,p/_ESDomain.w+.5,0).xy;
 }
 
 float ShowerAt(float2 p)
@@ -89,7 +90,7 @@ SamplerState sampler_ESWater, sampler_ESHeat;
 
 float2 BasinUV(float2 p)
 {
-    return p / 385.0 + .5;
+    return p / (_ESDomain.y+1) + .5;
 }
 
 float4 HeatAt(float2 p)

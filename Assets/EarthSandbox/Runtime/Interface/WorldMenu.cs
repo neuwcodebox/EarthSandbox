@@ -18,7 +18,8 @@ namespace EarthSandbox
         readonly Skin skin;
         readonly SandboxGame game;
         readonly TMP_InputField seed;
-        readonly TextMeshProUGUI hint;
+        readonly TextMeshProUGUI hint, legend;
+        static readonly string[] Regions={"산악 계곡","빙하 협곡","칼데라","삼각주","층상 고원","군도","쌍둥이 호수"};
         readonly Texture2D map;
         readonly Parameter[] rows = new Parameter[6];
         readonly UnityEngine.UI.Button create,plant;
@@ -43,7 +44,7 @@ namespace EarthSandbox
             var picture=Box(panel,"Map",28,86,320,320).gameObject.AddComponent<UnityEngine.UI.RawImage>();
             picture.texture=map;
             picture.raycastTarget=false;
-            skin.Label(panel,"북쪽 ↑      지형 미리보기   ·   384 × 384 m",28,411,320,24,14,Subtle);
+            legend=skin.Label(panel,"",28,411,320,24,14,Subtle);
             skin.Label(panel,"시드",384,84,65,37,16,Paper,true);
             var field=Box(panel,"Seed",461,84,213,37);
             var bg=skin.Fill(field,Card,8,true);
@@ -109,12 +110,14 @@ namespace EarthSandbox
             plant.interactable=thinning;
             hint.text=!valid ? "시드에는 32비트 정수를 입력하세요." : thinning ?
                 "식생만 적용하면 현재 지형과 실험이 유지됩니다." :
-                "세계 생성 시 실험과 기록이 초기화됩니다.";
+                "세계 생성 시 현재 실험이 초기화됩니다.";
             create.interactable=valid;
             if (!valid) return;
             var pixels=map.GetRawTextureData<Color32>();
-            new Atlas { Model=new Geography(pending), Pixels=pixels }.Schedule(pixels.Length,256).Complete();
-            foreach (var plot in Settlement.Plan(new Geography(pending)))
+            var model=new Geography(pending);
+            legend.text=$"북쪽 ↑    {Regions[(int)model.Form]}    ·    {Basin.Span} × {Basin.Span} m";
+            new Atlas { Model=model, Pixels=pixels }.Schedule(pixels.Length,256).Complete();
+            foreach (var plot in Settlement.Plan(model))
             {
                 int x=(int)round((plot.x+Basin.Radius)*(Size-1f)/Basin.Span);
                 int z=(int)round((plot.z+Basin.Radius)*(Size-1f)/Basin.Span);

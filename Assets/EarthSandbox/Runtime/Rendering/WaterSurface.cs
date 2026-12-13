@@ -49,18 +49,18 @@ namespace EarthSandbox
         // Every new world reuses the immutable display grid.
         internal static Mesh Inland()
         {
-            const int width=Basin.GroundSide;
+            const int width=Basin.Side;
             var points=new Vector3[width*width];
             for (int i=0;i<points.Length;i++)
-                points[i]=new Vector3(i%width*Basin.Interval-Basin.Radius,0,i/width*Basin.Interval-Basin.Radius);
+                points[i]=new Vector3(i%width-Basin.Radius,0,i/width-Basin.Radius);
             return Grid("Liquid",points,width-1,width-1);
         }
 
         internal static Mesh Offshore()
         {
             // The three sides share a continuous strip. The first row matches
-            // every half-metre edge vertex. Only distant rings are sparse.
-            const int steps=144,side=512,front=Basin.GroundSide-1,row=2*side+front+1;
+            // every edge vertex. Only distant rings are sparse.
+            const int steps=144,side=Basin.Radius+64,front=Basin.Span,row=2*side+front+1;
             var points=new Vector3[row*(steps+1)];
             for (int z=0;z<=steps;z++)
             {

@@ -27,9 +27,9 @@ namespace EarthSandbox
         {
             Type=type;
             bool air=type==Medium.Air;
-            Spacing=air ? 2 : 3;
+            Spacing=air ? 4 : 6;
             N=Basin.Span/Spacing+1;
-            Substeps=air ? 5 : 8;
+            Substeps=air ? 3 : 4;
             dt=SimulationClock.StepSeconds/Substeps;
             Value=new NativeArray<float>(N*N,Allocator.Persistent);
             Rate=new NativeArray<float>(N*N,Allocator.Persistent);
@@ -111,7 +111,7 @@ namespace EarthSandbox
             {
                 // Cliff faces reflect most of the horizontal component. Retain
                 // a weak transmitted component for energy diffracting overhead.
-                float wall=saturate((abs(diff)-.6f)*.46f);
+                float wall=saturate((abs(diff)*.5f-.6f)*.46f);
                 return 1-.992f*wall*wall*(3-2*wall);
             }
 
@@ -128,7 +128,7 @@ namespace EarthSandbox
                     float x=i<N-1 ? Mesh[k+Stride]-height : 0;
                     float z=j<N-1 ? Mesh[k+g*Stride]-height : 0;
                     float excavation=Initial[k]-height;
-                    float bedrock=saturate(.2f+excavation*.34f+max(abs(x),abs(z))*.14f);
+                    float bedrock=saturate(.2f+excavation*.34f+max(abs(x),abs(z))*.07f);
                     float speed=Air ? Sound : lerp(338,890,bedrock);
                     float damping=Air ? 1.25f : lerp(5.1f,2.35f,bedrock);
                     int edge=min(min(i,j),N-1-max(i,j));

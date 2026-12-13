@@ -246,11 +246,11 @@ public static class CheckRevisions
             for (int pass=0;pass<6;pass++)
             {
                 float z=(pass/2-1)*32;
-                var a=new Vector3(-122,0,z-5);
-                var b=new Vector3(126,0,z+5);
+                var a=new Vector3(-Basin.Radius+5,0,z-5);
+                var b=new Vector3(Basin.Radius-5,0,z+5);
                 w.Actions.Submit(new Intervention(pass%2==0?Tool.Dig:Tool.Raise,a,7.5f,2.93f) {Path=new[]{b}});
                 g.AdvanceOne();
-                for (int tile=-3;tile<4;tile++)
+                for (int tile=1-Basin.Radius/32;tile<Basin.Radius/32;tile++)
                 for (int edge=-1;edge<=1;edge++)
                 for (int row=-1;row<=1;row++)
                 {

@@ -86,11 +86,11 @@ Shader "EarthSandbox/Window panes"
                 {
                     float t=1.8+k*(1.27+.082*k);
                     float3 at=w+t*r;
-                    if (max(abs(at.x),abs(at.z))>191.8) break;
-                    float land=_ESHeight.SampleLevel(sampler_ESWater,at.xz/384.5+.5,0);
+                    if (max(abs(at.x),abs(at.z))>(_ESDomain.x-.2)) break;
+                    float land=_ESHeight.SampleLevel(sampler_ESWater,at.xz/(_ESDomain.y+.5)+.5,0);
                     float4 water=WaterAt(at.xz);
                     float surface=max(land,water.x-4*saturate(-water.y));
-                    float litter=_ESLitterMask.SampleLevel(sampler_ESWater,at.xz/384+.5,.46).r;
+                    float litter=_ESLitterMask.SampleLevel(sampler_ESWater,at.xz/_ESDomain.y+.5,.46).r;
                     float2 q=at.xz+at.y*float2(.73,1.062);
                     float3 detail=CloudNoise(q*.49,.65);
                     float height=at.y-land;

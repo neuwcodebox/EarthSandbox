@@ -12,10 +12,10 @@ namespace EarthSandbox
             Bluff(basin, pieces, ref rng);
             Landing(basin, pieces, ref rng);
             Talus(basin, pieces, ref rng);
-            for (int s = 0; s < 980; ++s)
+            for (int s = 0; s < 2130; ++s)
             {
-                float x = rng.NextFloat(-168, 168);
-                float z = rng.NextFloat(-144, 176);
+                float x = rng.NextFloat(-Basin.Radius+8, Basin.Radius-8);
+                float z = rng.NextFloat(-Basin.Radius+8, Basin.Radius-8);
                 float ground = basin.Height(x, z);
                 float above = ground - basin.Shape.Stage(z);
                 if (above < -1.4f || (above > 2.7f && basin.Normal(x, z).y > .85f)) continue;

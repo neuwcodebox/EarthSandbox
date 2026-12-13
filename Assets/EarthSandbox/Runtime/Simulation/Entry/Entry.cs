@@ -115,7 +115,7 @@ namespace EarthSandbox
             // Non-local arrivals can still be heard. Resolve near-field forcing on the
             // ground grid only when it reaches the closest point of the live region.
             if (at.sqrMagnitude>1800*1800) return;
-            var p=new Vector3(Clamp(at.x,-187,187),0,Clamp(at.z,-187,187));
+            var p=new Vector3(Clamp(at.x,-Basin.Radius+5,Basin.Radius-5),0,Clamp(at.z,-Basin.Radius+5,Basin.Radius-5));
             p.y=world.Basin.Sample(p).Level;
             float pressure=Min(1470,.19f*Sqrt(energy)/(24+Vector3.Distance(at,p)));
             if (pressure<.31f) return;

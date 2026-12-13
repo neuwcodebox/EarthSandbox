@@ -17,11 +17,11 @@ namespace EarthSandbox
         // Only pieces exchange heat in a sphere. Skip the much denser bed
         // collider meshes during those searches, keeping them visible to rays.
         internal const int BedLayer=8;
-        const int Tiles = 12, Detail = (Basin.GroundSide - 1) / Tiles;
+        const int Tiles = Basin.Span/32, Detail = (Basin.GroundSide - 1) / Tiles;
         // Recooking wakes bodies touching the whole collider. Keep its footprint
         // small while retaining larger draw batches and the same triangle lattice.
-        const int Contacts = 48, Extent = (Basin.GroundSide - 1) / Contacts;
-        const int RimSteps = 128, RimSamples = 384;
+        const int Contacts = Basin.Span/8, Extent = (Basin.GroundSide - 1) / Contacts;
+        const int RimSteps = 128, RimSamples = Basin.Span;
         readonly Mesh[] meshes = new Mesh[Tiles * Tiles + 4];
         readonly MeshCollider[] colliders = new MeshCollider[Contacts * Contacts];
         readonly Mesh[] physical = new Mesh[Contacts * Contacts];

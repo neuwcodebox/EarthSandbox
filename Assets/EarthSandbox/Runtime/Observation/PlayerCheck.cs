@@ -143,6 +143,7 @@ namespace EarthSandbox
                 case "window":
                     yield return Interact();
                     break;
+                case "atlas": yield return Atlas(); break;
                 case "tour": yield return Tour(); break;
                 case "storm":
                     yield return Measure(240,1080,()=>Examples.Begin(game,Example.Storm)); break;
@@ -283,6 +284,46 @@ namespace EarthSandbox
                 UnityEngine.Object.Destroy(texture);
             }
             Note($"shot={name} tick={game.World.Tick} eye={game.Eye.Position} submerged={game.View.Submerged}");
+        }
+
+        // Repeat the public generate, visit and rockfall paths for consecutive worlds.
+        IEnumerator Atlas()
+        {
+            for (int seed=1729;seed<1736;seed++)
+            {
+                var options=WorldOptions.Default;
+                options.Seed=seed;
+                if (game.Options.Seed!=seed) game.Generate(options);
+                game.Clock.Pause(true);
+                var w=game.World;
+                var b=w.Basin;
+                float high=0;
+                int wet=0;
+                for (int k=0;k<b.Water.Cells.Length;k++)
+                {
+                    if (b.Water.Cells[k].Depth>Basin.Film) wet++;
+                    high=Mathf.Max(high,b.Water.Bed[k]);
+                }
+                var form=b.Shape.Form;
+                game.Eye.Visit(w,Lookout.Overview);
+                yield return Shot($"Shore{seed}");
+                game.Eye.SetView(new Vector3(0,661,-72),new Vector3(0,6,7),66);
+                yield return Shot($"Land{seed}");
+                game.Eye.Visit(w,Lookout.Below);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                Require(game.View.Submerged,$"Submerged viewpoint {seed}");
+                Require(w.Settlement.Plots.Length>0 && w.Forest.Focal!=null,$"Village and trees {seed}");
+                Require(high<185,$"Land below editable ceiling {seed}");
+                Examples.Begin(game,Example.Rockfall);
+                var block=w.Pieces.Headstone;
+                var start=block.Position;
+                yield return Until(w.Tick+109);
+                yield return Shot($"Rock{seed}");
+                float moved=Vector3.Distance(block.Position,start);
+                Note($"atlas seed={seed} form={form} lake={b.Lake:F1} radius={b.Shape.Radius} water={100f*wet/b.Water.Cells.Length:F2}% high={high:F1} trees={w.Forest.Trees.Count} plots={w.Settlement.Plots.Length} ms={w.ConstructionMs:F2} released={block.Support==Fixing.Free || block.Removed} movement={moved:F2}");
+                Require(block.Removed || moved>.1f,$"Unseat {seed}");
+            }
         }
 
         IEnumerator Tour()

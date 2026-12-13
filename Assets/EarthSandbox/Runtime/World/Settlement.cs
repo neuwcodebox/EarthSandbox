@@ -154,11 +154,11 @@ namespace EarthSandbox
                         float z=middle-index*17+shift;
                         if (z<Model.Mouth+7) continue;
                         float x=Model.Channel(z);
-                        while (x>-162 && Model.Distance(new float2(x,z))<10+row*16) x-=1;
+                        while (x>-Basin.Radius+30 && Model.Distance(new float2(x,z))<10+row*16) x-=1;
                         for (int offset=0;offset<=8;offset+=2)
                         {
                             float2 p=new float2(x-offset,z);
-                            bool clear=p.x>-169;
+                            bool clear=p.x>-Basin.Radius+23;
                             for (int j=0;j<count;j++)
                                 if (distancesq(p,Lots[j].xz)<13*13) clear=false;
                             if (!clear) continue;

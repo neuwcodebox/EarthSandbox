@@ -262,13 +262,13 @@ namespace EarthSandbox
                     Constrain(world);
                     return;
                 case Lookout.Aerial:
-                    target = b.Outlet - Vector3.forward*23;
-                    eye = lake + new Vector3(-38,142,103);
+                    target = Vector3.Lerp(lake,b.Mouth,.41f);
+                    eye = lake + new Vector3(-65,282,158);
                     fov = 61;
                     break;
                 default:
-                    eye = lake + new Vector3(22,15,-50);
-                    target = lake + new Vector3(-24,9,3);
+                    eye = lake + new Vector3(b.Shape.Radius.x*.38f,12+b.Shape.Radius.y*.18f,-b.Shape.Radius.y*.86f);
+                    target = lake + new Vector3(-b.Shape.Radius.x*.48f,8,3);
                     break;
             }
             if (spot != Lookout.Pier && spot != Lookout.Below)

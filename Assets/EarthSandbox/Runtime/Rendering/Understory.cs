@@ -11,7 +11,7 @@ namespace EarthSandbox
     /// Roots use the same half-metre triangle diagonal as the contact surface.</summary>
     sealed class Understory : IDisposable
     {
-        const int Patch=8;
+        const int Patch=8, Limit=Basin.Radius/Patch;
         readonly Material material,gravel,occlusion;
         readonly Mesh coarse,detail,stones;
         readonly Texture2D current,initial,litter;
@@ -79,7 +79,7 @@ namespace EarthSandbox
                 world.Forest.Litter(litter);
             }
             var b=world.Basin;
-            if (Mathf.Max(Mathf.Abs(eye.x),Mathf.Abs(eye.z))>237 || eye.y-b.Height(eye.x,eye.z)>94) return;
+            if (Mathf.Max(Mathf.Abs(eye.x),Mathf.Abs(eye.z))>Basin.Radius+45 || eye.y-b.Height(eye.x,eye.z)>94) return;
             if (world!=last || reference!=world.Terrain.ReferenceRevision)
             {
                 reference=world.Terrain.ReferenceRevision;
@@ -99,8 +99,8 @@ namespace EarthSandbox
             float cone=1f/(1+half*half*(1+lens.aspect*lens.aspect));
             int n=0,m=0,k=0;
             int left=Mathf.FloorToInt(eye.x/Patch),top=Mathf.FloorToInt(eye.z/Patch);
-            for (int z=Mathf.Max(-24,top-7);z<=Mathf.Min(23,top+7);z++)
-            for (int x=Mathf.Max(-24,left-7);x<=Mathf.Min(23,left+7);x++)
+            for (int z=Mathf.Max(-Limit,top-7);z<=Mathf.Min(Limit-1,top+7);z++)
+            for (int x=Mathf.Max(-Limit,left-7);x<=Mathf.Min(Limit-1,left+7);x++)
             {
                 float u=(x+.5f)*Patch,v=(z+.5f)*Patch;
                 Vector3 centre=new Vector3(u,b.Height(u,v),v);
@@ -108,7 +108,7 @@ namespace EarthSandbox
                 float d=delta.sqrMagnitude;
                 float range=Vector3.Dot(forward,delta)+11;
                 if (d>52*52 || range<0 || range*range<d*cone) continue;
-                uint key=(uint)((x+24)+48*(z+24)+1)*12143u;
+                uint key=(uint)((x+Limit)+2*Limit*(z+Limit)+1)*12143u;
                 var rng=Geography.Stream(key);
                 var pose=Matrix4x4.TRS(centre,Quaternion.Euler(0,90*rng.NextInt(0,4),0),Vector3.one);
                 poses[n++]=pose;

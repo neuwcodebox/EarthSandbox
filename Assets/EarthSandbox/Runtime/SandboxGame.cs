@@ -27,6 +27,13 @@ namespace EarthSandbox
             {
                 QualitySettings.vSyncCount = 0;
                 Application.targetFrameRate = 120;
+                // A regular launch explores a new world. Scripted comparisons use a repeatable seed.
+                if (Array.IndexOf(Environment.GetCommandLineArgs(),"-earth-verify")<0)
+                {
+                    var start=Options;
+                    start.Seed=Guid.NewGuid().GetHashCode();
+                    Options=start;
+                }
             }
             Eye = new Observer(GetComponent<Camera>());
             View = new EnvironmentView(Eye.Lens);

@@ -28,12 +28,12 @@ Varyings Vert(InputData a)
     float reach=lerp(8,22,smoothstep(.018,.125,a.anchor.z));
     float distance=length(GetCameraRelativePositionWS(p));
     float hrel=h-MeanWaterLevel(root.y);
-    if (distance>=reach || abs(hrel)>2 || disturbed>.33 || max(abs(root.x),abs(root.y))>=191.99)
+    if (distance>=reach || abs(hrel)>2 || disturbed>.33 || max(abs(root.x),abs(root.y))>=(_ESDomain.x-.01))
         return o;
 
     float coarse=CloudNoise(root*.027,.68).y;
     float fine=CloudNoise(root*.139,.09).x;
-    float path=_ESTrails.SampleLevel(sampler_ESTrails,root/384.5+.5,0).r;
+    float path=_ESTrails.SampleLevel(sampler_ESTrails,root/(_ESDomain.y+.5)+.5,0).r;
     float bar=smoothstep(-2,-.43,hrel)*(1-smoothstep(.29,1.54,hrel));
     bar*=1-smoothstep(.55,1.19,length(gradient));
     float size=smoothstep(-.08,.094,bar*(.2+coarse*.9+fine*.63)-a.anchor.w);

@@ -82,7 +82,34 @@ namespace EarthSandbox.Tests
             Assert.AreNotEqual(zero.Lake,other.Lake);
         }
 
+        [Test]
+        public void NextWorldExploresDifferentLandformsAndShorelines()
+        {
+            var options=WorldOptions.Default;
+            var forms=new HashSet<Landform>();
+            var banks=new HashSet<int>();
+            float length=0, width=0;
+            for (int i=0;i<7;i++,options.Seed++)
+            {
+                var g=new Geography(options);
+                forms.Add(g.Form);
+                banks.Add((int)(g.Shore(270)/20));
+                length=UnityEngine.Mathf.Max(length,g.Radius.y/g.Radius.x);
+                width=UnityEngine.Mathf.Max(width,g.Radius.x/g.Radius.y);
+            }
+            Assert.AreEqual(7,forms.Count);
+            Assert.GreaterOrEqual(banks.Count,3);
+            Assert.Greater(length,1.6f);
+            Assert.Greater(width,1.1f);
+        }
+
         [TestCase(1729, .48f)]
+        [TestCase(1730, .48f)]
+        [TestCase(1731, .48f)]
+        [TestCase(1732, .48f)]
+        [TestCase(1733, .48f)]
+        [TestCase(1734, .48f)]
+        [TestCase(1735, .48f)]
         [TestCase(4283, .48f)]
         [TestCase(0, 0)]
         [TestCase(-1, 1)]

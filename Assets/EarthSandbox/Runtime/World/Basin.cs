@@ -22,7 +22,7 @@ namespace EarthSandbox
         // It does not form a separate sheet for hulls, rays or the eye.
         public const float Film=.029f;
         internal const float ShoreTolerance=.043f;
-        public const int Radius = 192, Span = Radius * 2, Side = Span + 1;
+        public const int Radius = 384, Span = Radius * 2, Side = Span + 1;
         public const int GroundSide = Span * 2 + 1;
         public const float Interval = .5f;
         public readonly Geography Shape;

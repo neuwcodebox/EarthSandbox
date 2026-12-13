@@ -63,14 +63,14 @@ Shader "EarthSandbox/Inland and coastal water"
             float4 _ESSeaH,_ESSeaT,_ESSeaX,_ESSeaZ;
             float4 SeaPhase(float2 p)
             {
-                return _ESSeaT-_ESSeaX*p.x-_ESSeaZ*(p.y+192);
+                return _ESSeaT-_ESSeaX*p.x-_ESSeaZ*(p.y+_ESDomain.x);
             }
 
             float Offshore(float2 p,out float3 waveN)
             {
                 float4 a,b;
                 sincos(SeaPhase(p),a,b);
-                float2 join=clamp(p,-192,192);
+                float2 join=clamp(p,-_ESDomain.x,_ESDomain.x);
                 float distance=length(p-join);
                 float fade=1-smoothstep(245,624,distance);
                 float level=dot(_ESSeaH,a)*fade;
@@ -250,7 +250,7 @@ Shader "EarthSandbox/Inland and coastal water"
             float4 Water(Varyings i) : SV_Target
             {
                 float3 p = GetAbsolutePositionWS(i.rws);
-                float edge = max(abs(p.x),abs(p.z)) - 192;
+                float edge = max(abs(p.x),abs(p.z)) - _ESDomain.x;
                 float transition=smoothstep(0,8,edge);
                 float4 coast=WaterAt(p.xz);
                 float4 column=i.outer ? lerp(float4(0,max(.04,coast.y),coast.zw),float4(0,16,0,0),transition) : coast;

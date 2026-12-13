@@ -41,7 +41,7 @@ Shader "EarthSandbox/Ground cover"
             float h=ContactHeight(root,gradient,disturbed);
             float stage=MeanWaterLevel(root.y);
             float slope=length(gradient);
-            float path=_ESTrails.SampleLevel(sampler_ESTrails,root/384.5+.5,0).r;
+            float path=_ESTrails.SampleLevel(sampler_ESTrails,root/(_ESDomain.y+.5)+.5,0).r;
             float3 tuft=CloudNoise(root*.018,.7);
             float breakup=CloudNoise(root*.138,.63).x;
             float hrel=h-stage;
@@ -50,7 +50,7 @@ Shader "EarthSandbox/Ground cover"
             float reed=smoothstep(.08,.42,hrel)*(1-smoothstep(.53,1.92,hrel))*smoothstep(.34,.76,lush);
             float cover=lerp(.61,1.16,_ESSeason.y)*(.71+.44*_ESSeason.z);
             float mass=cover*(lush*meadow*(1-smoothstep(.49,1.14,slope))+reed*.76);
-            float litter=_ESLitterMask.SampleLevel(sampler_ESTrails,root/384+.5,0).r;
+            float litter=_ESLitterMask.SampleLevel(sampler_ESTrails,root/_ESDomain.y+.5,0).r;
             mass*=1-.83*smoothstep(.45,.98,litter);
             float altered=saturate(1-disturbed*14);
             float4 heat=HeatAt(root);
@@ -67,7 +67,7 @@ Shader "EarthSandbox/Ground cover"
             float distance=length(GetCameraRelativePositionWS(basePoint));
             float fade=a.tint.a>.5 ? 21 : 44;
             size*=1-smoothstep(fade*.61,fade,distance);
-            if (size<.024 || hrel<.075 || max(abs(root.x),abs(root.y))>=191.99)
+            if (size<.024 || hrel<.075 || max(abs(root.x),abs(root.y))>=(_ESDomain.x-.01))
             {
                 o.pos=float4(0,0,-1,-1);
                 return o;
