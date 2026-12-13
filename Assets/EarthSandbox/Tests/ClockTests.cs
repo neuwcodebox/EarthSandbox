@@ -19,6 +19,28 @@ namespace EarthSandbox.Tests
         }
 
         [Test]
+        public void SlowViewSpansEachPairWithoutAdvancingTheWorld()
+        {
+            var clock=new SimulationClock { Speed=1f/32 };
+            int steps=0;
+            for (int i=1;i<=96;i++)
+            {
+                clock.Advance(1.0/60,_=>steps++);
+                Assert.AreEqual(i/32,steps);
+                if (steps>0) Assert.That(clock.Tick-clock.DisplayBack,Is.EqualTo(i/32f-1).Within(.00001));
+            }
+            clock.Pause(true);
+            Assert.That(clock.DisplayBack,Is.Zero);
+            clock.SingleStep(_=>steps++);
+            Assert.That(steps,Is.EqualTo(4));
+            Assert.That(clock.DisplayBack,Is.Zero);
+            clock.Pause(false);
+            clock.Speed=1;
+            clock.Advance(.5/60,_=>steps++);
+            Assert.That(clock.DisplayBack,Is.Zero);
+        }
+
+        [Test]
         public void PausedTimeAndLimitedFramesCannotSkipContacts()
         {
             var clock = new SimulationClock();

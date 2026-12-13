@@ -29,7 +29,7 @@ namespace EarthSandbox
             todo.Push(mode switch
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
-                "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(),
+                "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(), "slow"=>SlowTrial(),
                 "cycles"=>Cycles(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
@@ -398,6 +398,117 @@ namespace EarthSandbox
         void SetControl(int index,float value)
         {
             Control("Tool options").GetComponentsInChildren<UnityEngine.UI.Slider>()[index].value=value;
+        }
+
+        int CheckEdge(Piece rock,float back)
+        {
+            // During free fall this rock has no spin. Compare rays through
+            // its translated silhouette against the unmodified shape.
+            var offset=rock.DrawPosition(back)-rock.Position;
+            int hits=0;
+            for (int k=-40;k<=40;k++)
+            {
+                var source=new Ray(rock.Position+Vector3.up*(k*.025f)-Vector3.forward*4,Vector3.forward);
+                var seen=new Ray(source.origin+offset,source.direction);
+                bool current=rock.Collider.Raycast(seen,out _,8);
+                bool visible=rock.Collider.Raycast(source,out var contact,8);
+                if (current==visible) continue;
+                var aim=game.Input.Trace(seen,true);
+                Require((aim.Part==rock)==visible,"Hit test missed visible silhouette");
+                if (visible) Require(Vector3.Distance(aim.Point,contact.point)<.001f,"Wrong material point");
+                hits++;
+            }
+            return hits;
+        }
+
+        IEnumerator SlowTrial()
+        {
+            var w=game.World;
+            int id=w.Pieces.Count;
+            yield return ExampleKey(Example.Immersion);
+            while (w.Tick<54) game.AdvanceOne();
+            var lake=w.Basin.Lake;
+            game.Eye.SetView(lake+new Vector3(-2,1.63f,-5),lake+new Vector3(-2,.88f,0),38);
+            for (int pass=0;pass<2;pass++)
+            {
+                bool replay=pass!=0;
+                if (replay)
+                {
+                    Require(game.Review() && game.Seek(54),"Rewind slow passage");
+                    w=game.World;
+                }
+                string name=replay ? "Watch" : "Live";
+                var rock=w.Pieces[id];
+                Require(rock.Kind==PieceKind.Rock,"Missing test body");
+                var text=new System.Text.StringBuilder("step,screenTime,back,bodyY,drawY,eyeY,contactCount,quads\n");
+                game.Clock.Speed=1f/32;
+                game.Clock.Pause(false);
+                float y=rock.Position.y,exactY=y;
+                long tick=w.Tick;
+                int edge=0;
+                float prior=w.Seconds;
+                int frames=0,mid=0,events=w.Events.Count;
+                float worst=0;
+                int shot=0;
+                while (w.Tick<68)
+                {
+                    yield return null;
+                    float now=w.ScreenTime;
+                    float back=w.Motion.Back;
+                    float shown=rock.DrawPosition(back).y;
+                    if (w.Tick==tick && now>prior && back>0) mid++;
+                    if (w.Tick!=tick)
+                    {
+                        y=w.Tick==tick+1 ? exactY : rock.Position.y+rock.BackShift.y;
+                        exactY=rock.Position.y;
+                        tick=w.Tick;
+                    }
+                    Require(game.Clock.Paused==false && now>=prior-.000001f && now<=w.Seconds+.000001f,
+                        "Unordered slow motion");
+                    if (tick==56 && back>.5f) edge+=CheckEdge(rock,back);
+                    worst=Mathf.Max(worst,Mathf.Abs(shown-Mathf.Lerp(rock.Position.y,y,back)));
+                    prior=now;
+                    frames++;
+                    text.AppendLine(FormattableString.Invariant($"{tick},{now:F7},{back:F6},{rock.Position.y:F6},{shown:F6},{game.Eye.Position.y:F6},{w.Events.Count},{game.View.Quads}"));
+                    if (!replay && (tick==57 || tick==64) && shot<8)
+                        yield return Shot(name+tick+"-"+shot++);
+                }
+                game.Clock.Pause(true);
+                yield return null;
+                Require(w.Motion.Back==0 && w.ScreenTime==w.Seconds && rock.DrawPosition(0)==rock.Position,
+                    "Pause did not return the completed state");
+                Require(worst<.00001f && w.Events.Count>events,"Bad sample or no water contact");
+                Note($"{name} tick={tick} frames={frames} intermediate={mid} edges={edge} positionError={worst:F7} events={w.Events.Count-events} y={rock.Position.y:F5} volume={w.Basin.Water.Volume():F4}");
+                System.IO.File.WriteAllText(System.IO.Path.Combine(path,name+".csv"),text.ToString());
+                yield return Shot(name+"Exact");
+                if (!replay)
+                {
+                    while (w.Tick<85) game.AdvanceOne();
+                    yield return null;
+                }
+                else game.ReturnToLive();
+            }
+            // Start the entry at tick zero even if a frame takes more
+            // than one step between pressing R and the next space bar.
+            game.Restart();
+            game.Clock.Pause(true);
+            w=game.World;
+            yield return ExampleKey(Example.Entry);
+            game.Eye.ToggleEntry();
+            while (w.Tick<181) game.AdvanceOne();
+            game.Clock.Speed=1f/32;
+            game.Clock.Pause(false);
+            var view=new System.Text.StringBuilder("step,back,headY,displayY,cameraY\n");
+            while (w.Tick<186)
+            {
+                yield return null;
+                Require(w.Entry.Lead(out var flight),"Lost entry");
+                float drawn=w.Motion.Head(flight).y;
+                view.AppendLine(FormattableString.Invariant($"{w.Tick},{w.Motion.Back:F6},{flight.Position.y:F4},{drawn:F4},{game.Eye.Position.y:F4}"));
+            }
+            System.IO.File.WriteAllText(System.IO.Path.Combine(path,"Flight.csv"),view.ToString());
+            game.Clock.Pause(true);
+            yield return Shot("SkyExact");
         }
 
         IEnumerator GripTrial()

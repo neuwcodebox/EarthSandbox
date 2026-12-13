@@ -13,6 +13,7 @@ namespace EarthSandbox
         public double Seconds => (double)Tick / Frequency;
         public bool Paused { get; private set; }
         public bool Limited { get; private set; }
+        public float DisplayBack => Paused || Speed>=1 || Limited ? 0 : (float)Math.Clamp(1-debt,0,1);
         public float Speed { get; set; } = 1;
 
         public void Reset(long tick = 0, bool paused = false)

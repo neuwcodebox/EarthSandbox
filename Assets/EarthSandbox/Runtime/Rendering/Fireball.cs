@@ -124,10 +124,19 @@ namespace EarthSandbox
             return r*(1.2f+2.17f*power)+column*air+range*.00134f;
         }
 
-        void Trail(in Condensation q,float now)
+        void Trail(Condensation q,float now)
         {
             float age=now-q.B.Time;
-            if (age<0 || age>40 || count>=Slots) return;
+            if (age>40 || count>=Slots || now<q.A.Time) return;
+            if (age<0)
+            {
+                float u=InverseLerp(q.A.Time,q.B.Time,now);
+                q.B.Position=Vector3.Lerp(q.A.Position,q.B.Position,u);
+                q.B.Light=Lerp(q.A.Light,q.B.Light,u);
+                q.B.Width=Lerp(q.A.Width,q.B.Width,u);
+                q.B.Time=now;
+                age=0;
+            }
             float seed=q.Body*.2371f;
             float old=now-q.A.Time;
             var start=Drift(q.A,old,seed);
@@ -172,7 +181,7 @@ namespace EarthSandbox
             {
                 var f=entry.Path.Active[i];
                 if (f.Submerged) continue;
-                Vector3 at=f.Position;
+                Vector3 at=w.Motion.Head(f);
                 float power=FlightPath.Luminosity(f.Watts,f.Speed);
                 float intensity=power*power*Min(3.9f,49000/Max(1,at.magnitude));
                 if (intensity>light)
@@ -181,9 +190,9 @@ namespace EarthSandbox
                     ray=at;
                 }
             }
-            if (entry.LightEnd>w.Seconds)
+            if (entry.LightEnd>w.ScreenTime)
             {
-                float power=(entry.LightEnd-w.Seconds)*9.5f;
+                float power=(entry.LightEnd-w.ScreenTime)*9.5f;
                 if (power>light)
                 {
                     light=power;
@@ -202,7 +211,7 @@ namespace EarthSandbox
         {
             Cast(w);
             count=0;
-            float now=w.Seconds;
+            float now=w.ScreenTime;
             var path=w.Entry.Path;
             if (path.Active.Count>0 || path.WakeCount>0 && now-path.Wake(path.WakeCount-1).B.Time<40)
             {
@@ -221,7 +230,7 @@ namespace EarthSandbox
                 {
                     var f=path.Active[i];
                     if (f.Submerged) continue;
-                    var p=f.Position;
+                    var p=w.Motion.Head(f);
                     float core=(float)f.Radius;
                     float intensity=FlightPath.Luminosity(f.Watts,f.Speed);
                     float distance=Vector3.Distance(p,eye);

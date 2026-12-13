@@ -88,6 +88,9 @@ namespace EarthSandbox
 
         void Progress(long tick)
         {
+            if (!Clock.Paused && Clock.Speed<1)
+                World.Motion.Capture(World,Reviewing ? History.RecordedEye : Eye.Pose);
+            else World.Motion.Reset();
             if (Reviewing)
             {
                 try
@@ -120,6 +123,7 @@ namespace EarthSandbox
 
         void ChangedView()
         {
+            World.Motion.Reset();
             Sounds.Field.Reset();
             Eye.Constrain(World);
             World.Surface.Upload(World.Tick);

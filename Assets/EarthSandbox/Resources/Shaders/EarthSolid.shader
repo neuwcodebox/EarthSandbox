@@ -2,6 +2,8 @@ Shader "EarthSandbox/Jointed rock and wood"
 {
     Properties
     {
+        [HideInInspector] _ESBackShift("Previous position", Vector) = (0,0,0,0)
+        [HideInInspector] _ESBackTurn("Previous rotation", Vector) = (0,0,0,0)
         _ESAnchored("Supported", Float) = 0
         _ESFormation("Formation frame", Vector) = (0,0,0,0)
         _ESRecent("Recent waterline", Vector) = (0,0,0,0)
@@ -25,7 +27,9 @@ Shader "EarthSandbox/Jointed rock and wood"
             float4 _ESFinish, _ESFormation;
             float4 _ESRecent, _ESDeepest, _ESDipped;
             float4 _ESSize, _ESLocal, _ESDetail, _ESHotSpot;
+            float4 _ESBackShift, _ESBackTurn;
         CBUFFER_END
+        #include "DisplayMotion.hlsl"
 
         struct Attributes
         {
@@ -48,8 +52,9 @@ Shader "EarthSandbox/Jointed rock and wood"
             Varyings o;
             o.rws = TransformObjectToWorld(a.position);
             if (_ESAnchored>0) o.rws += MotionAt(GetAbsolutePositionWS(o.rws).xz).xyz;
-            o.pos = TransformWorldToHClip(o.rws);
             o.normal = TransformObjectToWorldNormal(a.normal);
+            MoveBetweenSamples(o.rws,o.normal);
+            o.pos = TransformWorldToHClip(o.rws);
             o.local = a.position * _ESSize.xyz + _ESLocal.xyz;
             o.cut = a.cut.x;
             o.localN = a.normal;

@@ -18,6 +18,13 @@ namespace EarthSandbox
         readonly NativeArray<byte> bank;
         readonly WaterGrid water;
         long version = -1;
+        NativeArray<Column> before,blended;
+        NativeArray<float> earlierBed,earlierFoam,blendedFoam;
+        internal NativeArray<Column> DrawCells => lastBack>0 ? blended : water.Cells;
+        internal NativeArray<float> DrawFoam => lastBack>0 ? blendedFoam : aeration.Foam;
+        internal SurfaceSample Sample(Basin b,Vector3 point) =>
+            Basin.ReadColumn(b.Ground,water.Bed,DrawCells,point);
+        float lastBack;
 
         public WaterSurface(Experiment world, EnvironmentView view)
         {
@@ -129,10 +136,32 @@ namespace EarthSandbox
             Shader.SetGlobalVectorArray("_ESCuts",sections);
         }
 
-        public void Upload(long tick)
+        // Capture only for slow motion. The live water and recorded fields
+        // are never modified by the additional display samples.
+        internal void SaveLevel()
         {
-            BindRipples(tick*SimulationClock.StepSeconds);
-            if (version == tick)
+            if (!before.IsCreated)
+            {
+                before=Buffer<Column>();
+                blended=Buffer<Column>();
+                earlierBed=Buffer<float>();
+                earlierFoam=Buffer<float>();
+                blendedFoam=Buffer<float>();
+            }
+            before.CopyFrom(water.Cells);
+            earlierBed.CopyFrom(water.Bed);
+            earlierFoam.CopyFrom(aeration.Foam);
+        }
+
+        NativeArray<T> Buffer<T>() where T:struct =>
+            new NativeArray<T>(water.Cells.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+
+        public void Upload(long tick) => Upload(tick,0);
+
+        internal void Upload(long tick,float back)
+        {
+            BindRipples(tick*SimulationClock.StepSeconds-back*SimulationClock.StepSeconds);
+            if (version == tick && lastBack==back)
             {
                 // A frozen world can become visible again after another
                 // generation bound its own textures at the same physical time.
@@ -141,16 +170,50 @@ namespace EarthSandbox
                 return;
             }
             version = tick;
+            lastBack=back;
+            JobHandle blend=default;
+            if (back>0)
+                blend=new Blend
+                {
+                    Before=before,Now=water.Cells,Output=blended,Back=back,
+                    OldBed=earlierBed,Bed=water.Bed,OldFoam=earlierFoam,
+                    Foam=aeration.Foam,Air=blendedFoam
+                }.Schedule(water.Cells.Length,512);
             new Pack
             {
-                Bed = water.Bed, Cells = water.Cells, Output = field.GetRawTextureData<float4>(),
-                Froth = aeration.Foam, Deposit = sediment.LayerDepth, Bank = bank,
-                Optics = foam.GetRawTextureData<Color32>()
-            }.Schedule(water.Cells.Length, 512).Complete();
+                Bed=water.Bed,Cells=DrawCells,Output=field.GetRawTextureData<float4>(),
+                Froth=DrawFoam,Deposit=sediment.LayerDepth,Bank=bank,
+                Optics=foam.GetRawTextureData<Color32>()
+            }.Schedule(water.Cells.Length,512,blend).Complete();
             field.Apply(false, false);
             foam.Apply(false, false);
             Shader.SetGlobalTexture("_ESOptics",foam);
             Shader.SetGlobalTexture("_ESWater", field);
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct Blend : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<Column> Before,Now;
+            [ReadOnly] public NativeArray<float> OldBed,Bed,OldFoam,Foam;
+            [WriteOnly] public NativeArray<Column> Output;
+            [WriteOnly] public NativeArray<float> Air;
+            public float Back;
+            public void Execute(int i)
+            {
+                // Use the current bank at cuts. Small changes from immersed
+                // solids are included in the interpolated free surface.
+                var a=Before[i];
+                var b=Now[i];
+                float delta=OldBed[i]-Bed[i];
+                float t=abs(delta)>.035f ? 0 : Back;
+                Output[i]=new Column
+                {
+                    Depth=lerp(b.Depth,max(0,a.Depth+delta),t),
+                    X=lerp(b.X,a.X,t), Z=lerp(b.Z,a.Z,t), Silt=lerp(b.Silt,a.Silt,t)
+                };
+                Air[i]=lerp(Foam[i],OldFoam[i],t);
+            }
         }
 
         [BurstCompile(CompileSynchronously = true)]
@@ -203,6 +266,11 @@ namespace EarthSandbox
 
         public void Dispose()
         {
+            if (before.IsCreated) before.Dispose();
+            if (blended.IsCreated) blended.Dispose();
+            if (earlierBed.IsCreated) earlierBed.Dispose();
+            if (earlierFoam.IsCreated) earlierFoam.Dispose();
+            if (blendedFoam.IsCreated) blendedFoam.Dispose();
             Object.Destroy(field);
             Object.Destroy(foam);
         }

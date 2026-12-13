@@ -36,6 +36,8 @@ namespace EarthSandbox
         public long Tick { get; internal set; }
         public bool ReadOnly { get; internal set; }
         public float Seconds => Tick * SimulationClock.StepSeconds;
+        internal readonly DisplayMotion Motion=new();
+        internal float ScreenTime => Seconds-Motion.Back*SimulationClock.StepSeconds;
 
         public Experiment(int generation, WorldOptions options, EnvironmentView view)
         {
@@ -73,6 +75,7 @@ namespace EarthSandbox
             catch { Dispose(); throw; }
         }
 
+        internal Swell VisibleSea => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,ScreenTime);
         public Swell Incoming => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,Seconds);
 
         public void Step(long tick)

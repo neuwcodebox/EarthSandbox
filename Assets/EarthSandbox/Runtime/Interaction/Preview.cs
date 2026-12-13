@@ -244,8 +244,9 @@ namespace EarthSandbox
                 if (a.Tool==Tool.Hand)
                 {
                     if (item==null || item.Removed) return;
-                    Circle(world.Basin,a.Point,Mathf.Min(.3f,radius),0,false,false,1);
-                    if (dragging) Arrow(a.Point,a.Direction);
+                    var grip=item.DrawPoint(a.Point,world.Motion.Back);
+                    Circle(world.Basin,grip,Mathf.Min(.3f,radius),0,false,false,1);
+                    if (dragging) Arrow(grip,a.Direction);
                 }
                 else
                 {

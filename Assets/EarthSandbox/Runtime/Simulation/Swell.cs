@@ -38,16 +38,16 @@ namespace EarthSandbox
         public static SurfaceSample Observe(Experiment world,Vector3 point)
         {
             var b=world.Basin;
-            if (Basin.Contains(point.x,point.z)) return b.Sample(point);
+            if (Basin.Contains(point.x,point.z)) return world.Surface.Sample(b,point);
             if (point.y>100 || point.z>64) return default;
             float2 p=new float2(point.x,point.z);
             float2 edge=clamp(p,-Basin.Radius,Basin.Radius);
             float r=distance(p,edge);
-            var swell=world.Incoming;
+            var swell=world.VisibleSea;
             float h=swell.Level(p)*(1-smoothstep(245,624,r));
             if (r<24)
             {
-                var border=b.Sample(new Vector3(edge.x,0,edge.y));
+                var border=world.Surface.Sample(b,new Vector3(edge.x,0,edge.y));
                 if (border.HasSurface)
                     h+=(border.Level-swell.Level(edge))*(1-smoothstep(0,24,r));
             }

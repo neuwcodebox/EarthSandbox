@@ -97,7 +97,7 @@ namespace EarthSandbox
         {
             Application.logMessageReceived += CountErrors;
             boot = Time.realtimeSinceStartupAsDouble;
-            if (mode is "works" or "away" or "pose" or "focus" or "grip") game.Clock.Pause(true);
+            if (mode is "works" or "away" or "pose" or "focus" or "grip" or "slow") game.Clock.Pause(true);
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
                 Debug.LogError("EarthCheck requires a graphics device");
@@ -131,6 +131,7 @@ namespace EarthSandbox
                 case "pose":
                 case "focus":
                 case "grip":
+                case "slow":
                 case "cycles":
                 case "climate":
                 case "rapid":

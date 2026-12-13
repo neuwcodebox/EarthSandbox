@@ -326,7 +326,7 @@ namespace EarthSandbox
                 var tree = stems[i];
                 if (tree.Removed) continue;
                 bool standing = tree.Support == Fixing.Rooted;
-                Vector3 p = standing ? tree.Origin : tree.Position;
+                Vector3 p = standing ? tree.Origin : tree.DrawPosition(world.Motion.Back);
                 Vector3 d = p - eye;
                 if (Outside(d,forward,cone)) continue;
                 float range=d.sqrMagnitude;
@@ -337,7 +337,7 @@ namespace EarthSandbox
                 else if (tree.Bough && tree.ParentId>=0) origin=world.Pieces[tree.ParentId].Origin;
                 if (standing && range<39*39 && !tree.Fragment) Collar(tree,eye);
                 var pattern=new Vector4(origin.x,origin.z,0,0);
-                var r = standing ? tree.Basis : tree.Rotation;
+                var r = standing ? tree.Basis : tree.DrawRotation(world.Motion.Back);
                 if (tree.Bough)
                 {
                     if (lod<2)

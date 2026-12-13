@@ -48,16 +48,16 @@ namespace EarthSandbox
         void Burning(Experiment w)
         {
             var t=w.Thermal;
-            time=w.Seconds;
+            time=w.ScreenTime;
             lights=0;
-            float next=(w.Tick%Thermal.Bands)*SimulationClock.StepSeconds;
+            float next=Max(0,w.Tick%Thermal.Bands-w.Motion.Back)*SimulationClock.StepSeconds;
             if (!submerged) Smoke(t,next);
             for (int i=0;i<t.Heated.Count;i++)
             {
                 var a=t.Heated[i];
                 if (a.Removed || a.Temperature<465) continue;
                 bool tree=a.Kind==PieceKind.Tree;
-                var centre=Thermal.FireCentre(a);
+                var centre=Thermal.FireCentre(a)+a.BackShift*w.Motion.Back;
                 float size=Thermal.PlumeSize(a);
                 float intensity=a.Heat.Flame;
                 if (intensity<=.022f && a.Temperature<710) continue;

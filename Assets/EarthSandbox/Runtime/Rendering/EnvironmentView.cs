@@ -91,6 +91,7 @@ namespace EarthSandbox
 
         public void Present(Experiment world, Vector3 eye)
         {
+            Shader.SetGlobalFloat("_ESBack",world.Motion.Back);
             var water = Swell.Observe(world,eye);
             Submerged = water.HasSurface && eye.y < water.Level;
             // Prime the actual HDRP vertex layouts, blend states and targets
@@ -118,11 +119,11 @@ namespace EarthSandbox
             traces.Render(world,Submerged,prime);
             world.Costs?.Mark(Stage.Particles);
             var wind = world.Weather.State.Background / 12;
-            Shader.SetGlobalVector("_ESView", new Vector4(world.Seconds, Submerged ? 1 : 0, wind.x, wind.y));
+            Shader.SetGlobalVector("_ESView", new Vector4(world.ScreenTime, Submerged ? 1 : 0, wind.x, wind.y));
             Shader.SetGlobalTexture("_ESTrails",world.Settlement.Trails);
             var shape=world.Basin.Shape;
             Shader.SetGlobalVector("_ESBasin",new Vector4(shape.Level,shape.Mouth,shape.Outlet-5,0));
-            var swell=world.Incoming;
+            var swell=world.VisibleSea;
             Shader.SetGlobalVector("_ESSeaH",swell.Amplitude);
             Shader.SetGlobalVector("_ESSeaT",swell.Phase);
             Shader.SetGlobalVector("_ESSeaX",swell.Across);

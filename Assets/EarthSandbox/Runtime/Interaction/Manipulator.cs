@@ -129,15 +129,21 @@ namespace EarthSandbox
             var w=game.World;
             int n=w.Physics.Raycast(ray.origin,ray.direction,hits,game.Eye.Lens.farClipPlane,
                 Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-            float first=float.MaxValue;
+            float first=game.Eye.Lens.farClipPlane;
             AimPoint result=default;
             for (int i=0;i<n;++i)
             {
                 var hit=hits[i];
                 if (hit.distance>=first || !Basin.Contains(hit.point.x,hit.point.z)) continue;
                 Piece piece=w.Pieces.Find(hit.collider);
+                if (w.Motion.Back>0 && piece!=null && piece.Shifted) continue;
                 first=hit.distance;
                 result=new AimPoint(hit.point,hit.normal,piece,false);
+            }
+            if (w.Motion.Pick(ray,first,out var picked))
+            {
+                first=picked.distance;
+                result=new AimPoint(picked.point,picked.normal,w.Pieces.Find(picked.collider),false);
             }
             if (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Quake)
             {
@@ -155,14 +161,14 @@ namespace EarthSandbox
             {
                 Vector3 p=ray.GetPoint(d);
                 if (!Basin.Contains(p.x,p.z)) continue;
-                var c=w.Basin.Sample(p);
+                var c=w.Surface.Sample(w.Basin,p);
                 if (!c.HasSurface || p.y>c.Level) continue;
                 float a=Mathf.Max(0,d-.65f),b=d;
                 for (int j=0;j<9;++j)
                 {
                     float m=(a+b)*.5f;
                     var q=ray.GetPoint(m);
-                    var s=w.Basin.Sample(q);
+                    var s=w.Surface.Sample(w.Basin,q);
                     if (s.HasSurface && q.y<=s.Level) b=m;
                     else a=m;
                 }
@@ -221,7 +227,8 @@ namespace EarthSandbox
                 if (Current==Tool.Hand && anchor.Part!=null)
                     localGrip=anchor.Part.Node.InverseTransformPoint(anchor.Point);
                 Dragging=true;
-                depth=Vector3.Distance(ray.origin,anchor.Point);
+                Vector3 contact=anchor.Part?.DrawPoint(anchor.Point,game.World.Motion.Back) ?? anchor.Point;
+                depth=Vector3.Distance(ray.origin,contact);
                 path.Clear();
             }
             if (Dragging && Current==Tool.Cut && anchor.Part!=null)

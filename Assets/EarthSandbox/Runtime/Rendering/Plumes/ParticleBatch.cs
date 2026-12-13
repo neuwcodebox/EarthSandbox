@@ -78,7 +78,7 @@ namespace EarthSandbox
         {
             events.Clear();
             var log=world.Events;
-            float now=world.Seconds;
+            float now=world.ScreenTime;
             for (int j=log.Count-1;j>=log.First;j--)
             {
                 var e=log[j];
@@ -202,7 +202,7 @@ namespace EarthSandbox
                 for (int j=0;j<4;j++)
                 {
                     float seed=rand.NextFloat(0,1);
-                    float u=Mathf.Repeat(world.Seconds/time+seed,1);
+                    float u=Mathf.Repeat(world.ScreenTime/time+seed,1);
                     float t=time*u;
                     Vector3 jitter=Direction(rand.NextFloat(0,6.283f))*rand.NextFloat(.008f,.067f);
                     Vector3 p=edge+wind*(t*t)+jitter*(1+2*t)-Vector3.up*(Gravity*.5f*t*t);

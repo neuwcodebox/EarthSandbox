@@ -21,9 +21,9 @@ namespace EarthSandbox
             int cx=Mathf.RoundToInt(eye.x),cz=Mathf.RoundToInt(eye.z);
             int ux=Mathf.Min(cx+range,bound),uz=Mathf.Min(cz+range,bound);
             var sea=w.Basin.Water;
-            var cells=sea.Cells;
-            var froth=w.Aeration.Foam;
-            float now=w.Seconds;
+            var cells=w.Surface.DrawCells;
+            var froth=w.Surface.DrawFoam;
+            float now=w.ScreenTime;
             var wind=w.Weather.State.Background;
             var drift=new Vector3(wind.x,0,wind.y)*.24f;
             int end=Mathf.Min(Capacity,Quads+3840);
@@ -43,7 +43,7 @@ namespace EarthSandbox
                 if (submerged && air<.127f) continue;
                 float rise=cells[k-1].X+cells[k-n].Z-c.X-c.Z;
                 if (air<.127f && rise<=.13f) continue;
-                Vector3 p=new Vector3(x,sea.Surface(k),z);
+                Vector3 p=new Vector3(x,sea.Bed[k]+c.Depth,z);
                 var rel=p-eye;
                 if (Vector3.Dot(rel,forward)<-1.7f || rel.sqrMagnitude>range*range) continue;
                 Vector3 flow=new Vector3(c.X+cells[k-1].X,0,c.Z+cells[k-n].Z)*(.5f/Mathf.Max(.12f,c.Depth));

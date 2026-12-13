@@ -92,10 +92,10 @@ namespace EarthSandbox
             else SetMode(CameraMode.Entry);
         }
 
-        void Chase(Experiment world,in Flight body)
+        void Chase(Experiment world,in Flight body,bool display)
         {
             var velocity=body.Motion;
-            Vector3 p=body.Position;
+            Vector3 p=display ? world.Motion.Head(body) : body.Position;
             if (!aligned)
             {
                 approach=new Vector3(velocity.x,0,velocity.z).normalized;
@@ -416,13 +416,13 @@ namespace EarthSandbox
             Lens.transform.SetPositionAndRotation(Position + dt * velocity, rotation);
         }
 
-        public void Constrain(Experiment world)
+        public void Constrain(Experiment world,bool display=false)
         {
             if (Mode==CameraMode.Entry)
             {
-                if (world.Entry.Lead(out var head)) Chase(world,head);
+                if (world.Entry.Lead(out var head)) Chase(world,head,display);
                 else if (world.Entry.Last.Kind==Arrival.Dispersed && world.Seconds-world.Entry.Last.Time<.11)
-                    Chase(world,world.Entry.Last.Body);
+                    Chase(world,world.Entry.Last.Body,display);
             }
             Vector3 p = Position;
             if (Following != null)
@@ -430,7 +430,7 @@ namespace EarthSandbox
                 if (Following.Removed || !Following.Node) SetMode(CameraMode.Free);
                 else
                 {
-                    Vector3 target = Following.Position;
+                    Vector3 target = display ? Following.DrawPosition(world.Motion.Back) : Following.Position;
                     p += target - previousTarget;
                     previousTarget = target;
                 }

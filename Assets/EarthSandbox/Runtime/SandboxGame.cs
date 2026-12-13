@@ -133,12 +133,13 @@ namespace EarthSandbox
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
             if (Reviewing && PlaybackError!=null) ReturnToLive();
-            if (Hud.LockedToRecord) Eye.Restore(History.RecordedEye);
-            Eye.Constrain(World);
+            World.Motion.Show(World,Clock.DisplayBack);
+            if (Hud.LockedToRecord) Eye.Restore(World.Motion.View(History.RecordedEye));
+            Eye.Constrain(World,true);
+            World.Surface.Upload(World.Tick,World.Motion.Back);
+            World.Costs?.Mark(Stage.Surface);
             Sounds.Field.Listen(World,Eye.Position,Eye.Lens.transform.right,Clock.Paused ? 0 : Clock.Speed);
             World.Costs?.Mark(Stage.Listener);
-            World.Surface.Upload(World.Tick);
-            World.Costs?.Mark(Stage.Surface);
             World.Forest.Draw(Eye.Lens);
             World.Costs?.Mark(Stage.Trees);
             View.Present(World, Eye.Position);

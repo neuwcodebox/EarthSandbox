@@ -2,6 +2,8 @@ Shader "EarthSandbox/Window panes"
 {
     Properties
     {
+        [HideInInspector] _ESBackShift("Previous position", Vector) = (0,0,0,0)
+        [HideInInspector] _ESBackTurn("Previous rotation", Vector) = (0,0,0,0)
         _ESAnchored("Supported", Float) = 0
         _ESFinish("Finish",Vector)=(0,0,0,0)
         _ESSize("Scale",Vector)=(1,1,1,288)
@@ -29,7 +31,9 @@ Shader "EarthSandbox/Window panes"
             CBUFFER_START(UnityPerMaterial)
                 float _ESAnchored;
                 float4 _ESSize, _ESDetail, _ESFinish, _ESLocal, _ESCrack;
+                float4 _ESBackShift, _ESBackTurn;
             CBUFFER_END
+            #include "DisplayMotion.hlsl"
 
             Texture2D<float> _ESHeight;
             Texture2D _ESLitterMask;
@@ -55,8 +59,9 @@ Shader "EarthSandbox/Window panes"
                 Data d;
                 d.rws=TransformObjectToWorld(a.p);
                 if (_ESAnchored>0) d.rws+=MotionAt(GetAbsolutePositionWS(d.rws).xz).xyz;
-                d.pos=TransformWorldToHClip(d.rws);
                 d.n=TransformObjectToWorldNormal(a.n);
+                MoveBetweenSamples(d.rws,d.n);
+                d.pos=TransformWorldToHClip(d.rws);
                 d.panel=a.p.xy*_ESSize.xy+_ESLocal.xy;
                 d.rim=saturate(a.edge.x + 1-abs(a.n.z));
                 return d;

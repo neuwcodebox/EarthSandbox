@@ -56,7 +56,7 @@ namespace EarthSandbox
             }
             SurfaceSample surface=Swell.Observe(w,ear);
             bool below=surface.HasSurface && ear.y<surface.Level;
-            float now=w.Seconds;
+            float now=w.ScreenTime;
             if (speed!=rate || underwater!=below || muted!=(Master<.0001f)) epoch++;
             muted=Master<.0001f;
             speed=rate;

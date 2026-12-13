@@ -79,17 +79,18 @@ namespace EarthSandbox
                 for (int i=strikes.Count-1;i>=0 && Quads<Capacity/3;i--)
                 {
                     var e=strikes[i];
+                    if (e.Time>world.ScreenTime) continue;
                     float d=Vector3.Distance(e.At,eye);
                     if (d>400+28*e.Radius) continue;
                     var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
-                    batch.Ejecta(e,world.Weather.Drift(e),world.Seconds-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
+                    batch.Ejecta(e,world.Weather.Drift(e),world.ScreenTime-e.Time,Mathf.Clamp01((50+23*e.Radius)/(d+.3f)),ref r);
                 }
             }
             Burning(world);
             if (!Limited) batch.Contacts(world);
             batch.Drainage(world);
             if (!Limited) batch.Whitewater(world);
-            if (submerged) batch.Motes(world.Seconds);
+            if (submerged) batch.Motes(world.ScreenTime);
             else batch.Drips(world);
             int drawn=prime ? Mathf.Max(1,Quads) : Quads;
             bool visible=drawn>0;

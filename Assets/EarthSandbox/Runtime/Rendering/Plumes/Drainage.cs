@@ -17,12 +17,15 @@ namespace EarthSandbox
             {
                 Piece p=parts[i];
                 if (p.Removed || p.Support!=Fixing.Free || p.Damp.State.x<=0 || p.Damp.State.z<.031f) continue;
-                float age=w.Seconds-p.Damp.State.x;
+                float age=w.ScreenTime-p.Damp.State.x;
+                if (age<0) continue;
                 if (age>.41f || p.Submerged>.98f*p.Volume) continue;
-                Vector3 half=FluidContact.LongAxis(p);
+                var turn=Quaternion.LerpUnclamped(Quaternion.identity,p.BackTurn,w.Motion.Back);
+                Vector3 half=turn*FluidContact.LongAxis(p);
                 float reach=half.magnitude;
                 if (reach<.18f || Mathf.Abs(half.y)>.956f*reach) continue;
-                var delta=p.Position-eye;
+                var origin=p.DrawPosition(w.Motion.Back);
+                var delta=origin-eye;
                 if (delta.sqrMagnitude>35*35 || Vector3.Dot(delta,forward)<-reach) continue;
                 Vector3 speed=w.ReadOnly ? p.RecordedVelocity : p.Body.linearVelocity;
                 Vector3 angular=w.ReadOnly ? p.RecordedSpin : p.Body.angularVelocity;
@@ -36,13 +39,13 @@ namespace EarthSandbox
                 Vector3 edge=default;
                 foreach (var vertex in p.Shape.Hull)
                 {
-                    var d=matrix.MultiplyVector(vertex);
+                    var d=turn*matrix.MultiplyVector(vertex);
                     d-=along*Vector3.Dot(d,along);
                     if (d.y<bottom) { bottom=d.y; edge=d; }
                 }
                 if (bottom>=-.024f) continue;
                 float weight=Ease((.41f-age)*6.8f)*Ease((35-delta.magnitude)*.08f);
-                var centre=p.Position+edge*.71f;
+                var centre=origin+edge*.71f;
                 var slopes=speed+Vector3.Cross(angular,edge);
                 var spin=Vector3.Cross(angular,half);
                 float width=Mathf.Min(-bottom,.26f);
@@ -57,7 +60,7 @@ namespace EarthSandbox
                     float s=(u*2-1)*.958f;
                     Vector3 top=centre+half*s;
                     Vector3 v=slopes+spin*s;
-                    var surface=w.Basin.Sample(top);
+                    var surface=w.Surface.Sample(w.Basin,top);
                     float lift=top.y-surface.Level;
                     float extent=.081f+.183f*Mathf.Clamp(v.y,0,6)*Mathf.Sqrt(width*5.5f);
                     extent*=.86f+.21f*Mathf.Sin(s*7+p.Id)+.14f*Mathf.Cos(s*21+reach);
