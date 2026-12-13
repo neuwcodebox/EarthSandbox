@@ -253,8 +253,42 @@ namespace EarthSandbox
                 drag+=bore*math.sqrt(9.81f*h)/Dx;
                 float4 flux=(q+drive)/(1+Dt*drag);
                 float4 donor=math.min(h,math.select(db,da,flux>0));
-                float4 limit=donor*math.min(.45f*Dx/Dt,1.12f*math.sqrt(9.81f*donor));
+                float4 limit=donor*math.min(.45f*Dx/Dt,math.lerp(2.12f,1.12f,math.saturate(donor-1.2f))*math.sqrt(9.81f*donor));
                 return math.select(0,math.clamp(flux,-limit,limit),open);
+            }
+
+            // Inland faces can carry momentum from the upstream face into
+            // thinning water. Spend the velocity head on the bed step before
+            // allowing a wet front across it. The same donor limiter and silt
+            // transport still account for all the water crossing this face.
+            float Swash(int i,bool alongX,float ba,float da,float bb,float db,float baseFlow)
+            {
+                if (ba==bb) return baseFlow;
+                bool forward=bb>ba;
+                float depth=forward ? da : db;
+                float next=forward ? db : da;
+                if (depth<.012f || next>1.4f || depth<next*.65f) return baseFlow;
+                int stride=alongX ? 1 : W;
+                int source=forward ? i-stride : i+stride;
+                if (alongX ? (forward ? i%W==0 : i%W>=W-2) :
+                    (forward ? i<W : i>=W*(H-2))) return baseFlow;
+                var upstream=Cells[source];
+                float sign=forward ? 1 : -1;
+                float supply=sign*(alongX ? upstream.X : upstream.Z);
+                if (supply<=.003f) return baseFlow;
+                int behind=forward ? source : source+stride;
+                float incident=math.max(depth,Cells[behind].Depth);
+                float u=math.min(supply/incident,2.25f*math.sqrt(9.81f*incident));
+                float climb=math.abs(bb-ba);
+                float head=u*u*(.5f/9.81f);
+                float clear=math.min(depth,depth+head-climb);
+                if (clear<=0) return baseFlow;
+                float speed=math.sqrt(math.max(0,u*u-19.62f*math.max(0,climb-depth+next)));
+                float carry=clear*speed;
+                float q=sign*baseFlow;
+                if (carry<=q) return baseFlow;
+                float blend=math.min(.45f,u*Dt/Dx)*math.saturate(1.4f-next);
+                return sign*math.lerp(q,carry,blend);
             }
 
             float4 Floors(int i) => new float4(Bed[i],Bed[i+1],Bed[i+2],Bed[i+3]);
@@ -295,6 +329,10 @@ namespace EarthSandbox
                             float4 above=new float4(Cells[n].Depth,Cells[n+1].Depth,Cells[n+2].Depth,Cells[n+3].Depth);
                             float4 u=Discharge(new float4(a.X,b.X,c.X,d.X),ground,depth,edge,across);
                             float4 v=Discharge(new float4(a.Z,b.Z,c.Z,d.Z),ground,depth,Floors(n),above);
+                            if (math.any((depth+across>.012f) & (math.min(depth,across)<1.4f)))
+                                for(int j=0;j<4;j++) u[j]=Swash(i+j,true,ground[j],depth[j],edge[j],across[j],u[j]);
+                            if (math.any((depth+above>.012f) & (math.min(depth,above)<1.4f)))
+                                for(int j=0;j<4;j++) v[j]=Swash(i+j,false,ground[j],depth[j],Bed[n+j],above[j],v[j]);
                             Flux[i]=new float2(u.x,v.x);
                             Flux[i+1]=new float2(u.y,v.y);
                             Flux[i+2]=new float2(u.z,v.z);
@@ -307,6 +345,8 @@ namespace EarthSandbox
                         float floor=Bed[i];
                         float u=i+1<rowEnd ? Discharge(c.X,floor,c.Depth,Bed[i+1],Cells[i+1].Depth).x : 0;
                         float v=z+1<H ? Discharge(c.Z,floor,c.Depth,Bed[i+W],Cells[i+W].Depth).x : 0;
+                        if (i+1<rowEnd) u=Swash(i,true,floor,c.Depth,Bed[i+1],Cells[i+1].Depth,u);
+                        if (z+1<H) v=Swash(i,false,floor,c.Depth,Bed[i+W],Cells[i+W].Depth,v);
                         Flux[i]=new float2(u,v);
                     }
                 }

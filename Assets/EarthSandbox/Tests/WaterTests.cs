@@ -9,6 +9,50 @@ namespace EarthSandbox.Tests
     {
         const float Dt = SimulationClock.StepSeconds;
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ARunningBoreClimbsThenDrainsWithoutAddingWater(bool reverse,bool vertical)
+        {
+            int slow=Run(1,.1f);
+            int quick=Run(7,.1f);
+            Assert.That(quick,Is.GreaterThan(slow+1));
+            Assert.That(Run(7,.5f),Is.LessThan(quick));
+
+            int Run(float speed,float slope)
+            {
+                using var sea=new WaterGrid(vertical ? 1 : 64,vertical ? 64 : 1,1);
+                int Index(int i) => reverse ? 63-i : i;
+                for(int i=0;i<64;i++) sea.Fill(Index(i),Mathf.Max(-1,(i-28)*slope),0);
+                for(int i=14;i<28;i++)
+                {
+                    int k=Index(i);
+                    var c=sea.Cells[k];
+                    c.Depth+=.6f;
+                    int face=reverse ? k-1 : k;
+                    sea.Cells[k]=c;
+                    var edge=sea.Cells[face];
+                    if (vertical) edge.Z=c.Depth*speed*(reverse ? -1 : 1);
+                    else edge.X=c.Depth*speed*(reverse ? -1 : 1);
+                    sea.Cells[face]=edge;
+                }
+                double volume=sea.Volume();
+                int reach=0,end=0;
+                for(int i=0;i<900;i++)
+                {
+                    sea.Step(Dt);
+                    end=0;
+                    for(int j=28;j<64;j++)
+                        if(sea.Cells[Index(j)].Depth>.035f) end=j-28;
+                    reach=Math.Max(reach,end);
+                }
+                Assert.That(end,Is.LessThan(reach));
+                Assert.That(sea.Volume(),Is.EqualTo(volume).Within(.0001));
+                return reach;
+            }
+        }
+
         [Test]
         public void RisingCrestEntrainsAirBeforeItReachesTheBank()
         {
