@@ -130,6 +130,7 @@ namespace EarthSandbox
                 case "away":
                 case "pose":
                 case "focus":
+                case "cycles":
                 case "climate":
                 case "rapid":
                 case "archive":
@@ -285,6 +286,65 @@ namespace EarthSandbox
             while (game.World.Tick<target) yield return null;
             game.Clock.Pause(true);
             yield return Shot("Storm");
+        }
+
+        // Keep one process alive as the user moves between generation,
+        // replay and branches. Report the same quiescent point on each lap.
+        IEnumerator Cycles()
+        {
+            var view=game.Eye;
+            var root=game.Options;
+            var initial=game.World.Pieces.Count;
+            var baseline=UnityEngine.SceneManagement.SceneManager.sceneCount;
+            for (int round=0;round<8;round++)
+            {
+                var options=root;
+                if (round%2==1) options.Seed=4283;
+                game.Generate(options);
+                game.Clock.Pause(true);
+                var live=game.World;
+                Examples.Begin(game,Example.Rockfall);
+                Examples.Begin(game,Example.Storm);
+                Examples.Begin(game,Example.Immersion);
+                while (live.Tick<372)
+                {
+                    for (int i=0;i<4;i++) game.AdvanceOne();
+                    yield return null;
+                }
+                int count=live.Events.Count;
+                double volume=live.Basin.Water.Volume();
+                var point=live.Pieces.Headstone.Position;
+                Require(game.Review() && game.Seek(75),"initial review");
+                view.Visit(game.World,Lookout.Below);
+                yield return null;
+                Require(game.Seek(216) && game.Branch(),"replay and branch");
+                Examples.Begin(game,Example.Pier);
+                for (int i=0;i<96;i++)
+                {
+                    game.AdvanceOne();
+                    if (i%6==0) yield return null;
+                }
+                Require(game.Review() && game.Seek(260),"child review");
+                yield return null;
+                game.ReturnToOriginal();
+                Require(game.World==live && live.Tick==372 && live.Events.Count==count &&
+                    volume==live.Basin.Water.Volume() && point==live.Pieces.Headstone.Position,"restore");
+                game.Generate(root);
+                game.Clock.Pause(true);
+                live=null;
+                // Unity removes old scenes and native objects asynchronously.
+                while (UnityEngine.SceneManagement.SceneManager.sceneCount>baseline) yield return null;
+                yield return new WaitForEndOfFrame();
+                Require(game.World.Tick==0 && game.World.Pieces.Count==initial && game.World.Events.Count==0 &&
+                    !game.Reviewing && !game.InBranch && game.History.First==0 && game.History.Last==0 &&
+                    game.Sounds.Field.Pending==0,"stale state");
+                int meshes=Resources.FindObjectsOfTypeAll<Mesh>().Length;
+                int materials=Resources.FindObjectsOfTypeAll<Material>().Length;
+                int textures=Resources.FindObjectsOfTypeAll<Texture2D>().Length;
+                int objects=Resources.FindObjectsOfTypeAll<GameObject>().Length;
+                Note($"cycle={round+1} seed={options.Seed} events={count} volume={volume:F4} head={point:F4} scenes={baseline} meshes={meshes} materials={materials} textures={textures} objects={objects} allocatedMiB={Profiler.GetTotalAllocatedMemoryLong()/1048576f:F1} managedMiB={GC.GetTotalMemory(false)/1048576f:F1}");
+            }
+            yield return Shot("Restarted");
         }
 
         IEnumerator Review()

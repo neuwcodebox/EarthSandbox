@@ -30,7 +30,7 @@ namespace EarthSandbox
             {
                 "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(),
-                "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
+                "cycles"=>Cycles(), "archive"=>Archive(), "display"=>DisplayTrial(), _=>Window()
             });
             while (todo.Count!=0)
             {
