@@ -1,93 +1,25 @@
 using System.Collections.Generic;
-using Unity.Burst;
-using Unity.Collections;
 using Unity.Jobs;
 using UnityEngine;
 
 namespace EarthSandbox
 {
-    /// <summary>One pressure and drag evaluation for each immersed volume element.</summary>
-    public sealed class FluidContact : System.IDisposable
+    /// <summary>Immersion, momentum and displacement on the live water column grid.</summary>
+    public sealed partial class FluidContact : System.IDisposable
     {
         const float Density = 1000, Gravity = 9.81f;
         const int N = Basin.Side;
         readonly Basin basin;
         readonly Signals log;
-        readonly float[] occupied = new float[N*N], next = new float[N*N];
-        readonly List<int> previous = new List<int>(), touched = new List<int>();
+        readonly float[] occupied = new float[N*N];
+        readonly List<int> previous = new List<int>();
         public double Displacement { get; private set; }
 
         public FluidContact(Basin basin, Signals signals)
         {
             this.basin = basin;
             log = signals;
-        }
-
-        struct Immersed
-        {
-            public Vector3 Point, Current;
-            public float Level, Fraction;
-        }
-
-        NativeArray<Vector3> nodes;
-        NativeArray<Immersed> wet;
-        NativeArray<int> count;
-
-        public void Dispose()
-        {
-            if (nodes.IsCreated) nodes.Dispose();
-            if (wet.IsCreated) wet.Dispose();
-            if (count.IsCreated) count.Dispose();
-        }
-
-        // Evaluation order is preserved. Body impulses still affect the water
-        // seen by the next body, while the expensive column lookups run in Burst.
-        [BurstCompile(CompileSynchronously=true,FloatMode=FloatMode.Strict)]
-        struct SampleJob : IJob
-        {
-            [ReadOnly] public NativeArray<Vector3> Nodes;
-            [ReadOnly] public NativeArray<float> Ground, Bed;
-            [ReadOnly] public NativeArray<Column> Water;
-            [WriteOnly] public NativeArray<Immersed> Points;
-            [WriteOnly] public NativeArray<int> Count;
-            public Matrix4x4 Pose;
-            public int Length;
-            public float Span;
-            public void Execute()
-            {
-                int n=0;
-                for (int i=0;i<Length;i++)
-                {
-                    Vector3 p=Pose.MultiplyPoint3x4(Nodes[i]);
-                    if (!Basin.Contains(p.x,p.z)) continue;
-                    var c=Basin.ReadColumn(Ground,Bed,Water,p);
-                    if (!c.HasSurface || c.Level<p.y-.5f*Span) continue;
-                    Points[n++]=new Immersed
-                    {
-                        Point=p,Current=c.Current,Level=c.Level,Fraction=Immersion(c.Level,p.y,Span)
-                    };
-                }
-                Count[0]=n;
-            }
-        }
-
-        int Evaluate(Vector3[] samples,in Matrix4x4 pose,float span)
-        {
-            if (!nodes.IsCreated || nodes.Length<samples.Length)
-            {
-                Dispose();
-                int capacity=Mathf.NextPowerOfTwo(samples.Length);
-                nodes=new NativeArray<Vector3>(capacity,Allocator.Persistent);
-                wet=new NativeArray<Immersed>(capacity,Allocator.Persistent);
-                count=new NativeArray<int>(1,Allocator.Persistent);
-            }
-            NativeArray<Vector3>.Copy(samples,nodes,samples.Length);
-            new SampleJob
-            {
-                Pose=pose,Span=span,Length=samples.Length,Nodes=nodes,Points=wet,Count=count,
-                Ground=basin.Ground,Bed=basin.Water.Bed,Water=basin.Water.Cells
-            }.Run();
-            return count[0];
+            Allocate();
         }
 
         static float HeightSpan(Piece piece, Matrix4x4 pose)
@@ -139,103 +71,23 @@ namespace EarthSandbox
             if (body.IsSleeping()) return;
             var matrix = piece.Node.localToWorldMatrix;
             if (!MayTouch(piece,matrix)) return;
-            var inverse = Quaternion.Inverse(piece.Rotation);
-            var centre = body.worldCenterOfMass;
-            var linear = body.linearVelocity;
-            var angular = body.angularVelocity;
-            var samples = piece.Shape.Samples;
-            float unit = piece.Volume/samples.Length;
-            float span = HeightSpan(piece,matrix);
-            Vector3 force = Vector3.zero, torque = Vector3.zero;
-            Vector3 reaction = Vector3.zero;
-            int n=Evaluate(samples,matrix,span);
-            for (int i=0;i<n;i++)
+            var job=Prepare(piece,matrix,false);
+            job.Inverse=Quaternion.Inverse(piece.Rotation);
+            job.Centre=body.worldCenterOfMass;
+            job.Linear=body.linearVelocity;
+            job.Angular=body.angularVelocity;
+            job.Size=piece.Size;
+            job.Material=piece.Density;
+            job.Dt=dt;
+            job.Run();
+            var sum=result[0];
+            if (sum.Force.sqrMagnitude>0)
             {
-                var column=wet[i];
-                Vector3 p=column.Point;
-                float f=column.Fraction;
-                float volume = unit*f;
-                p.y -= (1-f)*.5f*span;
-                Vector3 r = p-centre;
-                var velocity = linear + Vector3.Cross(angular,r) - column.Current;
-                Vector3 drag = -velocity*(volume*Drag(velocity,inverse,piece.Size,piece.Density,dt));
-                Vector3 df = drag+Vector3.up*Buoyancy(volume);
-                force += df;
-                torque += Vector3.Cross(r,df);
-                reaction -= drag;
+                body.AddForce(sum.Force);
+                body.AddTorque(sum.Torque);
+                if (sum.Reaction.sqrMagnitude>.25f)
+                    Push(job.Centre,sum.Reaction*(dt/Density),Mathf.Max(1.5f,Mathf.Pow(piece.Volume,.33333f)));
             }
-            if (force.sqrMagnitude>0)
-            {
-                body.AddForce(force);
-                body.AddTorque(torque);
-                if (reaction.sqrMagnitude>.25f)
-                    Push(centre,reaction*(dt/Density),Mathf.Max(1.5f,Mathf.Pow(piece.Volume,.33333f)));
-            }
-        }
-
-        void Deposit(int index,float share)
-        {
-            if (share<=0) return;
-            if (next[index]==0) touched.Add(index);
-            next[index] += share;
-        }
-
-        // On a broad hull the shallow-water column cannot carry the pressure
-        // sideways below a free overhang. Spread the displaced volume with a
-        // cubic kernel whose width follows the body's equivalent diameter.
-        const int MaxReach=6;
-        readonly float[] horizontal=new float[2*MaxReach],vertical=new float[2*MaxReach];
-        readonly float[] kernel=new float[4*MaxReach*MaxReach];
-
-        static void Spline(float[] weights,int reach,float f,float invScale)
-        {
-            for (int i=0;i<2*reach;i++)
-            {
-                float t=Mathf.Abs((i+1-reach-f)*invScale);
-                float a=Mathf.Max(0,2-t),b=Mathf.Max(0,1-t);
-                weights[i]=a*a*a-4*b*b*b;
-            }
-        }
-
-        void Displace(Vector3 p,float level,float volume,float scale)
-        {
-            float x=p.x+Basin.Radius,z=p.z+Basin.Radius;
-            int ix=Mathf.Min((int)x,N-2),iz=Mathf.Min((int)z,N-2);
-            float u=x-ix,v=z-iz;
-            if (scale>0)
-            {
-                int reach=Mathf.CeilToInt(2*scale);
-                int x0=ix+1-reach,z0=iz+1-reach;
-                int left=Mathf.Max(0,-x0),right=Mathf.Min(2*reach,N-x0);
-                int lower=Mathf.Max(0,-z0),upper=Mathf.Min(2*reach,N-z0);
-                Spline(horizontal,reach,u,1/scale);
-                Spline(vertical,reach,v,1/scale);
-                int n=0;
-                float sum=0;
-                for (int j=lower;j<upper;j++)
-                for (int k=left;k<right;k++)
-                {
-                    int ground=2*((j+z0)*Basin.GroundSide+k+x0);
-                    float shore=Mathf.Clamp01((level-basin.Ground[ground])/.37f);
-                    float w=horizontal[k]*vertical[j]*shore;
-                    kernel[n++]=w;
-                    sum+=w;
-                }
-                if (sum>.0001f)
-                {
-                    float unit=volume/sum;
-                    n=0;
-                    for (int j=lower;j<upper;j++)
-                    for (int k=left;k<right;k++)
-                        Deposit((j+z0)*N+k+x0,unit*kernel[n++]);
-                    return;
-                }
-            }
-            int i=ix+iz*N;
-            Deposit(i,(1-u)*(1-v)*volume);
-            Deposit(i+1,u*(1-v)*volume);
-            Deposit(i+N,(1-u)*v*volume);
-            Deposit(i+N+1,u*v*volume);
         }
 
         // Unfastening a wet post must not create a new water crossing.
@@ -269,47 +121,22 @@ namespace EarthSandbox
         {
             Matrix4x4 m = piece.Node.localToWorldMatrix;
             if (!piece.InWater && piece.Submerged==0 && !MayTouch(piece,m)) return;
-            var samples = piece.Shape.Samples;
-            float unit = piece.Volume/samples.Length;
-            float span = HeightSpan(piece,m);
-            float underwater = 0;
-            Vector3 cut=default;
-            float surfaceWeight=0;
-            Vector3 centre = piece.Position;
-            float scale=unit>.054f ? Mathf.Clamp(.58f*Mathf.Pow(piece.Volume,1f/3f),1,MaxReach*.5f) : 0;
-            int n=Evaluate(samples,m,span);
-            for (int i=0;i<n;i++)
-            {
-                var column=wet[i];
-                Vector3 p=column.Point;
-                float coverage=column.Fraction;
-                float v=unit*coverage;
-                if (coverage<1)
-                {
-                    float weight=coverage*(1-coverage);
-                    cut+=new Vector3(p.x,column.Level,p.z)*weight;
-                    surfaceWeight+=weight;
-                }
-                underwater += v;
-                Displace(p,column.Level,v,scale);
-            }
-
+            var job=Prepare(piece,m,true);
+            job.Run();
+            var sum=result[0];
+            count=sum.Touched;
+            float unit=job.Unit;
+            float underwater=sum.Volume;
+            Vector3 cut=sum.Cut;
+            float surfaceWeight=sum.Weight;
+            Vector3 centre=piece.Position;
             // A sparse volume rule is fine for pressure, but contact timing needs the actual hull.
             bool changed = (piece.Submerged>0) != (underwater>0);
             bool check = changed || !piece.InWater || underwater<.15f*piece.Volume;
             if (check)
             {
-                float gap = float.MaxValue;
-                Vector3 point = centre;
-                foreach (var v in piece.Shape.Hull)
-                {
-                    var p = m.MultiplyPoint3x4(v);
-                    if (!Basin.Contains(p.x,p.z)) continue;
-                    var c = basin.Sample(p);
-                    if (!c.HasSurface || p.y-c.Level >= gap) continue;
-                    gap = p.y-c.Level;
-                    point = new Vector3(p.x,c.Level,p.z);
-                }
+                float gap=sum.Gap;
+                Vector3 point=sum.Point;
                 if (!piece.InWater && gap<=0)
                 {
                     var motion = piece.Body.GetPointVelocity(point);
@@ -415,8 +242,9 @@ namespace EarthSandbox
                 }
             }
             previous.Clear();
-            foreach (int i in touched)
+            for (int j=0;j<count;j++)
             {
+                int i=touched[j];
                 float v=next[i];
                 float terrain=basin.Ground[2*(i%N)+2*(i/N)*Basin.GroundSide];
                 basin.Water.Bed[i]=terrain+v;
@@ -425,7 +253,7 @@ namespace EarthSandbox
                 previous.Add(i);
                 next[i]=0;
             }
-            touched.Clear();
+            count=0;
         }
 
         public float Occupancy(int index) => occupied[index];
