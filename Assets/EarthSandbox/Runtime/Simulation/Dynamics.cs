@@ -134,7 +134,8 @@ namespace EarthSandbox
         internal float Before(float dt)
         {
             var edits=world.Terrain;
-            edits.Prepare();
+            bool defer=!pendingStep && Load>=BatchAt;
+            edits.Prepare(defer);
             world.Costs?.Mark(Stage.Tiles);
             if (world.Land.Changes.Active.Length>0)
             {
@@ -148,10 +149,9 @@ namespace EarthSandbox
             // Keep the bed, wave and support clocks at 60 Hz. During mass
             // motion only, integrate the accumulated impulses over two ticks.
             // Displaced water stays published until the next rigid pose.
-            if (!pendingStep && Load>=BatchAt)
+            if (defer)
             {
                 pendingStep=true;
-                world.Land.Commit();
                 return 0;
             }
             if (pendingStep) dt*=2;

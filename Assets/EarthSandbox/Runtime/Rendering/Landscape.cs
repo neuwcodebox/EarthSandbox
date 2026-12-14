@@ -160,9 +160,20 @@ namespace EarthSandbox
         // Cook geometry on workers while we update supports and displacements.
         // No component or terrain query uses a mesh being baked. The new shape
         // is assigned on the main thread before simulating this same step.
-        internal void Prepare()
+        // A tick without a rigid solve may be immediately followed by
+        // another edit of the same tiles. Keep the union of the two sets.
+        // Ground samples and root support still update on each tick.
+        bool deferred;
+        internal void Prepare(bool deferContact)
         {
             MarkTiles();
+            deferred=deferContact && pending>0;
+            if (!deferred && pending>0) BakeContacts();
+        }
+
+        void BakeContacts()
+        {
+            deferred=false;
             for (int index=0;index<pending;index++)
             {
                 int tile=updates[index];
@@ -198,6 +209,13 @@ namespace EarthSandbox
         // A frame can advance several physics steps. Only the last shape is drawn.
         public void Upload()
         {
+            // A paused frame or a pick must see the displayed bed even
+            // when this frame ended between two rigid solves.
+            if (deferred)
+            {
+                BakeContacts();
+                Commit();
+            }
             for (int i = 0; i < dirty.Length; ++i)
             {
                 if (!dirty[i]) continue;

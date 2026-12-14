@@ -241,7 +241,11 @@ namespace EarthSandbox
             if (rainCells.Count>0) LandRain();
             if (weather.State.TargetRain>.001f || weather.State.ShowerTime>0 || weather.State.Rain>.01f)
                 lastRain=tick;
+            // Wood dries slowly and starts with climate-dependent moisture.
+            // Dry ground only needs the full cadence while precipitation
+            // is still in the air grid. Standing water is checked per cell.
             bool rained=tick-lastRain<60*130;
+            bool dry=tick-lastRain>Weather.Stride;
             for (int i=(int)(tick%30);i<world.Pieces.Count;i+=30)
             {
                 Piece p=world.Pieces[i];
@@ -278,7 +282,7 @@ namespace EarthSandbox
                 // A broad sheet of already molten rock changes temperature
                 // slowly. Keep its downhill transport on the original clock.
                 // Water and fresh heat inputs still force immediate exchange.
-                if (Active>2500 && !rained && c.Skipped<(Active>7200 ? 4 : 2) && c.Liquid>.01f &&
+                if (Active>2500 && dry && c.Skipped<(Active>7200 ? 4 : 2) && c.Liquid>.01f &&
                     c.Energy==0 && c.Heat.Temperature>1170 && c.Heat.Flame==0 &&
                     c.Steam==0 && c.Vapour==0 && basin.Water.Cells[id].Depth<=.019f &&
                     (tick/Groups+id)%(Active>7200 ? 5 : 3)!=0)
@@ -289,7 +293,7 @@ namespace EarthSandbox
                 // Mature, dry flames on broad sheets change over seconds.
                 // Keep edges, first ignition, incoming heat and wetting at
                 // full cadence. Offset neighbours in both dimensions.
-                if (Burning>=1350 && !rained && c.Skipped<2 && c.Liquid==0 &&
+                if (Burning>=1350 && dry && c.Skipped<2 && c.Liquid==0 &&
                     c.Heat.Flame>.71f && c.Heat.Fuel>.12f && c.Heat.Temperature>650 &&
                     c.Energy==0 && c.Steam==0 && c.Vapour==0 &&
                     basin.Water.Cells[id].Depth<=.019f && (tick/Groups+id+id/N)%3!=0)

@@ -238,11 +238,10 @@ namespace EarthSandbox
 
         internal void Include(EditRegion area) => dirty.Add(area);
 
-        internal void Prepare()
+        internal void Prepare(bool deferContact)
         {
-            if (dirty.Count==0) return;
-            tiles?.Prepare();
-            Revision++;
+            if (dirty.Count>0) Revision++;
+            tiles?.Prepare(deferContact);
         }
 
         public void Finish()
