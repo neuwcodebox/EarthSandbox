@@ -31,6 +31,34 @@ namespace EarthSandbox.Tests
             Assert.That(g.Volume()-before,Is.EqualTo(g.BoundaryVolume).Within(.001));
         }
 
+        [TestCase(19)]
+        [TestCase(45)]
+        public void ALongCrestCrossesTheShelfWithoutCollapsingToAStep(float height)
+        {
+            const float depth=15;
+            using var water=new WaterGrid(1,285,1) { SeaBoundary=true,Friction=.12f };
+            for (int k=0;k<285;k++) water.Fill(k,-depth,0);
+            double before=water.Volume();
+            var wave=new Surge { Entry=new float2(0,-Basin.Radius), Direction=new float2(0,1),
+                Height=height,Count=1,Period=9,Radius=300,Speed=15,Travel=-60 };
+            float jump=0,peak=0;
+            int near=0,far=0;
+            for (int t=1;t<=940;t++)
+            {
+                water.Step(Dt,new Swell { A=wave.At(t*Dt) });
+                if (near==0 && water.Surface(12)>height*.4f) near=t;
+                if (far==0 && water.Surface(105)>height*.4f) far=t;
+                peak=math.max(peak,water.Surface(105));
+                for (int i=10;i<115;i++)
+                    jump=math.max(jump,math.abs(water.Surface(i)-water.Surface(i+1)));
+            }
+            Assert.Greater(near,0);
+            Assert.Greater(far,near);
+            Assert.Greater(peak,height*.66f);
+            Assert.Less(jump,height*.085f,"An offshore face should span many cells");
+            Assert.That(water.Volume()-before,Is.EqualTo(water.BoundaryVolume).Within(.01));
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]
@@ -82,8 +110,11 @@ namespace EarthSandbox.Tests
             using var air=new Aeration(basin);
             var sea=basin.Water;
             var events=new Signals(basin,null);
-            // Same depth and speed at each centre. Compare both horizontal
-            // directions with a uniform current, a falling front and a trough.
+            // A steady 8 m/s current should transport existing foam without producing it.
+            int fast=Sample(-9,1,1.5f,1.5f,0);
+            for (int i=fast-1;i<=fast+1;i++)
+                sea.Cells[i]=new Column { Depth=1.5f,X=12 };
+            // Compare both horizontal directions with a falling front and a trough.
             int coast=Sample(0,Basin.Side,1.54f,1.11f,.62f);
             int channel=Sample(9,1,1.54f,1.11f,.62f);
             int flat=Sample(18,Basin.Side,1.5f,1.5f,0);
@@ -93,7 +124,7 @@ namespace EarthSandbox.Tests
             air.Step(3,events,0);
             Assert.Greater(air.Foam[coast],0);
             Assert.AreEqual(air.Foam[coast],air.Foam[channel],.00001f);
-            foreach (int k in new[] {flat,receding,hollow}) Assert.Zero(air.Foam[k]);
+            foreach (int k in new[] {flat,fast,receding,hollow}) Assert.Zero(air.Foam[k]);
             Assert.AreEqual(volume,sea.Volume());
 
             int Sample(int x,int axis,float behind,float ahead,float rise)

@@ -43,6 +43,10 @@ Shader "EarthSandbox/Inland and coastal water"
                 levels=lerp(centre.x,levels,wet);
                 float2 tilt=float2(levels.y+levels.w-levels.x-levels.z,
                     levels.z+levels.w-levels.x-levels.y)/(.001+4*span);
+                // Clamp sampling halves the derivative on a perimeter vertex.
+                // Use its one-sided slope and avoid false crest curvature.
+                float2 margin=_ESDomain.x-abs(p);
+                tilt*=1+step(margin,.001);
                 waveN=normalize(float3(-tilt.x,1,-tilt.y));
                 float fit=clamp(dot(levels,.25)-centre.x,-.62,.62);
                 float influence=smoothstep(.074,1.1,centre.y);
@@ -60,6 +64,7 @@ Shader "EarthSandbox/Inland and coastal water"
                     float2 n=WaterAt(p+float2(0,2)).xy,s=WaterAt(p-float2(0,2)).xy;
                     float4 valid=step(.052,float4(e.y,w.y,n.y,s.y));
                     float curvature=dot((h-float4(e.x,w.x,n.x,s.x))*valid,.25);
+                    curvature*=smoothstep(1,5,min(margin.x,margin.y));
                     h+=influence*clamp(.236*curvature,-.28,.34)*smoothstep(.038,.27,abs(curvature));
                     crestHeight=max(0,curvature);
                 }
@@ -85,18 +90,19 @@ Shader "EarthSandbox/Inland and coastal water"
             sincos(curves,offsets,rates);
             float warp=.00012*crossRay*crossRay+dot(float2(4,1.46),offsets);
             float t=(shape.z-dot(d,ray.zw)+warp)/shape.w;
-            float j=clamp(floor(t+.38),0,count-1);
+            float j=clamp(floor(t+.44),0,count-1);
             t-=j;
-            if (abs(crossRay)>=shape.y || t<-.38 || t>.62) return 0;
-            float span=t<0 ? .18 : .38;
-            float3 x=clamp(float3(t,t+.245,t-.46)/float3(span,.14,.18),-1,1);
+            if (abs(crossRay)>=shape.y || t<-.44 || t>.56) return 0;
+            float span=t<0 ? .285 : .35;
+            float3 x=clamp(float3(t,t+.302,t-.44)/float3(span,.138,.12),-1,1);
             float3 a=abs(x);
             float scale=j==0 ? (count>1 ? .82 : 1) : 1/(1+.23*(j-1));
             float3 weights=float3(1,-.19,-.16)*shape.x*scale*(.93+.07*cos(crossRay*.052))*(1-smoothstep(.48,1,abs(crossRay)/shape.y));
             float h=dot(weights,1-a*a*(3-2*a));
-            float slope=dot(weights,-6*x*(1-a)/float3(span,.14,.18))/shape.w;
+            float slope=dot(weights,-6*x*(1-a)/float3(span,.138,.12))/shape.w;
             float curve=.00024*crossRay+dot(float2(.156,.15038),rates);
-            float cap=smoothstep(.22,.82,slope)*(.42+.16*rates.x+.13*offsets.y);
+            float shoulder=smoothstep(.27,.82,slope)*smoothstep(.48,.93,h/max(.01,weights.x));
+            float cap=shoulder*(.44+.18*rates.x+.14*offsets.y);
             return float4(h,slope*(ray.zw-curve*side),cap);
         }
         float4 Train(float2 p)
@@ -349,26 +355,42 @@ Shader "EarthSandbox/Inland and coastal water"
                 [branch] if (_ESWakeCount>0 && !i.outer) wake=EntryRipples(p,waterNoise,column.y);
                 float agitation = max(surface.r,wake.z)+rolling*.28;
                 float dirt = SuspendedMineral(surface.g,column.y);
-                float spilling=smoothstep(.06,.93,i.crestHeight)*smoothstep(.72,3.47,speed+1-waveN.y);
+                float downFace=dot(column.zw,waveN.xz);
+                float spilling=smoothstep(.055,.63,i.crestHeight)*smoothstep(.45,2.28,downFace);
                 // Wind ripples ride on the surface, but only the moving,
                 // forward-leaning lip entrains air between the one-metre columns.
                 float bore=smoothstep(2.4,4.5,column.y)*smoothstep(.08,.35,1-waveN.y)
-                    *smoothstep(.18,1.04,dot(column.zw,waveN.xz))*smoothstep(.01,.48,i.crestHeight);
-                spilling=max(spilling,i.outer ? i.crestHeight : bore);
+                    *smoothstep(.32,1.78,downFace)*smoothstep(.064,.52,i.crestHeight);
+                float seam=smoothstep(0,7,abs(edge));
+                bore*=seam;
+                spilling=i.outer ? i.crestHeight : max(spilling*seam,bore);
+                agitation*=lerp(1,.27+.73*seam,smoothstep(2,8,column.y));
                 if(i.outer && spilling>0) spilling*=smoothstep(.19,.76,CloudNoise(p.xz*.018+t*.016,.48).x);
+                // Broad shoulders can shed short streaks well before a
+                // fully overturning breaker forms. Vary along the crest.
+                float fringe=smoothstep(.014,.091,i.crestHeight)*smoothstep(.28,1.14,downFace)
+                    *smoothstep(.032,.18,1-waveN.y);
+                if (!i.outer) spilling=max(spilling,.47*fringe);
                 float3 swirls=.5;
+                float laceMask=1;
                 float moving=smoothstep(.27,1.82,speed);
                 [branch] if (spilling+agitation+dirt+moving>.004)
                 {
                     swirls=FoamPattern(p.xz+.56*waterNoise,current,t);
                     turbulence=lerp(turbulence,swirls,moving*.58);
                     dirt*=lerp(.71,1.29,saturate(swirls.y+.54*swirls.x+.56*turbulence.z-.54));
-                    agitation=max(agitation,.72*spilling);
+                    // Break long parallel bands into patches carried by the flow.
+                    float2 patchUV=p.xz*.034+waterNoise*.24+t*.007;
+                    float patchStrength=CloudNoise(patchUV,.46).y+.23*(swirls.z-.5);
+                    laceMask=.14+.86*smoothstep(.36,.71,patchStrength);
+                    spilling*=laceMask;
+                    bore*=laceMask;
+                    agitation=max(agitation,.49*spilling);
                 }
                 float dx=length(ddx(p.xz)),dy=length(ddy(p.xz));
                 float footprint=max(.18*max(dx,dy),sqrt(dx*dy));
                 float2 ripple = Slopes(p.xz, t, column.zw, wind,footprint);
-                ripple+=moving*(swirls.xy-.5)*1.1;
+                ripple+=moving*(swirls.xy-.5)*.78;
                 if (rain>.005 && range < 75)
                 {
                     float2 raindrop = p.xz*3.9;
@@ -379,8 +401,8 @@ Shader "EarthSandbox/Inland and coastal water"
                     float delta = r2-age*.52;
                     ripple += rain*(1-age)*sin(delta*59)*exp(-abs(delta)*16)*dir/(r2+.06)*3;
                 }
-                float rough = (.024 + .104 * min(1.8,length(wind)) + min(.11,speed*.04)) / (1 + .014 * range);
-                ripple += waterNoise*.58 + 5.2*agitation*(turbulence.xz-.5);
+                float rough = (.028 + .093 * min(1.8,length(wind)) + min(.049,speed*.018)) / (1 + .012 * range);
+                ripple += waterNoise*.58 + 3.7*agitation*(turbulence.xz-.5);
                 if (rolling>.001)
                 {
                     float3 bubbles=CloudNoise(advected*1.19+t*.36+.28*turbulence.xy,.53);
@@ -426,10 +448,26 @@ Shader "EarthSandbox/Inland and coastal water"
                 float pool = smoothstep(.021,.135, column.y);
                 fresnel *= lerp(.34,1,pool) * smoothstep(.31,.75,n.y)*
                     lerp(1-.74*farReflection,1,smoothstep(-.132,.003,r.y));
-                float3 deep = lerp(float3(.011,.109,.119),float3(.004,.061,.085),saturate(column.y / 13));
-                deep *= lerp(.53,1.27,shadow);
+                // The sediment field integrates the whole column. In deep water
+                // most resuspended material is still close to the seabed.
+                // Keep it visible through a shallow sheet and from below.
+                float clearLayer=max(0,column.y-2.25);
+                float shelf=max(0,column.y-p.y-3);
+                dirt/=1+.048*clearLayer*clearLayer+.035*shelf*shelf;
+                dirt*=lerp(1,smoothstep(-4,24,-edge),smoothstep(3,9,shelf));
+                float3 deep = lerp(float3(.012,.126,.127),float3(.004,.062,.093),saturate(column.y / 13));
+                // Grazing light filters through the upper, tilted shoulder.
+                // Give that shoulder colour without painting the entire
+                // moving sheet with the white of a breaking crest.
+                float backlight=saturate(.46-.54*dot(v,_Sunward));
+                float shoulder=smoothstep(.016,.42,1-waveN.y)*pool;
+                float lift=shoulder*(.41+.59*backlight)*(.79+.42*swirls.x);
+                float lightSlope=saturate(.5+.5*dot(waveN.xz,_Sunward.xz));
+                deep*=lerp(.68,1.20,lightSlope);
+                deep+=float3(.003,.116,.098)*lift;
+                deep *= lerp(.53,1.21,shadow);
                 float dense=saturate(.16*swirls.z+.98*dirt);
-                float3 sediment=lerp(float3(.128,.151,.119),float3(.227,.139,.067),dense);
+                float3 sediment=lerp(float3(.076,.142,.118),float3(.195,.141,.084),dense);
                 deep = lerp(deep,sediment*(.45+.8*shadow),1-exp(-2.61*dirt));
                 float3 transmittance = exp(-(float3(.72,.37,.31)+4.2*dirt)*path);
                 float3 result = lerp(deep,through,transmittance);
@@ -454,32 +492,32 @@ Shader "EarthSandbox/Inland and coastal water"
                     float spec=pow(saturate(dot(r,lightDir)),.29*power);
                     result+=flash*(float3(.029,.061,.076)+float3(8.9,6.6,4.9)*spec);
                 }
-                float flow=speed;
-                float foam=pool*saturate(flow*.65-1.15)*smoothstep(.49,.84,turbulence.x);
-                float crest=saturate((1-waveN.y)*5)*smoothstep(1.32,6.58,flow);
+                // White patches require a breaking lip, entrained air or a wake.
+                // A smooth fast surface still refracts the darker water below.
+                float foam=0;
                 float2 broken=p.xz*.16+(turbulence.xz-.5)*.087-t*.023+moving*(swirls.xy-.5)*.18;
                 float rippleMask=CloudNoise(broken,.29).x;
                 float lace=CloudNoise(broken*3.7+.023*t,.53).z;
-                foam=max(foam,crest*smoothstep(.37,.75,.49*lace+.42*rippleMask+.28*turbulence.x));
+                float torn=smoothstep(.39,.76,.42*swirls.y+.36*rippleMask+.22*lace);
                 if (agitation>.002)
                 {
                     float fine = CloudNoise(advected*1.14+t*.062,.38).x;
                     float holes = .27*turbulence.x+.17*turbulence.z+.29*fine+.27*swirls.x;
                     float cell=CloudNoise((advected+.052*turbulence.xz)*3.24+.115*t,.34).x;
                     float eddy=CloudNoise(advected*.058+waterNoise*.39+t*.007,1.07).r;
-                    float white = smoothstep(.51,.94,.81*holes+.43*agitation+.16*(cell-.5)+.35*(eddy-.56));
-                    foam=max(foam,saturate(agitation*2.36)*pool*white*smoothstep(.12,.56,rippleMask+.29*(lace-.5)));
-                    float streaks=saturate(.65*swirls.x+.44*swirls.z+.77*(fine-.5));
-                    float breaking=spilling*smoothstep(.46,.97,streaks+.46*(lace-.65)+.16*spilling);
+                    float white = smoothstep(.53,.93,.86*holes+.31*agitation+.12*(cell-.5)+.48*(eddy-.52));
+                    foam=saturate(agitation*1.38)*pool*white*((.38+.62*torn)*laceMask);
+                    float streaks=saturate(.71*swirls.x+.45*swirls.z+.59*(fine-.5)+.21*(eddy-.5));
+                    float breaking=spilling*smoothstep(.36,.86,streaks+.32*(lace-.55)+.15*spilling);
                     float bubbles=smoothstep(.47,.99,holes+.42*wake.z+.46*(cell-.5)+.31*(rippleMask-.5));
                     float froth=bore*smoothstep(.23,.83,holes+.48*(swirls.z-.43)+.36*(rippleMask-.53));
-                    foam=max(foam,max(froth,max(breaking,wake.z*bubbles)));
-                    result = lerp(result,float3(.134,.324,.345)*(.41+.56*shadow),agitation*(.2+.28*swirls.y+.25*eddy));
+                    foam=max(foam,max(max(froth,breaking)*(.42+.58*torn),wake.z*bubbles));
+                    result = lerp(result,float3(.094,.274,.292)*(.42+.56*shadow),agitation*(.12+.23*swirls.y+.17*eddy));
                 }
                 // Broken foam still transmits light through the water below it.
                 float lightness=.56+.44*turbulence.x+.22*(rippleMask-.5)+.18*swirls.z;
                 float flecks=saturate(.63+.53*turbulence.x+.47*(swirls.y-.58));
-                result = lerp(result, float3(.63,.77,.79)*(.39+.63*shadow)*lightness,foam*flecks*.86);
+                result = lerp(result, float3(.59,.694,.708)*(.39+.61*shadow)*lightness,foam*flecks*.83);
                 result = lerp(result, lerp(float3(.68,.793,.902),float3(.33,.42,.51),_ESSky.y), 1 - exp(-range*(.00108+.0065*_ESSky.y)*(1-.52*smoothstep(120,590,_WorldSpaceCameraPos.y))));
                 result=AerialClouds(result,i.rws,i.pos.xy);
                 [branch] if (_WorldSpaceCameraPos.y>780)

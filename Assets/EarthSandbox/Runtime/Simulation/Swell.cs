@@ -12,6 +12,13 @@ namespace EarthSandbox
         public float4 Amplitude,Phase,Across,Along;
         float4 characteristic,sideways;
         public Surge A,B;
+        internal float LongHead => Surge.HeadFactor*max(A.Height,B.Height);
+
+        internal float CoastSpeed(float bed)
+        {
+            float depth=max(0,-bed);
+            return sqrt(9.81f*(depth+LongHead*saturate(depth*.25f)));
+        }
 
         public static Swell Offshore(Vector2 wind,float2 seed,float seconds,float angle=0)
         {

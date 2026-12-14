@@ -104,7 +104,7 @@ namespace EarthSandbox
                 var column=Cells[i];
                 float height=Offshore.Incident((x-.5f*(W-1))*Dx,z*Dx,nx,nz);
                 float old=column.Depth,load=column.Silt;
-                float response=math.min(1,Ratio*math.sqrt(-9.81f*floor));
+                float response=math.min(1,Ratio*Offshore.CoastSpeed(floor));
                 column.Depth=math.max(0,old+(height-(floor+old))*response);
                 if (column.Depth<old) column.Silt*=column.Depth/old;
                 total.x+=column.Depth-old;
@@ -135,7 +135,8 @@ namespace EarthSandbox
         internal JobHandle Schedule(float seconds,Swell incoming)
         {
             // Limit the wave Courant number on each axis. Large edits may require substeps.
-            int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * MaxDepth) / (.42f * Spacing)));
+            float head=incoming.LongHead;
+            int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * (MaxDepth+head)) / (.42f * Spacing)));
             var detect=new Detect
             {
                 Packed=Cells.Reinterpret<uint4>(),Wet=occupied,W=Width,Count=strips,Sea=SeaBoundary
@@ -144,7 +145,7 @@ namespace EarthSandbox
             {
                 Cells=Cells,Bed=Bed,Flux=flux,W=Width,H=Height,
                 Wet=occupied,Active=active,Count=strips,
-                Damping=Friction,Train=incoming.A.Active || incoming.B.Active,Dt=seconds/steps,Dx=Spacing
+                Damping=Friction,LongHead=head,Dt=seconds/steps,Dx=Spacing
             };
             var limit=new Limit
             {
@@ -248,21 +249,39 @@ namespace EarthSandbox
                 bool4 open=(da+db>0) & (h>1e-6f);
                 if (!math.any(open)) return 0;
                 h=math.max(1e-6f,h);
-                float4 drive=9.81f*(Dt/Dx)*h*(a-b);
+                float4 pressure=h,head=0;
                 float4 drag=Damping*(1+.08f*math.abs(q)/math.max(.0025f,h*h));
                 float4 bore=math.saturate((math.abs(a-b)-.045f*h)/(.32f*h));
                 // Preserve incoming long waves over the shelf but keep the
                 // regular friction and slope limiter in shallow wash.
-                if (Train)
+                if (LongHead>0)
                 {
+                    // A crest must not run twice as fast as its own foot.
+                    // Linearise pressure about still water over the shelf.
+                    // Restore free-surface acceleration and swash at land.
+                    float4 depth=-math.max(ba,bb);
+                    float4 offshore=math.smoothstep(.15f,5.5f,depth);
+                    float4 reference=math.max(0,depth)+LongHead;
+                    float4 runup=math.min(h,math.max(2.3f,reference));
+                    pressure=math.lerp(runup,reference,offshore);
                     float4 shelf=math.saturate((h-.6f)*.24f);
                     drag*=1-.87f*shelf;
-                    bore*=1-.48f*shelf;
+                    // Lose energy over the whole breaking region, not just at
+                    // its leading step. Braking that step alone piles water up.
+                    float4 bedDepth=math.max(0,depth);
+                    float4 excess=math.saturate((h-1.72f*bedDepth-1)/(7+.9f*bedDepth));
+                    drag+=(.087f+.21f*math.saturate((14-bedDepth)/11))*excess*excess;
+                    bore*=(1-.87f*shelf)*(1-.58f*offshore);
+                    // Incoming water retains some of its velocity head as
+                    // it enters a thin layer in front of the crest.
+                    head=LongHead*math.saturate((h-.35f)*.37f)*math.saturate((depth+1.5f)*.2f);
                 }
                 drag+=bore*math.sqrt(9.81f*h)/Dx;
+                float4 drive=9.81f*(Dt/Dx)*pressure*(a-b);
                 float4 flux=(q+drive)/(1+Dt*drag);
                 float4 donor=math.min(h,math.select(db,da,flux>0));
-                float4 limit=donor*math.min(.45f*Dx/Dt,math.lerp(2.12f,1.12f,math.saturate(donor-1.2f))*math.sqrt(9.81f*donor));
+                float4 kinetic=math.max(donor,head);
+                float4 limit=donor*math.min(.45f*Dx/Dt,math.lerp(2.12f,1.12f,math.saturate(donor-1.2f))*math.sqrt(9.81f*kinetic));
                 return math.select(0,math.clamp(flux,-limit,limit),open);
             }
 
@@ -300,7 +319,20 @@ namespace EarthSandbox
                 return sign*math.lerp(q,carry,blend);
             }
 
-            public bool Train;
+            public float LongHead;
+
+            // Disperse short, steepening fronts along their own axes.
+            // Only mix the previous face momentum. The same donor-limited
+            // flux still carries depth and silt out of one cell into the next.
+            void Spread(ref Column c,int i,int start,int end)
+            {
+                if (c.Depth<=.02f || Bed[i]<=-12) return;
+                float f=math.min(.21f,11*Dt)*math.saturate((Bed[i]+12)*.125f);
+                if (i>start && i+1<end)
+                    c.X+=f*(Cells[i-1].X+Cells[i+1].X-2*c.X);
+                if (i>=W && i+W<Cells.Length)
+                    c.Z+=f*(Cells[i-W].Z+Cells[i+W].Z-2*c.Z);
+            }
 
             float4 Floors(int i) => new float4(Bed[i],Bed[i+1],Bed[i+2],Bed[i+3]);
 
@@ -338,6 +370,13 @@ namespace EarthSandbox
                             float4 edge=new float4(ground.yzw,Bed[i+4]);
                             int n=i+W;
                             float4 above=new float4(Cells[n].Depth,Cells[n+1].Depth,Cells[n+2].Depth,Cells[n+3].Depth);
+                            if (LongHead>0 && math.any((ground> -12) & (depth>.02f)))
+                            {
+                                Spread(ref a,i,rowEnd-W,rowEnd);
+                                Spread(ref b,i+1,rowEnd-W,rowEnd);
+                                Spread(ref c,i+2,rowEnd-W,rowEnd);
+                                Spread(ref d,i+3,rowEnd-W,rowEnd);
+                            }
                             float4 u=Discharge(new float4(a.X,b.X,c.X,d.X),ground,depth,edge,across);
                             float4 v=Discharge(new float4(a.Z,b.Z,c.Z,d.Z),ground,depth,Floors(n),above);
                             if (math.any((depth+across>.012f) & (math.min(depth,across)<1.4f)))
@@ -354,6 +393,7 @@ namespace EarthSandbox
                     {
                         var c=Cells[i];
                         float floor=Bed[i];
+                        if (LongHead>0) Spread(ref c,i,rowEnd-W,rowEnd);
                         float u=i+1<rowEnd ? Discharge(c.X,floor,c.Depth,Bed[i+1],Cells[i+1].Depth).x : 0;
                         float v=z+1<H ? Discharge(c.Z,floor,c.Depth,Bed[i+W],Cells[i+W].Depth).x : 0;
                         if (i+1<rowEnd) u=Swash(i,true,floor,c.Depth,Bed[i+1],Cells[i+1].Depth,u);
@@ -399,7 +439,7 @@ namespace EarthSandbox
                             // part (including a disturbance from inside) can escape.
                             float xi=(x-.5f*(W-1))*Dx;
                             float floor=Bed[i];
-                            float q=(Offshore.Incident(xi)-(floor+c.Depth))*math.sqrt(math.max(0,-9.81f*floor));
+                            float q=(Offshore.Incident(xi)-(floor+c.Depth))*Offshore.CoastSpeed(floor);
                             SeaFlux[x]=q;
                             outflow-=math.min(0,q);
                         }

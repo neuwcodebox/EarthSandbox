@@ -85,12 +85,12 @@ namespace EarthSandbox
                 var c=cells[k];
                 if (c.Depth<.37f) continue;
                 float rise=cells[k-1].X+cells[k-n].Z-c.X-c.Z;
-                if (rise<.48f) continue;
+                if (rise<.48f || w.Surface.DrawFoam[k]<.055f) continue;
                 var p=new Vector3(x-r,c.Depth+bed[k],z-r);
                 if (Vector3.Dot(forward,p-eye)<0 || (p-eye).sqrMagnitude>520*520) continue;
                 var flow=new Vector3(c.X+cells[k-1].X,0,c.Z+cells[k-n].Z)*(.5f/c.Depth);
                 float shear=Min(1,flow.magnitude*.26f);
-                float intensity=Ease((rise-.48f)*.35f)*shear;
+                float intensity=Ease((rise-.48f)*.35f)*shear*Ease(w.Surface.DrawFoam[k]*1.25f);
                 if (intensity<.04f) continue;
                 float seed=Repeat(k*.02741f,1);
                 float age=Repeat(now*.86f+seed,1);

@@ -132,22 +132,24 @@ namespace EarthSandbox
                 int x=dx.x>=0 ? 1 : -1, z=dx.y>=0 ? N : -N;
                 float a=lerp(From[i],From[i+x],abs(dx.x));
                 float b=lerp(From[i+z],From[i+z+x],abs(dx.x));
-                float entrain=saturate(rate*.59f-.76f)*saturate((rate+.2f)/(1.31f+c.Depth));
+                // A fast but uniform current carries existing bubbles without
+                // creating more. Generate whitewater where the flow converges.
                 // A shallow advancing front folds air into the water as it
                 // slows. A standing sheet and a uniform current do not break.
                 float piling=Cells[i-1].X+Cells[i-N].Z-c.X-c.Z;
                 float froude=rate*rsqrt(9.81f*max(.08f,c.Depth));
+                float shallow=1-smoothstep(1.2f,4.6f,c.Depth);
                 float surf=smoothstep(.094f,.54f,piling)*smoothstep(.19f,.58f,froude);
-                surf*=smoothstep(.034f,.145f,c.Depth);
+                surf*=smoothstep(.034f,.145f,c.Depth)*shallow;
                 float front=Breaker(Cells,Bed,i,v,piling,out _,out _);
-                surf=max(surf,.91f*front);
+                surf=max(surf,front*lerp(.48f,.91f,shallow));
                 float spread=(From[i-N]+From[i+N]+From[i-1]+From[i+1])*.25f;
                 float fraction=lerp(lerp(a,b,abs(dx.y)),spread,.047f);
                 // Entrained air in deep, settling water clears faster than surf
                 // that is constantly renewed at a shallow breaking crest.
                 float deep=smoothstep(1.8f,6.3f,c.Depth);
-                float keep=.981f-.023f*deep*(1-.8f*front);
-                To[i]=min(1.38f,max(0,fraction*keep-.0012f)+entrain*.125f+surf*.28f);
+                float keep=.978f-.061f*deep*(1-.58f*front);
+                To[i]=min(1.18f,max(0,fraction*keep-.0012f)+surf*.21f);
             }
         }
 

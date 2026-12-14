@@ -11,6 +11,7 @@ namespace EarthSandbox
         public float2 Entry,Direction;
         public float Height,Radius,Period,Speed,Travel;
         public int Count;
+        internal const float HeadFactor=.22f;
         public float First => -Travel/Speed;
         public bool Active => Count>0 && Travel<Speed*Period*(Count-.25f)+Basin.Span*1.42f;
 
@@ -50,7 +51,9 @@ namespace EarthSandbox
             }
             if (score==float.MaxValue) return default;
             float height=clamp(a.Strength,.2f,45);
-            float speed=12+2.15f*sqrt(height);
+            // Match the shelf's long-wave celerity at the selected inlet.
+            int mouth=Basin.Cell(entry.x,entry.y);
+            float speed=sqrt(9.81f*(clamp(-bed[mouth],8,25)+HeadFactor*height));
             float period=clamp(a.Duration,7,30);
             // Start the entire oblique front offshore, including the wing
             // closest to a corner. Sample the perimeter only while aiming.
@@ -68,7 +71,7 @@ namespace EarthSandbox
                 float2 offset=point-entry;
                 float side=abs(offset.x*heading.y-offset.y*heading.x);
                 if (side<=width)
-                    travel=min(travel,dot(offset,heading)-.00012f*side*side-52-.38f*speed*period);
+                    travel=min(travel,dot(offset,heading)-.00012f*side*side-52-.44f*speed*period);
             }
             return new Surge { Entry=entry,Direction=heading,Height=height,Radius=width,
                 Speed=speed,Period=period,Count=clamp(a.Count,1,5),Travel=travel };
@@ -89,11 +92,11 @@ namespace EarthSandbox
             float across=dot(d,float2(-Direction.y,Direction.x));
             float warp=.00012f*across*across+4*sin(across*.039f)+1.46f*sin(across*.103f);
             float t=(Travel-dot(d,Direction)+warp)/(Speed*Period);
-            int j=clamp((int)floor(t+.38f),0,Count-1);
+            int j=clamp((int)floor(t+.44f),0,Count-1);
             t-=j;
-            if (abs(across)>=Radius || t<-.38f || t>.62f) return 0;
-            float pulse=1-smoothstep(0,1,abs(t)/(t<0 ? .18f : .38f));
-            pulse-=.19f*(1-smoothstep(0,.14f,abs(t+.245f)))+.16f*(1-smoothstep(0,.18f,abs(t-.46f)));
+            if (abs(across)>=Radius || t<-.44f || t>.56f) return 0;
+            float pulse=1-smoothstep(0,1,abs(t)/(t<0 ? .285f : .35f));
+            pulse-=.19f*(1-smoothstep(0,.138f,abs(t+.302f)))+.16f*(1-smoothstep(0,.12f,abs(t-.44f)));
             float scale=j==0 ? (Count>1 ? .82f : 1) : 1/(1+.23f*(j-1));
             return Height*scale*pulse*(.93f+.07f*cos(across*.052f))*(1-smoothstep(.48f,1,abs(across)/Radius));
         }
