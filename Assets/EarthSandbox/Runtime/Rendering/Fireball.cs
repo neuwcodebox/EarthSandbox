@@ -262,11 +262,34 @@ namespace EarthSandbox
                     if(wet) { span*=.38f; light*=.58f; }
                 }
             }
+            foreach (var strike in entry.Strikes)
+            {
+                float age=w.ScreenTime-strike.Time;
+                if (age<0 || age>8 || strike.At.y<strike.Surface-.04f) continue;
+                var head=new RisingHead(strike,age);
+                float glow=head.Mix*head.Heat*(1.45f+9.6f*Exp(-age*3.3f));
+                if (glow<=light) continue;
+                light=glow;
+                span=Max(8,strike.Radius*1.62f);
+                ray=head.Centre;
+            }
             // The directional light and its shadow map always belong to the sun.
             Radiance=light;
             Direction=sun;
             Shader.SetGlobalVector("_ESDirect",new Vector4(sun.x,sun.y,sun.z,light));
             Shader.SetGlobalVector("_ESFlash",new Vector4(ray.x,ray.y,ray.z,span*span));
+        }
+
+        // The quad carries a volume centre and radius. The fragment shader
+        // clips the view ray against both the cloud and the scene depth.
+        void Head(in RisingHead head)
+        {
+            int i=4*count++;
+            float a=head.Elapsed,r=head.Radius,f=head.Opacity;
+            points[i]=new Point(head.Centre,-1,-1,a,r,7,f);
+            points[i+1]=new Point(head.Centre,1,-1,a,r,7,f);
+            points[i+2]=new Point(head.Centre,1,1,a,r,7,f);
+            points[i+3]=new Point(head.Centre,-1,1,a,r,7,f);
         }
 
         public void Draw(Experiment w,bool prime)
@@ -342,6 +365,19 @@ namespace EarthSandbox
                 // Thousands of individual contact or ignition events can pass
                 // through the sound queue while the primary flash is still rising.
                 var strikes=w.Entry.Strikes;
+                // Bound volume tracing independently of the sprite budget.
+                // Other overlapping strikes retain their particle columns.
+                int volumes=0;
+                for(int i=strikes.Count-1;i>=0 && volumes<3 && count<Slots;i--)
+                {
+                    var e=strikes[i];
+                    float age=now-e.Time;
+                    if (age<0 || age>34 || e.At.y<e.Surface-.04f) continue;
+                    var head=new RisingHead(e,age);
+                    if (head.Opacity<.025f || Vector3.Dot(head.Centre-eye,gaze)<-1.4f*head.Radius) continue;
+                    Head(head);
+                    volumes++;
+                }
                 for (int i=0;i<strikes.Count;i++)
                 {
                     var e=strikes[i];
@@ -362,6 +398,7 @@ namespace EarthSandbox
                     float width=Min(size*(.42f+1.84f*Sqrt(1-Exp(-5.3f*t))),size*.14f+age*265);
                     float rise=Min(.052f+.73f*Sqrt(t),.32f*width/size);
                     float bright=Clamp01((Log10(e.Energy)-6)*.22f)*(1-SmoothStep(0,1,t));
+                    bright*=1-.78f*SmoothStep(0,1,size/130);
                     Flare(e.At+Vector3.up*(rise*size),width,bright,e.Sequence*.0037f,3,phase:t);
                 }
             }

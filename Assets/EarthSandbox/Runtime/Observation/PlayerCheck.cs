@@ -138,6 +138,8 @@ namespace EarthSandbox
                 case "islandVent":
                 case "ventDeep":
                 case "ventShore": yield return Checked(SubmarineTrial(scenario)); break;
+                case "radiance":
+                case "radianceMid": yield return Checked(RadianceTrial(scenario=="radianceMid")); break;
                 case "orbMax":
                 case "giant": yield return Checked(ExtremeTrial(scenario=="giant")); break;
                 case "eruption":

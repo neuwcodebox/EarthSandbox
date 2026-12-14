@@ -32,6 +32,50 @@ namespace EarthSandbox
             }
         }
 
+        IEnumerator RadianceTrial(bool middle)
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            var p=w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
+            p.y=b.Sample(p).Level;
+            var settings=game.Input.For(Tool.Blast);
+            var input=new Intervention(Tool.Blast,p,middle ? settings.Max*.6f : settings.Max,0);
+            game.Eye.SetView(p+new Vector3(-381,159,-401),p+Vector3.up*158,62);
+            Require(w.Actions.Submit(input),"Flash accepted");
+            while (w.Bursts.Fired==0 && w.Tick<120) game.AdvanceOne();
+            Require(w.Bursts.Fired==1,"Single flash");
+            int warm=0,far=0;
+            float peak=0;
+            for(int z=-240;z<=240;z+=8)
+            for(int x=-240;x<=240;x+=8)
+            {
+                var q=p+new Vector3(x,0,z);
+                if (!Basin.Contains(q.x,q.z) || b.Sample(q).Depth>.02f) continue;
+                float temp=w.Thermal.At(q).Temperature;
+                if (temp<420) continue;
+                warm++;
+                if (x*x+z*z>125*125) far++;
+                peak=Mathf.Max(temp,peak);
+            }
+            Note($"radiance warm={warm} distant={far} peak={peak:F0}");
+            Require(warm>0 && (middle || far>0),"Immediate surface heat");
+            long start=w.Tick;
+            foreach(int age in new[]{1,9,28,75,138,235,390,610,950,1050,1370,2020})
+            {
+                yield return Until(start+age);
+                yield return Shot($"Cloud{age}");
+                if (age==9 || age==390)
+                {
+                    game.View.Layer=1;
+                    yield return null;
+                    yield return Shot($"Heat{age}");
+                    game.View.Layer=0;
+                }
+                Note($"column age={age} fire={w.Thermal.Burning} lit={w.Thermal.LitPieces} active={w.Thermal.Active}");
+            }
+        }
+
         IEnumerator BurstTrial()
         {
             game.Clock.Pause(true);
@@ -43,6 +87,8 @@ namespace EarthSandbox
             Fit("Tool options","Tools");
             var sliders=Control("Tool options").GetComponentsInChildren<Slider>();
             Require(sliders.Length==3,"Blast controls");
+            Require(Hud.BurstLabel(1).EndsWith(" kg") && Hud.BurstLabel(Bursts.MaxSize*.5f).EndsWith(" t")
+                && Hud.BurstLabel(Bursts.MaxSize).EndsWith(" kt"),"Scale units");
             for (int i=0;i<3;i++)
             {
                 var bar=(RectTransform)sliders[i].transform;

@@ -66,7 +66,7 @@ namespace EarthSandbox
             const float dt=SimulationClock.StepSeconds;
             double end=world.Tick/(double)SimulationClock.Frequency;
             int open=cavities.Count;
-            while (strikes.Count>0 && end-strikes[0].Time>17) strikes.RemoveAt(0);
+            while (strikes.Count>0 && end-strikes[0].Time>34) strikes.RemoveAt(0);
             while (blooms.Count>0 && end-blooms[0].Time>34) blooms.RemoveAt(0);
             Path.Step(end);
             for (int i=0;i<Path.Changes.Count;i++)

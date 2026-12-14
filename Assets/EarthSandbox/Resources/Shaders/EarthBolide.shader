@@ -30,14 +30,80 @@ Shader "EarthSandbox/Entry wake"
             {
                 Varyings o;
                 o.relative=TransformObjectToWorld(p);
-                o.pos=TransformWorldToHClip(o.relative);
+                o.pos=layer.x>6.5 ? float4(uv.xy,UNITY_NEAR_CLIP_VALUE,1) : TransformWorldToHClip(o.relative);
                 o.uv=uv;
                 o.layer=layer;
                 return o;
             }
 
+            // One turbulent volume changes continuously from an incandescent
+            // sphere to an overturning cloud. The sample positions are world
+            // anchored so orbiting the camera reveals the far side.
+            float4 RisingVolume(Varyings i)
+            {
+                float2 uv=i.pos.xy*_ScreenSize.zw;
+                float3 ray=normalize(ComputeWorldSpacePosition(uv,UNITY_NEAR_CLIP_VALUE,UNITY_MATRIX_I_VP));
+                float radius=max(.1,i.uv.w);
+                float age=i.uv.z;
+                float fold=smoothstep(.15,1.48,age);
+                float hot=1-smoothstep(.03,1.26,age);
+                float3 origin=-i.relative/radius;
+                float along=-dot(origin,ray);
+                float3 mid=origin+along*ray;
+                float disc=1.97-dot(mid,mid);
+                if (disc<=0 || along< -1.41) return 0;
+                float halfChord=sqrt(disc);
+                float a=max(0,along-halfChord);
+                float depth=LinearEyeDepth(SampleCameraDepth(uv),_ZBufferParams);
+                float b=min(along+halfChord,depth/(radius*max(.001,-TransformWorldToViewDir(ray).z)));
+                if (b<=a) return 0;
+                float tick=(b-a)/18;
+                float3 sun=_ESDirect.xyz;
+                float3 sum=0;
+                float trans=1;
+                float turn=age/(1+.34*age);
+                float jitter=frac(52.982*frac(dot(floor(i.pos.xy),float2(.06711056,.00583715))));
+                [loop] for(int j=0;j<18;j++)
+                {
+                    float3 p=origin+ray*(a+(j+.28+.44*jitter)*tick);
+                    float radial=length(p.xz);
+                    float2 section=float2(radial-.61,p.y+.07);
+                    float ring=length(section*float2(.84,1))-.40;
+                    float crown=length(float3(p.xz*.67,p.y-.136))-.4;
+                    float shape=lerp(length(p)-.88,min(ring,crown),fold);
+                    if (shape>.34) continue;
+                    // Draw hot material up the middle and roll it over the lip.
+                    float3 q=p;
+                    q.y-=turn*(.36-.52*radial);
+                    q.xz*=1-.47*turn*p.y;
+                    q=q*.34+float3(.27,.51,.13);
+                    float3 w=_ESBillows.SampleLevel(sampler_ESFractus,q,.2).rgb;
+                    float3 v=_ESBillows.SampleLevel(sampler_ESFractus,q*3.24+w*.37,.41).rgb;
+                    float3 f=_ESBillows.SampleLevel(sampler_ESFractus,q*9.14+v*.38,.7).rgb;
+                    float noise=.54*w.x+.27*v.g+.19*f.z;
+                    float border=shape+(.53-noise)*(.41+.69*fold);
+                    float density=smoothstep(-.12,.14,-border);
+                    float alpha=1-exp2(-density*tick*11);
+                    float3 normal=normalize(p+1.47*(w-.5)+.92*(v-.5)+.5*(f-.5));
+                    float shine=saturate(.46+.54*dot(sun,normal)+.41*p.y);
+                    float cloud=.35+.74*noise+.24*f.r;
+                    float3 smoke=lerp(float3(.066,.049,.045),float3(.84,.78,.68),shine*shine)*cloud;
+                    float t=saturate(hot+1.14*(noise-.5)+.45*(f.g-.5)-.39*border-.14*radial);
+                    float3 ember=lerp(float3(1.29,.079,.002),float3(4.8,1.36,.12),smoothstep(.27,.76,t));
+                    ember=lerp(ember,float3(9,7.62,4.92),smoothstep(.86,1.21,t+.48*exp2(-age*19)));
+                    float3 emission=ember*hot*smoothstep(.13,.84,t)*(.23+.85*v.z);
+                    emission*=lerp(float3(1,1,1),float3(1,.43,.17),smoothstep(.08,.53,age));
+                    sum+=trans*alpha*(emission+smoke*(1-.76*hot));
+                    trans*=1-alpha;
+                    if(trans<.025) break;
+                }
+                float opacity=i.layer.y*(_ESLayers.x>.5 ? .012 : 1)*lerp(1,.12,_ESView.y);
+                return float4(sum*opacity,(1-trans)*opacity);
+            }
+
             float4 Light(Varyings i) : SV_Target
             {
+                [branch] if(i.layer.x>6.5) return RisingVolume(i);
                 float3 p=GetAbsolutePositionWS(i.relative);
                 float2 uv=i.uv.xy;
                 float age=i.uv.z;

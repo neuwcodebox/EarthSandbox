@@ -104,10 +104,18 @@ float2 BasinUV(float2 p)
     return p / (_ESDomain.y+1) + .5;
 }
 
+Texture2D<float> _ESFilmHeat;
+float _ESFilmFade;
 float4 HeatAt(float2 p)
 {
     float4 state=_ESHeat.SampleLevel(sampler_ESHeat,BasinUV(p),0);
     state.x+=max(0,state.x-125.0/255.0)*(.139/.0866-1);
+    [branch] if (_ESFilmFade>0)
+    {
+        float2 uv=p/(_ESDomain.y+4)+.5;
+        float film=_ESFilmHeat.SampleLevel(sampler_ESHeat,uv,0);
+        state.x=max(state.x,film*_ESFilmFade/1834.53);
+    }
     return state;
 }
 

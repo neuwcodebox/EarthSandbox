@@ -67,6 +67,7 @@ namespace EarthSandbox
         {
             if (smoke.IsCreated) smoke.Dispose();
             Object.Destroy(state);
+            if (skinHeat) Object.Destroy(skinHeat);
         }
 
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
@@ -89,10 +90,10 @@ namespace EarthSandbox
         {
             int i=Basin.Cell(point.x,point.z);
             var c=ground[i];
-            if (c.Heat.Temperature>0) return c.Heat;
-            // One temperature per cell, including before its first heat input.
-            // A surface pick and a gauge at the bed must read the same column.
-            return Initial(i,Position(i));
+            var result=c.Heat.Temperature>0 ? c.Heat : Initial(i,Position(i));
+            if (skinHeat && world.Seconds-lastFlash<45)
+                result.Temperature=Max(result.Temperature,273+Film(point)*Cooling);
+            return result;
         }
 
         HeatState Initial(int i,Vector3 point)
@@ -141,6 +142,7 @@ namespace EarthSandbox
             if (target!=null && !target.Removed) Receive(target,point,amount,radius);
             Neighbours(point,radius,amount,target);
             Surface(point,radius,amount);
+            if (amount<0) ChillFilm(point,radius,amount);
         }
 
         // Large cuts expose hot rock as each stratum opens. Only heat
@@ -150,6 +152,7 @@ namespace EarthSandbox
         {
             Neighbours(point,radius,amount,null);
             Surface(point,radius,amount,opening:cut>50 ? cut : 0);
+            Irradiate(point,radius,amount);
         }
 
         void Surface(Vector3 point,float radius,float amount,float source=0,float opening=0)
@@ -454,6 +457,14 @@ namespace EarthSandbox
                 changed=false;
             }
             Shader.SetGlobalTexture("_ESHeat",state);
+            float fade=skinHeat && world.Seconds-lastFlash<45 ? Cooling : 0;
+            if (fade>0)
+            {
+                if (filmDirty) skinHeat.Apply(false,false);
+                filmDirty=false;
+                Shader.SetGlobalTexture("_ESFilmHeat",skinHeat);
+            }
+            Shader.SetGlobalFloat("_ESFilmFade",fade);
         }
     }
 }
