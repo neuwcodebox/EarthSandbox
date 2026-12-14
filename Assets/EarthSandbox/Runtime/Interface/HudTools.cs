@@ -37,7 +37,7 @@ namespace EarthSandbox
             "냉각할 재료를 고르세요   ·   X 중지",
             "드래그한 쪽이 솟고 반대쪽이 내려갑니다",
             "드래그로 진입 방향 설정",
-            "원은 섬광 크기   ·   음수는 물속 깊이",
+            "클릭으로 한 지점에, 드래그로 여러 지점에",
             "클릭 자동 조준 · 드래그로 진행 방향 지정",
             "비탈의 지반 약화 · 평지는 유지",
             "이동 경로를 드래그 · 클릭하면 제자리",
@@ -82,6 +82,17 @@ namespace EarthSandbox
             telemetry.lineSpacing=4;
         }
 
+        // Presentation only. The sandbox still consumes its original
+        // unitless art slider and never reads a physical yield.
+        internal static string BurstLabel(float value)
+        {
+            float scale=8*Mathf.InverseLerp(1,Bursts.MaxSize,value);
+            int unit=Mathf.FloorToInt(scale/3);
+            float number=Mathf.Pow(10,scale-3*unit);
+            string suffix=unit==0 ? "kg" : unit==1 ? "t" : "kt";
+            return number>=10 ? $"{number:0} {suffix}" : $"{number:0.0} {suffix}";
+        }
+
         void Configure()
         {
             var m=game.Input;
@@ -109,8 +120,7 @@ namespace EarthSandbox
             }
             else if (kind==Tool.Blast)
             {
-                parameters[n++].Bind("섬광 반경","m",s.Min,s.Max,s.Radius,v=>s.Radius=v,true,
-                    v=>$"약 {Bursts.Width(v):0.0} m");
+                parameters[n++].Bind("규모 · TNT","",s.Min,s.Max,s.Radius,v=>s.Radius=v,true,BurstLabel);
                 parameters[n++].Bind("폭발 위치","m",s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v,true,
                     v=>v<0 ? $"수중 {-v:0} m" : v==0 ? "지면 · 수면" : $"상공 {v:0} m");
                 parameters[n++].Bind("개수","개",1,Bursts.MaxCount,s.Count,v=>s.Count=(int)v,true);

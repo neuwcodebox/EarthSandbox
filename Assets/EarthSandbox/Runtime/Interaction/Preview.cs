@@ -214,16 +214,16 @@ namespace EarthSandbox
                     var at=Bursts.Site(a,j);
                     var centre=Bursts.Position(b,at,a.Strength);
                     at.y=b.Sample(at).Level;
-                    float size=Bursts.Width(a.Radius);
                     tint=centre.y<at.y-.04f ? new Color(.14f,.91f,1) : new Color(1,.47f,.12f);
-                    Circle(b,at,Mathf.Abs(centre.y-at.y)>.04f ? Mathf.Min(1.7f,size*.17f) : size,0,true,true,.68f);
+                    float marker=Mathf.Clamp(scale*Vector3.Distance(centre,eye)*30,.18f,7);
+                    Circle(b,at,marker,0,true,true,.76f);
                     if (Mathf.Abs(centre.y-at.y)>.04f)
                     {
                         for (int n=0;n<10;n++)
                             Line(Vector3.Lerp(at,centre,.1f*n),Vector3.Lerp(at,centre,.1f*n+.058f),1.7f,.83f);
-                        Circle(b,centre,size,0,false,false,.96f);
+                        Circle(b,centre,marker,0,false,false,.96f);
                     }
-                    Arrow(centre+Vector3.up*(4+size*.32f),centre);
+                    Arrow(centre+Vector3.up*(marker*2.8f),centre);
                     if (j>0) Line(last,centre,1.4f,.61f);
                     last=centre;
                 }
