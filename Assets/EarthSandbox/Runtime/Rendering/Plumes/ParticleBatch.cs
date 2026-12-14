@@ -11,7 +11,7 @@ namespace EarthSandbox
     [BurstCompile(CompileSynchronously=true)]
     internal partial struct ParticleBatch : IJob
     {
-        internal enum Medium { Droplet, Bubble, Spray, Dust, Silt, Chip, Sheet, Cavity, Smoke, Ember, Fire, Steam, Trail, Shard, Spark, Runoff, Breaker, Billow }
+        internal enum Medium { Droplet, Bubble, Spray, Dust, Silt, Chip, Sheet, Cavity, Smoke, Ember, Fire, Steam, Trail, Shard, Spark, Runoff, Breaker, Billow, Funnel, Spatter }
         internal const int Capacity=14500;
         internal const float Gravity=9.81f;
 

@@ -169,6 +169,43 @@ Shader "EarthSandbox/Suspended material"
                     result=lerp(float3(1.42,.049,.004),float3(3.57,.439,.013),filament);
                     result+=float3(2.75,1.12,.104)*core;
                 }
+                else if (medium==19)
+                {
+                    clip(1-r);
+                    float3 q=float3(st*.39,phase*1.64+_ESView.x*.41);
+                    float3 big=_ESBillows.SampleLevel(sampler_ESFractus,q,.54).rgb;
+                    float3 fleck=_ESBillows.SampleLevel(sampler_ESFractus,q*3.1+big*.41,.7).rgb;
+                    float crust=.53*big.r+.34*fleck.b+.13*fleck.g;
+                    float h=1-r+.89*(crust-.51);
+                    float heat=smoothstep(.25,.91,crust+.29*h-.18*phase);
+                    result=lerp(float3(.071,.019,.012),float3(2.61,.157,.004),smoothstep(.04,.42,heat));
+                    result+=float3(3.8,1.32,.084)*heat*heat;
+                    alpha*=smoothstep(.04,.32,h)*saturate((1-r)*6);
+                }
+                else if (medium==18)
+                {
+                    // Periodic cylindrical coordinates keep the rotating seam
+                    // closed on both wind-sheared layers of the funnel.
+                    float a=st.x*6.2831853-phase+st.y*10;
+                    float2 around=float2(cos(a),sin(a));
+                    float3 q=float3(around*.39,st.y*1.96-_ESView.x*.14);
+                    float3 n=_ESBillows.SampleLevel(sampler_ESFractus,q,.6).rgb;
+                    float3 fine=_ESBillows.SampleLevel(sampler_ESFractus,3.9*q+.46*n,.9).rgb;
+                    float streak=.54*n.r+.19*n.b+.27*fine.g;
+                    float density=smoothstep(.21,.63,streak);
+                    // Integrate the edge over the chord of the funnel. A
+                    // face normal would show each individual polygon.
+                    float2 radial=float2(cos(st.x*6.2831853),sin(st.x*6.2831853));
+                    float chord=abs(dot(v.xz,radial))+.39*abs(v.y);
+                    float fringe=chord+.31*(fine.r-.48)+.53*(n.b-.51);
+                    float view=smoothstep(.24,.92,fringe);
+                    float wrap=saturate(.48+.45*dot(float3(cos(st.x*6.2831853),.1,sin(st.x*6.2831853)),_Sunward)
+                        +.31*(fine.r-.5));
+                    result*=float3(.18,.22,.26)+(.24+.84*wrap)*light+ambient*.32;
+                    result*=.25+.43*density+.21*fine.r;
+                    alpha*=smoothstep(0,.105,st.y)*(1-smoothstep(.81,1,st.y))*saturate(gap*.26)
+                        *view*(.34+.84*density);
+                }
                 else if (medium==17)
                 {
                     // Shaded, rolling dust and soot. Sample a deformed hemisphere
@@ -347,7 +384,7 @@ Shader "EarthSandbox/Suspended material"
                     result=InWater(result*float3(.69,.92,1),i.rws,0);
                     alpha*=saturate(z*4);
                 }
-                else result=lerp(result,float3(.43,.56,.71),1-exp(-length(i.rws)*(.0013+.006*_ESSky.y)));
+                else result=lerp(result,float3(.43,.56,.71),1-exp(-length(i.rws)*(medium==18 ? .00048 : .0013+.006*_ESSky.y)));
                 return float4(result,saturate(alpha)*(_ESLayers.x>.5 ? .12 : 1));
             }
             ENDHLSL

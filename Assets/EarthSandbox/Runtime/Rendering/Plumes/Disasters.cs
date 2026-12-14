@@ -11,6 +11,46 @@ namespace EarthSandbox
         void Fountain(Experiment w)
         {
             var source=w.Thermal;
+            // Only the coarse packets hold volume. Smaller incandescent
+            // fragments reveal their motion and break up on the same impact.
+            foreach (var c in source.Flight)
+            {
+                float age=w.ScreenTime-c.Born;
+                if (age<0 || Limited) continue;
+                var p=c.At(age);
+                var velocity=c.Velocity-Vector3.up*(age*9.81f);
+                float size=.13f+.64f*Pow(c.Volume,.333f);
+                batch.Streak(Medium.Spatter,p,velocity,size,new Color32(255,165,55,255),c.Seed,.021f);
+                for(int j=0;j<3;j++)
+                {
+                    var q=p+Direction(j*2.094f+c.Seed*19)*(size*(1.1f+j*.56f));
+                    q.y+=size*Sin(c.Seed*34+j*5)*2;
+                    batch.Streak(Medium.Ember,q,velocity,size*.21f,new Color32(255,87,27,245),c.Seed,.013f);
+                }
+            }
+            for (int i=0;i<Min(source.Spatter.Length,source.Impacts) && !Limited;i++)
+            {
+                var hit=source.Spatter[i];
+                float age=w.ScreenTime-hit.Time;
+                if (age<0 || age>1.24f) continue;
+                float size=Pow(hit.Volume,.333f);
+                if (hit.Wet)
+                {
+                    var p=hit.Point+Vector3.up*(age*3.4f);
+                    batch.Cloud(Medium.Steam,p,(age*4+1)*size,Alpha(Color.white,Ease(1-age)),hit.Seed);
+                    continue;
+                }
+                for (int j=0;j<8;j++)
+                {
+                    float seed=Repeat(hit.Seed+.38196f*j,1);
+                    var v=Direction(j*2.4f+hit.Seed*39)*(1.6f+3*seed)+Vector3.up*(2+4*seed);
+                    v+=Vector3.ProjectOnPlane(hit.Velocity,Vector3.up)*.56f;
+                    var p=hit.Point+v*age-Vector3.up*(age*age*4.905f);
+                    if (p.y<w.Basin.Height(p.x,p.z)) continue;
+                    batch.Streak(Medium.Ember,p,v-Vector3.up*(9.81f*age),size*(.055f+.15f*seed),
+                        Alpha(new Color32(255,124,45,255),Ease(1.42f-age*1.34f)),seed,.034f);
+                }
+            }
             float time=w.ScreenTime-source.Opened,span=source.Closed-source.Opened;
             if (time<=0 || time>span+20 || source.Rate<=0) return;
             var rng=Unity.Mathematics.Random.CreateFromIndex((uint)Basin.Cell(source.Vent.x,source.Vent.z));
@@ -18,41 +58,33 @@ namespace EarthSandbox
             float width=source.Width,scale=Clamp(Pow(source.Rate/48,.33f),.38f,1.9f);
             var lake=w.Basin.Sample(source.Vent);
             bool wet=lake.Depth>.25f;
-            // A dense ascending core breaks into slower ballistic clots.
             float top=Sqrt(19.62f*source.Jet);
-            for (int i=0;i<158 && !Limited;i++)
+            // Connected incandescent jets, widening and fragmenting on ascent.
+            for (int i=0;i<270 && !wet && !Limited;i++)
             {
-                float seed=Repeat(i*.74939f,1);
-                float age=Repeat(time+seed*top*.063f,top*.063f);
-                if (age>time || time-age>span) continue;
-                float u=age/(top*.063f);
-                var side=Direction(i*2.4f);
-                float pulse=.72f+.16f*Repeat(i*.377f,1)+.05f*Sin((time-age)*4);
-                var p=source.Vent+side*width*(.1f+.34f*Repeat(i*.351f,1)+u*.32f)+wind*(age*.16f);
-                p.y+=age*(top*pulse-4.905f*age);
-                var tint=Color32.Lerp(new Color32(255,201,67,240),new Color32(255,66,14,200),u);
-                batch.Streak(Medium.Ember,p,Vector3.up*top,scale*(1.13f+seed)*Ease((1-u)*2),
-                    Alpha(tint,Ease((1-u)*2)),seed,.094f);
-            }
-            for (int i=0;i<440 && !Limited;i++)
-            {
-                float seed=rng.NextFloat();
-                float rise=Sqrt(19.62f*source.Jet)*(.36f+seed*.64f);
-                float flight=rise/4.905f;
-                float age=Repeat(time+rng.NextFloat()*flight,flight);
-                float birth=time-age;
-                var sample=rng.NextFloat4();
+                float seed=rng.NextFloat(),life=top*.113f;
+                float age=Repeat(time+seed*life,life),birth=time-age;
                 if (birth<0 || birth>=span) continue;
-                float angle=sample.x*6.283f;
-                var radial=Direction(angle);
-                float pulse=.87f+.08f*Sin(4*birth)+.05f*Sin(1.85f*birth);
-                var motion=radial*(rise*Lerp(.018f,.18f,sample.y))+.27f*wind;
-                var p=source.Vent+radial*(width*sample.z*.69f)+motion*age;
-                p.y+=pulse*age*(rise-4.905f*age);
-                float f=age/flight;
-                var tint=Color32.Lerp(new Color32(255,211,83,255),new Color32(244,50,6,210),Min(1,f*1.46f));
-                batch.Streak(Medium.Ember,p,motion+Vector3.up*(pulse*(rise-age*9.81f)),
-                    scale*(.24f+sample.w*1.09f)*(1-.66f*f),tint,seed,.058f);
+                float u=age/life,pulse=Thermal.Pulse(birth);
+                float launch=top*(.54f+.46f*pulse)*(.82f+.18f*rng.NextFloat());
+                var side=Direction(i*2.4f+Sin(birth*3)*.43f);
+                float cone=width*(.09f+.42f*rng.NextFloat())+age*(.24f+1.44f*rng.NextFloat());
+                var p=source.Vent+side*cone+wind*(age*.12f);
+                p.y+=age*(launch-4.905f*age);
+                float size=Min(6,width*.236f+scale*.92f)*(.76f+seed*.55f)*(1-u*.64f);
+                var v=Vector3.up*(launch-9.81f*age)+side*1.23f;
+                batch.Streak(Medium.Spatter,p,v,size,
+                    Alpha(new Color32(255,139,52,255),Ease((1-u)*3)),seed,.054f);
+            }
+            // Fine, cooler tephra rises with gas instead of falling as lava.
+            for(int i=0;i<158 && !Limited;i++)
+            {
+                float seed=rng.NextFloat(),age=Repeat(time+seed*13,13);
+                if (age>time || time-age>span) continue;
+                var p=source.Vent+wind*(age*.74f)+Direction(i*2.4f)*(width*.72f+age*2);
+                p.y+=age*(.45f*top+3)*(1-age*.052f);
+                batch.Streak(Medium.Chip,p,wind,scale*(.12f+.38f*seed),
+                    Alpha(new Color32(49,42,39,255),Ease((13-age)*.36f)),seed);
             }
             rng=Unity.Mathematics.Random.CreateFromIndex(122);
             for (int i=0;i<96 && !Limited;i++)
@@ -63,10 +95,10 @@ namespace EarthSandbox
                 if (birth<0 || birth>=span) continue;
                 float size=(width*1.53f+age*3.97f)*(.75f+.64f*Repeat(i*.619f,1));
                 var p=source.Vent+wind*(age*.83f)+Direction(i*2.4f)*size*.55f;
-                p.y=lake.Level+age*(6+.98f*Sqrt(source.Jet))*(.83f+.36f*seed);
-                var tint=wet ? new Color32(219,225,216,238) : new Color32(88,76,70,246);
-                batch.Cloud(wet ? Medium.Steam : Medium.Dust,p,size,
-                    Alpha(tint,.81f*Ease(age*.54f)*Ease((20-age)*.14f)),seed);
+                p.y=lake.Level+age*(5+1.28f*Sqrt(source.Jet))*(.83f+.36f*seed);
+                var tint=wet ? new Color32(219,225,216,238) : new Color32(111,97,89,246);
+                batch.Cloud(wet ? Medium.Steam : Medium.Billow,p,size,
+                    Alpha(tint,.32f*Ease(age*.27f)*Ease((20-age)*.14f)),seed);
             }
         }
 
@@ -113,11 +145,11 @@ namespace EarthSandbox
                 if (t<0 || t>6 || puff.Wet!=submerged) continue;
                 float f=t/6;
                 var centre=puff.Point+puff.Drift*(t/(1+t*.53f))+Vector3.up*(t*(1.4f+.2f*puff.Width));
-                float size=puff.Width*(.77f+1.24f*Sqrt(f));
+                float size=puff.Width*(.61f+1.04f*Sqrt(f));
                 if (Vector3.Dot(centre-eye,forward)<-size || (centre-eye).sqrMagnitude<size*size*.23f) continue;
                 var colour=puff.Wet ? new Color32(146,112,78,255) : new Color32(167,131,95,255);
                 batch.Cloud(puff.Wet ? Medium.Silt : Medium.Dust,centre,size,
-                    Alpha(colour,.69f*Ease(1-f)*Ease(t*6)),puff.Seed);
+                    Alpha(colour,(puff.Wet ? .58f : .205f)*Ease(1-f)*Ease(t*6)),puff.Seed);
             }
             if (submerged) return;
             Fountain(w);
@@ -138,54 +170,97 @@ namespace EarthSandbox
                 }
             }
 
-            var state=w.Weather.State;
-            if (state.Rotation<=0 || Limited) return;
-            var basePoint=new Vector3(state.Eye.x,0,state.Eye.y);
-            basePoint.y=w.Basin.Sample(basePoint).Level;
-            bool wet=w.Basin.Sample(basePoint).Depth>.18f;
-            float radius=state.Core;
-            float power=state.Rotation/state.Spin;
-            float high=Min(400,134+radius*3.1f);
-            var drift=new Vector3(state.Background.x,0,state.Background.y)*1.6f
-                -new Vector3(state.Track.x,0,state.Track.y)*2.1f;
-            float phase=time*Min(3,state.Spin/radius);
-            var random=Unity.Mathematics.Random.CreateFromIndex((uint)w.Basin.Shape.Options.Seed);
-            // The condensation funnel broadens into a rotating cloud base.
-            for (int i=0;i<64 && !Limited;i++)
+            Funnel(w,time);
+        }
+
+        void Funnel(Experiment w,float time)
+        {
+            var weather=w.Weather;
+            var s=weather.State;
+            float power=s.Rotation;
+            if (power>0 && !Limited)
             {
-                float seed=random.NextFloat();
-                float a=i*2.4f+phase*.1f;
-                var p=basePoint+drift+Vector3.up*(high+radius*random.NextFloat(-.33f,.7f))
-                    +Direction(a)*(seed*radius*4.8f);
-                float size=Max(19,radius)*(1.56f+seed);
-                batch.Quad(Medium.Dust,p,right*size*1.88f,up*size*.63f,
-                    Alpha(new Color32(99,112,124,255),power*(.63f-.37f*seed)),seed);
-            }
-            for (int i=0;i<340 && !Limited;i++)
-            {
-                bool debris=i>=180;
-                float seed=random.NextFloat();
-                float u=Repeat(seed+time*(debris ? .31f : .064f),1);
-                float h=debris ? u*.19f : u;
-                float theta=random.NextFloat(0,6.283f)+phase*(debris ? 1 : .68f)-h*8;
-                float size=radius*(.32f+.34f*h+1.35f*h*h);
-                float distance=debris ? radius*random.NextFloat(.5f,1.37f)*(1+u) : size*random.NextFloat(.17f,.86f);
-                Vector3 p=basePoint+Vector3.up*(h*high)+drift*h+Direction(theta)*distance;
-                p+=Direction(h*9+time*.47f)*radius*(h*.35f);
-                float fade=power*Ease((1-u)*5)*Ease(u*18+.16f);
-                if (debris && (i&1)==0)
+                var foot=new Vector3(s.Eye.x,0,s.Eye.y);
+                foot.y=w.Basin.Sample(foot).Level;
+                float r=s.Core,top=Min(391,125+r*3.2f);
+                float growth=power/s.Spin,phase=time*Min(3.4f,s.Spin/r);
+                var drift=new Vector3(s.Background.x,0,s.Background.y)*2.6f-new Vector3(s.Track.x,0,s.Track.y)*2;
+                Vector3 Axis(float h) => foot+Vector3.up*(h*top)+drift*h+
+                    Direction(h*7+time*.57f)*(r*h*.29f)+Direction(time*.88f+h*13)*(r*h*(1-h)*.26f);
+                float Width(float h) => (2+r*(.34f+.24f*h+1.09f*h*h*h))*(.56f+.44f*growth);
+                // Join a ragged cloud base to two nested, sheared curtains.
+                var random=Unity.Mathematics.Random.CreateFromIndex((uint)w.Basin.Shape.Options.Seed);
+                for(int i=0;i<42 && !Limited;i++)
                 {
-                    var velocity=Direction(theta+1.57f)*state.Rotation;
-                    batch.Streak(Medium.Chip,p,velocity,Min(.52f,.085f+seed*.016f*radius),
-                        Alpha(new Color32(73,61,38,255),fade),seed);
-                    continue;
+                    float seed=random.NextFloat(),size=Width(1)*(.68f+seed*.39f);
+                    var p=Axis(1)+Direction(i*2.4f+phase*.096f)*(size*1.96f*seed);
+                    p.y+=size*random.NextFloat(-.11f,.3f);
+                    batch.Quad(Medium.Billow,p,right*size,up*(size*.42f),
+                        Alpha(new Color32(113,126,138,255),growth*(.66f-.4f*seed)),seed);
                 }
-                Color32 tint=debris ? wet ? new Color32(203,221,217,255) : new Color32(150,119,84,255)
-                    : new Color32(96,108,117,255);
-                float width=debris ? radius*(.32f+seed*.39f) : size*(.81f+seed*.48f)+3;
-                float opacity=fade*(debris ? .53f : .8f)*Clamp01(Vector3.Distance(eye,p)/Max(width,.01f));
-                batch.Cloud(debris && wet ? Medium.Spray : Medium.Dust,p,width,Alpha(tint,opacity),seed);
+                const int sides=24,layers=24;
+                for (int k=0;k<2;k++)
+                {
+                    for (int j=0;j<=layers;j++)
+                    {
+                        float h=j/(float)layers;
+                        var axis=Axis(h);
+                        float width=Width(h)*(1.02f+.34f*k);
+                        for (int i=0;i<sides;i++)
+                        {
+                            float a=i*(2*PI/sides);
+                            float curl=a+phase*.49f-h*5;
+                            var p=axis+Direction(a)*width*(1+.048f*Sin(3*curl)+.037f*Sin(5*curl+h*16));
+                            p.y-=Max(3,r*.14f)*(1-h)*(1-h);
+                            rings[(j%2)*sides+i]=p;
+                        }
+                        if (j==0) continue;
+                        for(int i=0;i<sides;i++)
+                        {
+                            int n=(i+1)%sides,b=(j%2)*sides,a=sides-b;
+                            batch.Segment(Medium.Funnel,rings[a+i],rings[a+n],rings[b+n],rings[b+i],
+                                i/(float)sides,1f/sides,h-1f/layers,1f/layers,
+                                Alpha(new Color32(92,106,117,255),growth*(k==0 ? .97f : .49f)),
+                                phase*(.68f-.14f*k)+k*3);
+                        }
+                    }
+                }
+                // Separate strands rotate faster at the foot.
+                for(int i=0;i<154 && !Limited;i++)
+                {
+                    float seed=random.NextFloat(),h=Repeat(seed+time*.078f,1);
+                    float width=Width(h);
+                    var p=Axis(h)+Direction(phase*(.61f+.15f*seed)-6*h+i*2.4f)*(width*random.NextFloat(.8f,1.38f));
+                    float size=width*(.34f+seed*.35f);
+                    float fade=growth*Ease(7*h)*Ease((1-h)*7)*Clamp01((p-eye).magnitude/size);
+                    batch.Quad(Medium.Billow,p,right*(size*1.19f),up*(size*.62f),
+                        Alpha(new Color32(61,72,79,255),fade*.28f),seed);
+                }
+            }
+            // A packet travels with the core, then loses angular speed and
+            // fans out. Its material and lifetime survive crossing the shore.
+            for (int i=0;i<weather.LiftCount && !Limited;i++)
+            {
+                var q=weather.Skirt[i];
+                float age=time-q.Born,life=(q.Wet ? 2.12f : 3.02f)+q.Seed*1.04f;
+                float u=age/life;
+                if (u<0 || u>=1) continue;
+                float a=q.Angle+age*q.Spin/(1+.54f*u);
+                float radius=q.Radius*(1-.29f*Sin(3.8f*u)+.26f*u*u);
+                var p=q.Origin-Direction(q.Angle)*q.Radius+Direction(a)*radius+q.Drift*(age*(1-.32f*u));
+                p.y+=q.Speed*(.073f+q.Seed*.127f)*age*(1-.46f*u);
+                float fade=Ease(age*5)*Ease((1-u)*1.9f)*Clamp01(q.Speed/56);
+                float size=(2+q.Radius*.245f)*(1+u)*(.54f+.67f*q.Seed);
+                if (Vector3.Dot(p-eye,forward)<-size) continue;
+                var colour=q.Wet ? new Color32(192,212,221,255) : new Color32(142,103,71,255);
+                if (i%3!=0)
+                    batch.Cloud(q.Wet ? Medium.Spray : Medium.Dust,p,size,
+                        Alpha(colour,fade*.86f*Clamp01((p-eye).magnitude/size)),q.Seed);
+                else
+                    batch.Streak(q.Wet ? Medium.Droplet : Medium.Chip,p,Direction(a+1.57f)*(q.Speed*.67f),
+                        .08f+.31f*q.Seed,Alpha(q.Wet ? colour : new Color32(67,51,33,255),fade),q.Seed);
             }
         }
+        readonly Vector3[] rings=new Vector3[48];
     }
 }
