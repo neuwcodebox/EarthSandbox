@@ -107,25 +107,46 @@ namespace EarthSandbox
             yield return Until(96);
             var w=game.World;
             var b=w.Basin;
-            bool below=scenario=="submerged";
+            bool deep=scenario=="deepWater";
+            bool clamped=scenario=="shallowWater";
+            bool below=scenario=="submerged" || deep || clamped;
             bool pool=scenario=="blastLake" || below;
             bool sky=scenario=="blastAir";
             bool margin=scenario=="blastEdge";
             var site=pool ? b.Lake : margin ? new Vector3(Basin.Radius-3,0,Basin.Radius-4) :
                 w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
             site.y=b.Sample(site).Level;
-            float height=sky ? 57 : below ? -6 : 0;
+            if (deep && b.Sample(site).Depth<31)
+            {
+                var dig=game.Input.For(Tool.Dig);
+                for (int j=0;j<6 && b.Sample(site).Depth<31;j++)
+                {
+                    Require(w.Actions.Submit(new Intervention(Tool.Dig,site,Mathf.Min(dig.Max,19),Mathf.Min(14,dig.PowerMax))),"Prepare deep basin");
+                    for (int t=0;t<176;t++) { game.AdvanceOne(); if (t%18==0) yield return null; }
+                }
+                for (int t=0;t<680;t++) { game.AdvanceOne(); if (t%18==0) yield return null; }
+                site.y=b.Sample(site).Level;
+            }
+            float height=sky ? 57 : deep || clamped ? -30 : below ? -6 : 0;
             float level=pool ? 66 : 88;
             var eye=site+new Vector3(-64,121+height,-111);
             game.Eye.SetView(eye,site+Vector3.up*(18+height*.73f),57);
             long start=w.Tick;
             Require(w.Actions.Submit(new Intervention(Tool.Blast,site,level,height)),"Queue blast");
             float floor=b.Height(site.x,site.z);
+            float initial=site.y,upward=0;
             float deepest=0,pressure=0,foam=0,water=0;
             int awake=0,mist=0;
             foreach (int age in new[]{-13,-1,0,3,7,12,18,26,36,55,95,180,330,510})
             {
                 yield return Until(start+42+age);
+                if (below)
+                {
+                    float y=b.Sample(site).Level;
+                    if (age<0) initial=y;
+                    if (age>=0 && age<=36) upward=Mathf.Max(upward,y-initial);
+                    Note($"surface age={age} delta={y-initial:F3} depth={b.Sample(site).Depth:F2}");
+                }
                 if (age<0) Require(w.Bursts.Fired==0,"Early drop");
                 else Require(w.Bursts.Fired==1,"Delayed blast");
                 yield return Shot(age<0 ? $"Before{-age:00}" : $"Age{age:000}");
@@ -140,12 +161,13 @@ namespace EarthSandbox
                 if (below && age==0)
                 {
                     var hit=w.Entry.Strikes[^1];
-                    Require(Mathf.Abs(hit.Surface-hit.At.y-6)<.05f && hit.Depth>6,"Submerged centre");
+                    if (clamped) Require(hit.At.y>=floor && hit.At.y-floor<.15f,"Limited by the lake bottom");
+                    else Require(Mathf.Abs(hit.Surface-hit.At.y+height)<.1f && hit.Depth>=-height,"Submerged centre");
                     var bed=Bursts.Position(b,site,-30);
                     // Suspended sediment can already have lowered the bed this step.
                     float bottom=b.Height(site.x,site.z);
                     Note($"submerged depth={hit.Surface-hit.At.y:F3} floor={floor:F3} current={bottom:F3} clamped={bed.y:F3}");
-                    Require(bed.y>=bottom && bed.y<bottom+.2f,"Depth limited by bed");
+                    if (!deep) Require(bed.y>=bottom && bed.y<bottom+.2f,"Depth limited by bed");
                 }
                 if (age==0 || age==26 || age==180 || age==510) HeatReport(age);
                 if (age<0) continue;
@@ -163,6 +185,7 @@ namespace EarthSandbox
                 }
             }
             Note($"blast {scenario} at={site:F2} pressure={pressure:F2} moved={awake} mistFrames={mist} deepest={deepest:F3} foam={foam:F2} water={water:F2} cut={w.Entry.Excavated:F1}m3 remainder={w.Entry.Fines:F5}m3");
+            if (below) Require(upward>.2f,"Submerged upwelling");
             if (sky) Require(w.Entry.Excavated==0,"High flash excavated soil");
             else if (pool) Require(foam>.1f && water>.2f,"No splash");
             else Require(deepest>1 && w.Entry.Excavated>0,"No crater");

@@ -239,7 +239,7 @@ namespace EarthSandbox
             MoveWater(at,direction,span,strength);
         }
 
-        internal void MoveWater(Vector3 at,Vector3 direction,float span,float strength,float core=0)
+        internal void MoveWater(Vector3 at,Vector3 direction,float span,float strength,bool rising=false)
         {
             if (strength<.01f) return;
             var basin=world.Basin;
@@ -253,12 +253,26 @@ namespace EarthSandbox
                 int k=Basin.Cell(x,z);
                 var c=basin.Water.Cells[k];
                 if (c.Depth<.002f) continue;
-                float u=x+.5f-at.x,v=z+.5f-at.z;
-                // A broad submerged pocket accelerates the column gradually
-                // near its axis. A point impulse makes an implausible spike.
+                float u=x-at.x,v=z-at.z;
+                if (rising)
+                {
+                    // A rising pocket lifts the free surface first. The
+                    // depth-averaged return flow converges under the dome.
+                    // Sample each staggered face at its own centre so the
+                    // volume lifted comes from a wide surrounding annulus.
+                    float reach=1/(span*span);
+                    float xFace=Max(0,1-((u+.5f)*(u+.5f)+v*v)*reach);
+                    float zFace=Max(0,1-(u*u+(v+.5f)*(v+.5f))*reach);
+                    float flux=13*strength*Min(13,c.Depth)/span;
+                    c.X-=flux*(u+.5f)*xFace*xFace;
+                    c.Z-=flux*(v+.5f)*zFace*zFace;
+                    basin.Water.Cells[k]=c;
+                    continue;
+                }
+                u+=.5f;
+                v+=.5f;
                 float r=Sqrt(u*u+v*v);
                 float drive=18.3f*strength*Min(10,c.Depth)*Clamp01(1-r*r/(span*span));
-                if (core>0) r=Sqrt(r*r+core*core);
                 c.X+=drive*(u/Max(.61f,r)+.51f*direction.x);
                 c.Z+=drive*(v/Max(.61f,r)+.51f*direction.z);
                 basin.Water.Cells[k]=c;

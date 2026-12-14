@@ -131,7 +131,7 @@ namespace EarthSandbox
                 bottom.y=b.Height(surface.x,surface.z);
                 if (centre.y-bottom.y<Max(2,span*.47f))
                     w.Sediment.Stir(bottom,Max(2,span*.53f),flash);
-                Splash(w,surface,footprint,vent,footprint*.26f);
+                Splash(w,surface,footprint,vent,rising:true);
                 w.Thermal.Apply(centre,Min(span*.33f,depth+1),310*power);
                 return;
             }
@@ -164,7 +164,7 @@ namespace EarthSandbox
             w.Entry.Open(new Excavation(w,bed,Vector3.zero,cut,water.HasSurface,power,orb.Id,true));
         }
 
-        static void Splash(Experiment w,Vector3 at,float span,float power,float core=0)
+        static void Splash(Experiment w,Vector3 at,float span,float power,bool rising=false)
         {
             var column=w.Basin.Sample(at);
             if (column.HasSurface)
@@ -173,7 +173,7 @@ namespace EarthSandbox
                 w.Events.Add(Occurrence.Wash,at,Vector3.up*(9+17*power),span*.47f,2200*power,-1,Vector3.up);
             }
             // Faces on the wet side of a bank can move even when the centre is dry.
-            w.Entry.MoveWater(at,Vector3.zero,Max(2,span),power,core);
+            w.Entry.MoveWater(at,Vector3.zero,Max(2,span),power,rising);
         }
     }
 }
