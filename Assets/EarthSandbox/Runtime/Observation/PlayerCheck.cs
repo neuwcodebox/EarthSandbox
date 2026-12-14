@@ -138,6 +138,8 @@ namespace EarthSandbox
                 case "eruption":
                 case "eruptionLoad":
                 case "island":
+                case "profile":
+                case "profileHigh":
                 case "tsunami":
                 case "slip":
                 case "vortex":
