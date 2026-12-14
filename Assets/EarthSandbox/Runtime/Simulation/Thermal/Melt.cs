@@ -35,35 +35,119 @@ namespace EarthSandbox
             FeedVent();
         }
 
+        // Ejected spatter is part of the supplied volume. It stays in flight
+        // independently of the active vent, including after stopping or moving it.
+        internal struct Clot
+        {
+            public Vector3 Origin,Velocity;
+            public float Born,Volume,Seed;
+            internal Vector3 At(float age) => Origin+Velocity*age-Vector3.up*(4.905f*age*age);
+        }
+        internal struct Landing
+        {
+            public Vector3 Point,Velocity;
+            public float Time,Volume,Seed;
+            public bool Wet;
+        }
+        internal readonly List<Clot> Flight=new List<Clot>(768);
+        internal readonly Landing[] Spatter=new Landing[128];
+        internal int Impacts;
+        public double Supplied { get; private set; }
+        public double FlyingLava { get; private set; }
+        public double Escaped { get; private set; }
+        public double Fallout { get; private set; }
+        int volley;
+
+        // The throat swells and narrows, changing the relative proportion of
+        // overflow and ballistics without changing the chosen feed rate.
+        internal static float Pulse(float age) =>
+            .76f+.13f*Sin(age*2.92f)+.075f*Sin(age*7.34f)+.035f*Sin(age*15.1f);
+
         void FeedVent()
         {
             float end=Min(Closed,world.Seconds);
             if (end<=fedUntil || end<Closed && end-fedUntil<.157f) return;
             float amount=(end-fedUntil)*Rate;
+            Supplied+=amount;
             fedUntil=end;
-            int cx=RoundToInt(Vent.x)+Edge,cz=RoundToInt(Vent.z)+Edge;
-            int r=CeilToInt(Width);
-            float weight=0;
+            float pulse=Pulse(end-Opened);
+            int count=Min(5,768-Flight.Count);
+            float eject=count>0 && basin.Sample(Vent).Depth<.35f ? amount*(.14f+.41f*pulse)*Clamp01(Jet/29) : 0;
+            var rand=Unity.Mathematics.Random.CreateFromIndex((uint)(++volley*7919));
+            var air=weather.WindAt(Vent);
+            float rise=Sqrt(19.62f*Jet);
+            for (int j=0;j<count && eject>0;j++)
+            {
+                float seed=rand.NextFloat(),angle=rand.NextFloat(0,2*PI);
+                var radial=new Vector3(Cos(angle),0,Sin(angle));
+                var p=Vent+radial*(Width*rand.NextFloat(.14f,.62f));
+                p.y=basin.Height(p.x,p.z)+.32f;
+                float lift=rise*(.43f+.57f*pulse)*(.56f+.44f*seed);
+                float outward=rand.NextFloat(.27f,1.64f)+Width*2.7f/Max(6,lift);
+                var speed=radial*outward+Vector3.ClampMagnitude(air,12)*(.08f+.24f*seed);
+                speed.y=lift;
+                var clot=new Clot { Born=end,Origin=p,Velocity=speed,Seed=seed,Volume=eject/count };
+                FlyingLava+=clot.Volume;
+                Flight.Add(clot);
+            }
+            DepositLava(Vent,amount-eject,Width,1470);
+            Vent.y=basin.Height(Vent.x,Vent.z);
+        }
+
+        void Fall()
+        {
+            for (int j=Flight.Count-1;j>=0;j--)
+            {
+                var c=Flight[j];
+                float age=world.Seconds-c.Born;
+                var p=c.At(age);
+                bool outside=!Basin.Contains(p.x,p.z);
+                if (!outside && p.y>basin.Height(p.x,p.z) &&
+                    (c.Velocity.y>9.81f*age || p.y>basin.Sample(p).Level)) continue;
+                FlyingLava-=c.Volume;
+                Flight[j]=Flight[^1];
+                Flight.RemoveAt(Flight.Count-1);
+                if (outside) { Escaped+=c.Volume; continue; }
+                var contact=basin.Sample(p);
+                p.y=contact.Level;
+                float radius=Clamp(1.07f+Sqrt(c.Volume)*.94f,1.1f,5.5f);
+                float heat=Max(1135,1455-age*18/(.67f+Pow(c.Volume,.333f)));
+                Fallout+=DepositLava(p,c.Volume,radius,heat);
+                Spatter[Impacts%Spatter.Length]=new Landing { Point=p,Time=world.Seconds,
+                    Velocity=c.Velocity-Vector3.up*(9.81f*age),Volume=c.Volume,
+                    Seed=c.Seed,Wet=contact.Depth>.05f };
+                Impacts++;
+                if (contact.Depth>.05f) world.Aeration.Deposit(p,radius,.64f);
+            }
+        }
+
+        float DepositLava(Vector3 point,float amount,float width,float heat)
+        {
+            int cx=RoundToInt(point.x)+Edge,cz=RoundToInt(point.z)+Edge;
+            int r=CeilToInt(width);
+            float weight=0,total=0;
             for (int pass=0;pass<2;pass++)
             for (int z=Max(1,cz-r);z<=Min(N-2,cz+r);z++)
             for (int x=Max(1,cx-r);x<=Min(N-2,cx+r);x++)
             {
-                float w=DistanceWeight((x-cx)*(x-cx)+(z-cz)*(z-cz),Width);
+                float w=DistanceWeight((x-cx)*(x-cx)+(z-cz)*(z-cz),width);
                 if (w<=0) continue;
                 int i=x+z*N;
                 if (pass==0) { weight+=w; continue; }
                 ref var c=ref Wake(i);
                 float added=Max(0,Shift(i,amount*w/weight));
                 if (added<=0) continue;
+                total+=added;
                 PouredRock+=added;
                 Flowing+=added;
                 c.Liquid+=added;
-                c.Heat.Temperature=Max(c.Heat.Temperature,1470);
+                c.Heat.Temperature=Max(c.Heat.Temperature,heat);
                 c.Heat.Fuel=c.Heat.Moisture=0;
                 c.Exposed=1;
                 QueueFlow(i,ref c);
             }
-            Vent.y=basin.Height(Vent.x,Vent.z);
+            Escaped+=Max(0,amount-total);
+            return total;
         }
 
         int moved;
@@ -285,8 +369,11 @@ namespace EarthSandbox
             other.Liquid+=deposit;
             QueueFlow(dest,ref other);
             other.Exposed=Clamp01(other.Exposed+deposit*3.6f);
-            other.Heat.Temperature=Lerp(other.Heat.Temperature,Max(1020,c.Heat.Temperature-71),
-                deposit/(.028f+other.Liquid));
+            // Mix liquid with liquid. A thin edge loses more heat to the
+            // bed, without repeatedly diluting the front with cold rock.
+            float loss=14+58/(1+24*deposit);
+            other.Heat.Temperature=Lerp(other.Heat.Temperature,Max(1020,c.Heat.Temperature-loss),
+                deposit/other.Liquid);
             other.Heat.Fuel=0;
             if (t==0 && other.Heat.Moisture>.32f) other.Steam=1;
             other.Heat.Moisture=0;
