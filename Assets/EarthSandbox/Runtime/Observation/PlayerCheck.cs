@@ -141,6 +141,9 @@ namespace EarthSandbox
                 case "profile":
                 case "profileHigh":
                 case "tsunami":
+                case "slipFlat":
+                case "vortexWide":
+                case "vortexBank":
                 case "slip":
                 case "vortex":
                 case "tsunamiLoad":
@@ -170,6 +173,8 @@ namespace EarthSandbox
                     yield return Interact();
                     break;
                 case "blast":
+                case "shallowWater":
+                case "deepWater":
                 case "submerged":
                 case "blastLake":
                 case "blastAir":

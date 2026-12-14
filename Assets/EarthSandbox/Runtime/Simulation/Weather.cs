@@ -78,6 +78,39 @@ namespace EarthSandbox
             State.GustTime = seconds;
         }
 
+        // Each packet remembers the surface and wind at pickup. A moving
+        // vortex can carry spray across a beach and soil out over a lake.
+        internal struct Lift
+        {
+            public Vector3 Origin,Drift;
+            public float Born,Radius,Spin,Angle,Speed,Seed;
+            public bool Wet;
+        }
+        internal readonly Lift[] Skirt=new Lift[512];
+        internal int LiftCount;
+        int cursor;
+        void LiftSurface(float t)
+        {
+            float power=State.Rotation;
+            if (power<7) return;
+            var random=Unity.Mathematics.Random.CreateFromIndex((uint)(currentTick+385));
+            for (int j=0;j<8;j++)
+            {
+                float angle=(j+random.NextFloat())*.7853982f;
+                float radius=State.Core*random.NextFloat(.42f,1.17f);
+                var p=new Vector3(State.Eye.x+cos(angle)*radius,0,State.Eye.y+sin(angle)*radius);
+                if (!Basin.Contains(p.x,p.z)) continue;
+                var column=basin.Sample(p);
+                p.y=column.Level;
+                float spin=power*random.NextFloat(.56f,.94f)/max(radius,State.Core*.71f);
+                Skirt[cursor]=new Lift { Origin=p,Angle=angle,Born=t,Radius=radius,
+                    Seed=random.NextFloat(),Spin=spin,Speed=power,Wet=column.Depth>.065f,
+                    Drift=new Vector3(State.Track.x,0,State.Track.y) };
+                cursor=(cursor+1)%Skirt.Length;
+                LiftCount=min(LiftCount+1,Skirt.Length);
+            }
+        }
+
         public void Tornado(Intervention a)
         {
             State.Eye=new Vector2(a.Point.x,a.Point.z);
@@ -110,6 +143,7 @@ namespace EarthSandbox
             }
             if (tick%Stride != 0) return;
             Map(tick*dt);
+            if (State.TwisterTime>0) LiftSurface(tick*dt);
             if (State.Rain < .01f && State.ShowerTime<=0) return;
             new Collect
             {

@@ -304,12 +304,29 @@ namespace EarthSandbox
                 bool slip=a.Tool==Tool.Slide;
                 tint=slip ? new Color(1,.61f,.21f) : new Color(.39f,.92f,1);
                 Circle(b,a.Point,radius,.18f,true,!slip,1);
+                if (slip)
+                {
+                    // Show the local unstable slopes rather than a launch direction.
+                    for (int z=-2;z<=2;z++)
+                    for (int x=-2;x<=2;x++)
+                    {
+                        if (x*x+z*z>5) continue;
+                        Vector3 start=a.Point+new Vector3(x,0,z)*(.38f*radius);
+                        if (!Basin.Contains(start.x,start.z)) continue;
+                        var grade=Landslide.Failure(b,start,radius,a.Strength*.61f*(1-.1444f*(x*x+z*z)));
+                        if (grade==Vector3.zero) continue;
+                        var to=start+grade.normalized*radius*.26f;
+                        start.y=b.Height(start.x,start.z)+.55f;
+                        to.y=b.Height(to.x,to.z)+.55f;
+                        Arrow(start,to);
+                    }
+                    return;
+                }
                 var d=a.Direction;
-                if (slip) d=(d.sqrMagnitude>.01f ? d : Landslide.Down(b,a.Point,radius))*radius;
                 var end=a.Point+d;
-                end.y=slip ? b.Height(end.x,end.z) : b.Sample(end).Level;
+                end.y=b.Sample(end).Level;
                 if (d.sqrMagnitude>.01f) Arrow(a.Point+Vector3.up,end+Vector3.up);
-                if (!slip && dragging) Circle(b,end,radius,.2f,true,true,.5f);
+                if (dragging) Circle(b,end,radius,.2f,true,true,.5f);
             }
             else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
             {

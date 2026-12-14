@@ -320,9 +320,6 @@ namespace EarthSandbox
                 case Tool.Eruption:
                     a.Direction=Vector3.up*s.Tilt;
                     break;
-                case Tool.Slide:
-                    if (Dragging && dir.sqrMagnitude>1) a.Direction=dir.normalized;
-                    break;
                 case Tool.Tornado:
                     if (Dragging && dir.sqrMagnitude>1) a.Direction=Vector3.ClampMagnitude(dir,40*a.Duration);
                     break;

@@ -39,7 +39,7 @@ namespace EarthSandbox
             "드래그로 진입 방향 설정",
             "원은 섬광 크기   ·   음수는 물속 깊이",
             "클릭 자동 조준 · 드래그로 진행 방향 지정",
-            "비탈을 클릭하거나 흘러갈 쪽으로 드래그",
+            "비탈의 지반 약화 · 평지는 유지",
             "이동 경로를 드래그 · 클릭하면 제자리",
             "분화구를 놓으세요 · X 분출 중지"
         };
@@ -129,7 +129,7 @@ namespace EarthSandbox
                 string name=placement ? "낙하 높이" : kind switch
                 {
                     Tool.Raise=>"높이",Tool.Dig=>"깊이",Tool.Wind=>"풍속",Tool.Pour=>"유량",
-                    Tool.Eruption=>"용암 유량",Tool.Slide=>"붕괴 깊이",Tool.Tornado=>"회전 풍속",
+                    Tool.Eruption=>"용암 유량",Tool.Slide=>"약화 깊이",Tool.Tornado=>"회전 풍속",
                     Tool.Hand=>"당기는 힘",Tool.Quake=>"상하 변위",Tool.Entry=>"초기 속력",_=>"세기"
                 };
                 parameters[n++].Bind(name,s.Unit,s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
@@ -148,7 +148,7 @@ namespace EarthSandbox
                 parameters[n++].Bind("분출 높이","m",6,300,s.Tilt,v=>s.Tilt=v);
                 parameters[n++].Bind("지속 시간","초",3,120,s.Seconds,v=>s.Seconds=v);
             }
-            if (kind==Tool.Slide) parameters[n++].Bind("붕괴 시간","초",1,16,s.Seconds,v=>s.Seconds=v);
+            if (kind==Tool.Slide) parameters[n++].Bind("약화 시간","초",1,16,s.Seconds,v=>s.Seconds=v);
             if (kind==Tool.Tornado) parameters[n++].Bind("지속 시간","초",3,90,s.Seconds,v=>s.Seconds=v);
             if (kind==Tool.Quake)
             {

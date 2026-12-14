@@ -41,11 +41,30 @@ namespace EarthSandbox
             bool sea=profile || island || scenario.StartsWith("tsunami"),slide=scenario.StartsWith("slip");
             bool lava=scenario.StartsWith("eruption");
             Tool kind=lava ? Tool.Eruption : sea ? Tool.Tsunami : slide ? Tool.Slide : Tool.Tornado;
+            bool flat=scenario=="slipFlat",wide=scenario=="vortexWide",bank=scenario=="vortexBank";
             var at=sea ? b.Mouth : lava ? b.Bluff+Vector3.left*17 : slide ? b.Bluff : b.Grove;
+            if (flat)
+            {
+                float best=float.MaxValue;
+                for(int z=-338;z<=338;z+=18)
+                for(int x=-338;x<=338;x+=18)
+                {
+                    float h=b.Height(x,z);
+                    if (h<3 || b.Water.Cells[Basin.Cell(x,z)].Depth>.01f) continue;
+                    float relief=0;
+                    for(int v=-14;v<=14;v+=2)
+                    for(int u=-14;u<=14;u+=2)
+                        relief=Mathf.Max(relief,Mathf.Abs(b.Height(x+u,z+v)-h));
+                    if (relief<best) { best=relief; at=new Vector3(x,h,z); }
+                }
+                Note($"flat relief={best:F3}");
+            }
+            if (bank) at=b.Lake+Vector3.right*35;
             at.y=b.Sample(at).Level;
-            var d=island ? new Vector3(-1,0,-.5f).normalized : lava ? Vector3.up*(timed ? 300 : 85) : sea ? new Vector3(.37f,0,1).normalized : slide ? Landslide.Down(b,at,24) : Vector3.forward*98;
+            var d=island ? new Vector3(-1,0,-.5f).normalized : lava ? Vector3.up*(timed ? 300 : 85) : sea ? new Vector3(.37f,0,1).normalized : slide ? Vector3.zero : Vector3.forward*98;
             var settings=game.Input.For(kind);
-            var action=new Intervention(kind,at,timed ? settings.Max : settings.Radius,
+            if (bank) d=new Vector3(b.Grove.x-at.x+64,0,0);
+            var action=new Intervention(kind,at,flat ? 10 : timed || wide ? settings.Max : settings.Radius,
                 timed || high ? settings.PowerMax : sea ? 19 : settings.Power)
                 { Count=sea ? 3 : 1,Duration=sea ? 9 : slide ? 4 : lava ? 9 : 15,Direction=d };
             var wave=sea ? Surge.Plan(b,action) : default;
@@ -53,6 +72,8 @@ namespace EarthSandbox
             var entry=new Vector3(wave.Entry.x,0,wave.Entry.y);
             var focus=sea ? entry+d*67 : at;
             var eye=island ? entry+Vector3.Cross(d,Vector3.up)*235+Vector3.up*160 : lava ? at+new Vector3(94,48,-93) : sea ? entry+new Vector3(224,142,18) : slide ? at+new Vector3(58,49,-63) : at+new Vector3(-210,192,-142);
+            if (bank) { focus=at+d*.5f; eye=focus+new Vector3(-27,148,172); }
+            if (wide) eye=at+new Vector3(-440,184,-342);
             if (profile) eye=entry+new Vector3(136,high ? 59 : 28,40);
             game.Eye.SetView(eye,focus+Vector3.up*(lava ? 30 : sea ? 0 : slide ? -6 : 94),66);
             Note($"trial {kind} at={at:F2} entry={entry:F2} first={(sea?wave.First:0):F2} dir={d:F3}");
@@ -75,6 +96,8 @@ namespace EarthSandbox
             if (profile) frames=new[]{crossing-180,crossing-60,crossing,crossing+90,crossing+210,
                 crossing+330,crossing+510,crossing+720,crossing+1110,crossing+1500};
             float steepest=0,shoal=0;
+            double inAir=0,afterStop=0;
+            int mixed=0;
             int clear=0,white=0;
             double initial=b.Water.BoundaryVolume;
             float peak=0,far=0,trough=0,speed=0;
@@ -88,6 +111,22 @@ namespace EarthSandbox
             for(int tick=1;tick<=stop;tick++)
             {
                 game.AdvanceOne();
+                if (lava)
+                {
+                    inAir=System.Math.Max(inAir,w.Thermal.FlyingLava);
+                    if (tick==540) afterStop=w.Thermal.Fallout;
+                }
+                if (bank && tick%12==0)
+                {
+                    int wet=0,dust=0;
+                    for (int j=0;j<w.Weather.LiftCount;j++)
+                    {
+                        var q=w.Weather.Skirt[j];
+                        if (w.Seconds-q.Born>2) continue;
+                        if (q.Wet) wet++; else dust++;
+                    }
+                    if (wet>16 && dust>16) mixed++;
+                }
                 if (sea)
                 {
                     float h=b.Sample(entry+d*12).Depth-depthHere;
@@ -147,6 +186,11 @@ namespace EarthSandbox
                 }
                 else if (tick%18==0) yield return null;
             }
+            if (bank)
+            {
+                Note($"mixed={mixed}");
+                Require(mixed>0,"Coexisting spray and dust");
+            }
             if (profile) Note($"profile slope={steepest:F3} saturated={white}/{clear} shoal={shoal:F3}");
             var soil=w.Slides;
             Note($"outcome {kind} peak={peak:F3} trough={trough:F3} far={far:F3} flooded={maxWet} arrivals={first}/{second} cut={soil.Cut:F3} deposited={soil.Placed:F3} rocks={soil.Rocks:F3} run={soil.Farthest:F1} remaining={soil.Active} speed={speed:F2}");
@@ -155,13 +199,18 @@ namespace EarthSandbox
                 Require(peak>3 && trough<-.25f && first>0 && maxWet>100,"Recession, crest and inundation");
                 if (!island) Require(second>first,"Travel along the open channel");
             }
-            if (slide)
+            if (flat) Require(soil.Cut==0 && soil.Active==0,"A flat bed cannot self-launch");
+            else if (slide)
             {
                 Require(soil.Cut>100 && soil.Farthest>6 && soil.Active==0,"Downhill runout");
                 Require(System.Math.Abs(soil.Cut-soil.Placed-soil.Rocks)<soil.Cut*.002,"Landslide budget");
             }
             if (lava)
             {
+                var vent=w.Thermal;
+                Note($"vent airbornePeak={inAir:F2} fallout={vent.Fallout:F2} afterStop={vent.Fallout-afterStop:F2} air={vent.FlyingLava:F2} lost={vent.Escaped:F3}");
+                Require(inAir>0 && vent.Fallout>afterStop+1 && vent.Impacts>0,"Ejecta must land after shutoff");
+                Require(System.Math.Abs(vent.Supplied-vent.FlyingLava-vent.Escaped-vent.PouredRock)<.1,"Vent volume");
                 Note($"vent poured={w.Thermal.PouredRock:F2} solid={w.Thermal.Hardened:F2} flowing={w.Thermal.Flowing:F2}");
                 Require(System.Math.Abs(w.Thermal.PouredRock-9*settings.Power)<1 && w.Thermal.Flowing>0,"Finite lava discharge");
             }
