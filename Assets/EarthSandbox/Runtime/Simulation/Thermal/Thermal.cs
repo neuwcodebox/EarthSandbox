@@ -143,7 +143,16 @@ namespace EarthSandbox
             Surface(point,radius,amount);
         }
 
-        void Surface(Vector3 point,float radius,float amount,float source=0)
+        // Large cuts expose hot rock as each stratum opens. Only heat
+        // the surrounding surface now, avoiding a second molten sheet on
+        // the disappearing ground. Objects still receive the whole flash.
+        internal void Flash(Vector3 point,float radius,float amount,float cut)
+        {
+            Neighbours(point,radius,amount,null);
+            Surface(point,radius,amount,opening:cut>50 ? cut : 0);
+        }
+
+        void Surface(Vector3 point,float radius,float amount,float source=0,float opening=0)
         {
             long start=world.Costs?.Sample()??0;
             float span=Max(.86f,radius);
@@ -155,6 +164,11 @@ namespace EarthSandbox
                 int i=x+N*z;
                 Vector3 d=Position(i)-point;
                 float f=DistanceWeight(d.sqrMagnitude,span);
+                if (opening>0)
+                {
+                    float u=(d.x*d.x+d.z*d.z)/(opening*opening);
+                    f*=Lerp(1,Clamp01((u-.65f)*2.3f),SmoothStep(0,1,(opening-50)*.06667f));
+                }
                 if (f<.001f) continue;
                 ref Cell c=ref Wake(i);
                 c.Energy+=source>0 ? HeatTransfer.Incident(amount*f,source,c.Heat.Temperature,c.Energy) : amount*f;

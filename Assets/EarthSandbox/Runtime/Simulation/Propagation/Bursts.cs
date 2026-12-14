@@ -141,7 +141,6 @@ namespace EarthSandbox
             // Keep intense heating in the incandescent core. The short
             // optical flash, pressure front and spray travel much farther.
             float core=span<=94 ? span : 94+48*Log(1+(span-94)/48);
-            w.Thermal.Apply(centre,core*(.9f-.23f*level*level),480+1460*Min(power,1.16f));
 
             // The top-down wave field takes over only after the pulse reaches
             // the surface. A distant flash leaves no fictitious pit in the ground.
@@ -160,6 +159,7 @@ namespace EarthSandbox
             }
             float reach=core*.52f*contact;
             float cut=reach-Max(0,water.Depth)*1.74f;
+            w.Thermal.Flash(centre,core*(.9f-.23f*level*level),480+1460*Min(power,1.16f),cut);
             if (cut<.85f) return;
             var bed=surface;
             bed.y=b.Height(centre.x,centre.z);

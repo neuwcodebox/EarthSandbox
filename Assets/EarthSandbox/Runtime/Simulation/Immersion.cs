@@ -92,6 +92,7 @@ namespace EarthSandbox
         // Long shafts retain multiple sections and the full outer hull still
         // determines first contact. Keep the chosen rule for this body's life.
         internal bool Crowded { get; set; }
+        internal int NextStride=1;
         const int Limit=8*9*8;
         readonly Vector4[] cells=new Vector4[Limit];
         readonly Vector3[] lower=new Vector3[Limit],upper=new Vector3[Limit];
@@ -173,7 +174,7 @@ namespace EarthSandbox
                 piece.Kind!=PieceKind.Ice && piece.Kind!=PieceKind.Log;
             if (advance && Crowded && reusable && !piece.Dormant)
             {
-                piece.LoadStep=log.Tick+1;
+                piece.LoadStep=log.Tick+NextStride;
                 piece.LoadSlot=-1;
             }
             if (!measure && reusable && piece.LoadStep==log.Tick)
@@ -224,7 +225,7 @@ namespace EarthSandbox
                 Span=HeightSpan(shape.Slice,pose),Unit=piece.Volume/shape.Samples.Length,Volume=piece.Volume,
                 WasWet=piece.InWater,Occupied=piece.Submerged>0
             };
-            state.Forces=!measure || piece.LoadStep==log.Tick+1;
+            state.Forces=!measure || piece.LoadStep==log.Tick+NextStride;
             if (state.Forces)
             {
                 if (measure) piece.LoadSlot=pending.Count;

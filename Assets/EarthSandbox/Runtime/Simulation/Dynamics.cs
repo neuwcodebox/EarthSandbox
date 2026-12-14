@@ -129,7 +129,9 @@ namespace EarthSandbox
             Supports.Invalidate();
         }
 
-        public void Before(float dt)
+        internal const int BatchAt=520;
+        bool pendingStep;
+        internal float Before(float dt)
         {
             var edits=world.Terrain;
             edits.Prepare();
@@ -143,6 +145,17 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.Bed);
             Supports.Step(dt);
             world.Costs?.Mark(Stage.Support);
+            // Keep the bed, wave and support clocks at 60 Hz. During mass
+            // motion only, integrate the accumulated impulses over two ticks.
+            // Displaced water stays published until the next rigid pose.
+            if (!pendingStep && Load>=BatchAt)
+            {
+                pendingStep=true;
+                world.Land.Commit();
+                return 0;
+            }
+            if (pendingStep) dt*=2;
+            pendingStep=false;
             previous=Awake;
             Awake=0;
             Water.Crowded=Load>=128;
@@ -199,6 +212,7 @@ namespace EarthSandbox
             Trees.DragAll(moving);
             world.Costs?.Mark(Stage.Crowns);
             world.Land.Commit();
+            return dt;
         }
 
         internal void Contact(Piece p,Collider other,Vector3 point,Vector3 normal,Vector3 velocity)
@@ -260,7 +274,7 @@ namespace EarthSandbox
 
         // A long piece may rotate even when its centre appears still. Include
         // the tip speed, and leave free fall, water entry and tight contacts to PhysX.
-        void Settle(Piece p)
+        void Settle(Piece p,int ticks)
         {
             var body=p.Body;
             if (body.IsSleeping())
@@ -290,7 +304,7 @@ namespace EarthSandbox
             float width=Mathf.Min(p.Size.x,Mathf.Min(p.Size.y,p.Size.z));
             // In a dense debris field allow discrete contacts below one
             // fifth of a thickness per step, including angular travel.
-            float safe=Mathf.Min(Load>300 ? 16 : 1.44f,width*width*144);
+            float safe=Mathf.Min(Load>300 ? 16 : 1.44f,width*width*144/(ticks*ticks));
             if (p.Reduced && !p.CoarseContact && speed<safe && !p.Crease)
             {
                 p.CoarseContact=true;
@@ -306,8 +320,8 @@ namespace EarthSandbox
                 }
                 return;
             }
-            if (p.RestTicks<90) p.RestTicks++;
-            if (p.RestTicks==15 && !p.CoarseContact && !p.Crease)
+            if (p.RestTicks<90) p.RestTicks+=(byte)ticks;
+            if (p.RestTicks>=15 && !p.CoarseContact && !p.Crease)
             {
                 p.CoarseContact=true;
                 body.collisionDetectionMode=CollisionDetectionMode.Discrete;
@@ -333,9 +347,10 @@ namespace EarthSandbox
             }
         }
 
-        public void After()
+        internal void After(float dt)
         {
             Water.Crowded=Load>=128;
+            Water.NextStride=Load>=BatchAt ? 2 : 1;
             int n=moving.Count;
             for (int i=0;i<n;i++)
             {
@@ -357,17 +372,17 @@ namespace EarthSandbox
                     Remove(p);
                     continue;
                 }
-                if (p.Kind==PieceKind.Tree) TreeLoads.ResistSpin(p);
+                if (p.Kind==PieceKind.Tree) TreeLoads.ResistSpin(p,dt);
                 Recover(p,centre);
                 Water.Enqueue(p,true,advance:true);
             }
             world.Costs?.Mark(Stage.HullPose);
-            Water.MeasureAll(world.Pieces,world.Costs);
+            Water.MeasureAll(world.Pieces,world.Costs,dt);
             world.Costs?.Mark(Stage.WetFace);
             for (int i=0;i<n;i++)
             {
                 var p=moving[i];
-                if (!p.Removed && (Load>=160 || p.CoarseContact || p.Reduced)) Settle(p);
+                if (!p.Removed && (Load>=160 || p.CoarseContact || p.Reduced)) Settle(p,dt>SimulationClock.StepSeconds ? 2 : 1);
             }
             world.Costs?.Mark(Stage.Rest);
             Water.Publish();

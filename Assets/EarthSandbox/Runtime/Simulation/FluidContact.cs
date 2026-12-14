@@ -127,25 +127,25 @@ namespace EarthSandbox
             MeasureAll(null);
         }
 
-        internal void MeasureAll(PieceStore store,FrameCosts costs=null)
+        internal void MeasureAll(PieceStore store,FrameCosts costs=null,float dt=SimulationClock.StepSeconds)
         {
             Collect(true);
             if (pending.Count==0) return;
-            Evaluate(true,SimulationClock.StepSeconds);
+            Evaluate(true,SimulationClock.StepSeconds*NextStride);
             costs?.Mark(Stage.Occupation);
             for (int i=0;i<pending.Count;i++)
             {
                 var piece=pending[i];
                 float moisture=piece.Moisture, stamp=piece.Damp.State.x;
                 var sum=results[i];
-                SurfaceContact(piece,in sum);
+                SurfaceContact(piece,in sum,dt);
                 if (stamp!=piece.Damp.State.x || moisture!=piece.Moisture && piece.HeatChanged) store?.Redraw(piece);
             }
             pending.Clear();
             if (store!=null) (loads,results)=(results,loads);
         }
 
-        void SurfaceContact(Piece piece,in Result sum)
+        void SurfaceContact(Piece piece,in Result sum,float dt)
         {
             float unit=piece.Volume/piece.Shape.Samples.Length;
             float underwater=sum.Volume;
@@ -164,7 +164,7 @@ namespace EarthSandbox
                     var motion = piece.Body.GetPointVelocity(point);
                     float speed = Mathf.Max(0,-motion.y);
                     float radius = Mathf.Clamp(Mathf.Pow(piece.Volume,1f/3f)*.67f,.055f,8);
-                    float phase = 1 + gap/Mathf.Max(.005f,speed*SimulationClock.StepSeconds);
+                    float phase = 1 + gap/Mathf.Max(.005f,speed*dt);
                     piece.InWater = true;
                     piece.WetAt(point.y,underwater/piece.Volume,log.Tick);
                     if (speed>.56f && log.Tick-piece.LastEntry>8)
@@ -194,14 +194,14 @@ namespace EarthSandbox
             }
             float dv=underwater-piece.Submerged;
             if (piece.InWater && dv>.00045f && surfaceWeight>.003f && log.Tick-piece.LastEntry>6 &&
-                (log.Tick+piece.Id)%4==0 && !piece.Body.IsSleeping())
+                (log.Tick+piece.Id)%4<(dt>SimulationClock.StepSeconds ? 2 : 1) && !piece.Body.IsSleeping())
             {
                 cut/=surfaceWeight;
                 Vector3 relative=piece.Body.GetPointVelocity(cut)-basin.Sample(cut).Current;
                 float v=Mathf.Max(0,-relative.y)+.32f*new Vector2(relative.x,relative.z).magnitude;
                 if (v>.92f)
                 {
-                    float radius=Mathf.Clamp(Mathf.Sqrt(dv*60/(v*3.14f)),.12f,4.3f);
+                    float radius=Mathf.Clamp(Mathf.Sqrt(dv/(dt*v*3.14f)),.12f,4.3f);
                     float energy=500*dv*v*v;
                     Vector3 away=new Vector3(cut.x-centre.x,0,cut.z-centre.z).normalized;
                     log.Add(Occurrence.Wash,cut,relative,radius,energy,piece.Id,away);

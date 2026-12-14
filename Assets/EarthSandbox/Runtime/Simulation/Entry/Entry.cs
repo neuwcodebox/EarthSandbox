@@ -188,7 +188,7 @@ namespace EarthSandbox
             if (!f.Submerged)
             {
                 float warmth=f.Glow;
-                if (warmth>.001f) world.Thermal.Apply(at,radius*1.13f,980*warmth);
+                if (warmth>.001f) world.Thermal.Flash(at,radius*1.13f,980*warmth,radius);
                 Push(at,velocity,radius*warmth,energy*warmth*compression,phase,id);
             }
         }

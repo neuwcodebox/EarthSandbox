@@ -88,7 +88,7 @@ namespace EarthSandbox
         // Drag at the crown centre cannot oppose twisting around the trunk.
         // Apply implicit drag to that component only, after branch/contact
         // impulses. Leave the transverse motion that topples the tree intact.
-        internal static void ResistSpin(Piece tree)
+        internal static void ResistSpin(Piece tree,float dt)
         {
             var body=tree.Body;
             Vector3 omega=body.angularVelocity;
@@ -98,7 +98,7 @@ namespace EarthSandbox
             if (Mathf.Abs(spin)<.08f) return;
             float drag=(tree.InWater ? 6f : 1.35f)+.68f*Mathf.Abs(spin);
             float limit=Mathf.Clamp(34/tree.Size.y,2.4f,6);
-            float next=Mathf.Clamp(spin/(1+SimulationClock.StepSeconds*drag),-limit,limit);
+            float next=Mathf.Clamp(spin/(1+dt*drag),-limit,limit);
             body.angularVelocity=omega+axis*(next-spin);
         }
 
