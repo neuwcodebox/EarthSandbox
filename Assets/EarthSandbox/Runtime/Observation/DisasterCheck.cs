@@ -74,7 +74,7 @@ namespace EarthSandbox
             int crossing=Mathf.RoundToInt(wave.First*60);
             if (profile) frames=new[]{crossing-180,crossing-60,crossing,crossing+90,crossing+210,
                 crossing+330,crossing+510,crossing+720,crossing+1110,crossing+1500};
-            float steepest=0;
+            float steepest=0,shoal=0;
             int clear=0,white=0;
             double initial=b.Water.BoundaryVolume;
             float peak=0,far=0,trough=0,speed=0;
@@ -126,6 +126,17 @@ namespace EarthSandbox
                         if (w.Aeration.Foam[i]>.75f) white++;
                     }
                 }
+                if (profile && tick%6==0 && tick>=crossing+510)
+                {
+                    for (int z=110;z<240;z++)
+                    for (int x=-48;x<=48;x+=2)
+                    {
+                        int i=Basin.Cell(at.x+x,entry.z+z);
+                        if (b.Water.Bed[i]>0 || b.Water.Bed[i+Basin.Side]>0 ||
+                            Mathf.Min(b.Water.Cells[i].Depth,b.Water.Cells[i+Basin.Side].Depth)<.3f) continue;
+                        shoal=Mathf.Max(shoal,Mathf.Abs(b.Water.Surface(i)-b.Water.Surface(i+Basin.Side)));
+                    }
+                }
                 if (System.Array.IndexOf(frames,tick)>=0)
                 {
                     if (profile && tick==crossing+720)
@@ -136,7 +147,7 @@ namespace EarthSandbox
                 }
                 else if (tick%18==0) yield return null;
             }
-            if (profile) Note($"profile slope={steepest:F3} saturated={white}/{clear}");
+            if (profile) Note($"profile slope={steepest:F3} saturated={white}/{clear} shoal={shoal:F3}");
             var soil=w.Slides;
             Note($"outcome {kind} peak={peak:F3} trough={trough:F3} far={far:F3} flooded={maxWet} arrivals={first}/{second} cut={soil.Cut:F3} deposited={soil.Placed:F3} rocks={soil.Rocks:F3} run={soil.Farthest:F1} remaining={soil.Active} speed={speed:F2}");
             if (sea)
