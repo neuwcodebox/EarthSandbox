@@ -313,20 +313,22 @@ namespace EarthSandbox
                         if (x*x+z*z>5) continue;
                         Vector3 start=a.Point+new Vector3(x,0,z)*(.38f*radius);
                         if (!Basin.Contains(start.x,start.z)) continue;
-                        var grade=Landslide.Failure(b,start,radius,a.Strength*.61f*(1-.1444f*(x*x+z*z)));
+                        var grade=Landslide.Failure(b,start,radius,a.Strength,1-.1444f*(x*x+z*z));
                         if (grade==Vector3.zero) continue;
                         var to=start+grade.normalized*radius*.26f;
                         start.y=b.Height(start.x,start.z)+.55f;
                         to.y=b.Height(to.x,to.z)+.55f;
                         Arrow(start,to);
                     }
-                    return;
                 }
-                var d=a.Direction;
-                var end=a.Point+d;
-                end.y=b.Sample(end).Level;
-                if (d.sqrMagnitude>.01f) Arrow(a.Point+Vector3.up,end+Vector3.up);
-                if (dragging) Circle(b,end,radius,.2f,true,true,.5f);
+                else
+                {
+                    var d=a.Direction;
+                    var end=a.Point+d;
+                    end.y=b.Sample(end).Level;
+                    if (d.sqrMagnitude>.01f) Arrow(a.Point+Vector3.up,end+Vector3.up);
+                    if (dragging) Circle(b,end,radius,.2f,true,true,.5f);
+                }
             }
             else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
             {

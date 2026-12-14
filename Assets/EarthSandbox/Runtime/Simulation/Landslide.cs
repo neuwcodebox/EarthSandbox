@@ -58,8 +58,12 @@ namespace EarthSandbox
             return (.31f+.29f/(depth+.62f))*(1-.33f*damp);
         }
 
-        internal static Vector3 Failure(Basin b,Vector3 p,float radius,float depth)
+        internal static Vector3 Failure(Basin b,Vector3 p,float radius,float strength,float profile)
         {
+            float deep=Min(strength,.62f*radius);
+            float water=b.Water.Cells[Basin.Cell(p.x,p.z)].Depth;
+            if (water>Max(.6f,deep*.38f)) return Vector3.zero;
+            float depth=deep*.61f*profile/(1+water);
             float d=Max(2,radius/5.5f);
             Vector3 grade=Grade(b,p,d);
             float friction=Resistance(b,p,depth);

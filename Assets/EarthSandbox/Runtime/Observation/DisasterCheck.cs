@@ -17,6 +17,19 @@ namespace EarthSandbox
             {
                 yield return Press("Tools/"+tool);
                 Fit("Tool options","Tools");
+                if (tool==Tool.Slide)
+                {
+                    var slope=w.Basin.Bluff+Vector3.left*7;
+                    slope.y=w.Basin.Height(slope.x,slope.z);
+                    var previous=game.Eye.Pose;
+                    game.Eye.SetView(slope+new Vector3(56,89,-43),slope);
+                    yield return null;
+                    yield return Point(tool,slope);
+                    yield return Shot("Slope");
+                    game.Eye.Restore(previous);
+                    yield return null;
+                    continue;
+                }
                 yield return Point(tool,p,tool==Tool.Eruption ? p : p+new Vector3(19,0,33));
                 yield return Shot(tool.ToString());
                 if (tool==Tool.Tsunami)
