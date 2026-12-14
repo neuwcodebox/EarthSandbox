@@ -34,6 +34,10 @@ namespace EarthSandbox
             if (cell.Liquid>0)
             {
                 cell.Steam=1;
+                cell.Quench=Max(cell.Quench,Clamp01((temperature-273)/1140));
+                // Cooling rock keeps its hot interior below a thin skin.
+                // A film washing over it cannot flash an entire column.
+                temperature=Min(temperature,HeatTransfer.Boiling+Min(240,cell.Liquid*420));
                 Solidify(i,at,ref cell);
             }
             if (temperature>HeatTransfer.Boiling)

@@ -15,6 +15,27 @@ namespace EarthSandbox
         internal Vector3 Vent;
         internal float Opened,Closed,Jet,Rate,Width;
         float fedUntil;
+        // Preserve the medium of each plume after the vent emerges.
+        readonly float[] exposure=new float[128];
+        int fed;
+        internal float DryAt(float age)
+        {
+            if (fed==0) return 0;
+            float index=Clamp(age*6,Max(0,fed-128),fed-1);
+            int i=(int)index;
+            return Lerp(exposure[i%128],exposure[(i+1)%128],index-i);
+        }
+        float OpenFraction()
+        {
+            float dry=0;
+            for (int j=-1;j<=1;j++)
+            for (int i=-1;i<=1;i++)
+            {
+                float depth=basin.Sample(Vent+new Vector3(i,0,j)*(Width*.27f)).Depth;
+                dry+=1-SmoothStep(0,1,depth/.64f);
+            }
+            return dry/9;
+        }
         internal static float VentWidth(Intervention a) => Max(a.Radius,Sqrt(a.Strength*.65f));
 
         internal void Erupt(Intervention a)
@@ -22,6 +43,7 @@ namespace EarthSandbox
             Seal();
             Vent=a.Point;
             Opened=fedUntil=world.Seconds;
+            fed=0;
             Closed=Opened+a.Duration;
             Rate=a.Strength;
             Jet=Clamp(a.Direction.y,6,300);
@@ -72,7 +94,10 @@ namespace EarthSandbox
             fedUntil=end;
             float pulse=Pulse(end-Opened);
             int count=Min(5,768-Flight.Count);
-            float eject=count>0 && basin.Sample(Vent).Depth<.35f ? amount*(.14f+.41f*pulse)*Clamp01(Jet/29) : 0;
+            float open=OpenFraction();
+            if (fed>0) open=Lerp(exposure[(fed-1)%128],open,.27f);
+            exposure[fed++%128]=open;
+            float eject=count>0 ? amount*open*(.14f+.41f*pulse)*Clamp01(Jet/29) : 0;
             var rand=Unity.Mathematics.Random.CreateFromIndex((uint)(++volley*7919));
             var air=weather.WindAt(Vent);
             float rise=Sqrt(19.62f*Jet);
@@ -82,6 +107,11 @@ namespace EarthSandbox
                 var radial=new Vector3(Cos(angle),0,Sin(angle));
                 var p=Vent+radial*(Width*rand.NextFloat(.14f,.62f));
                 p.y=basin.Height(p.x,p.z)+.32f;
+                if (basin.Sample(p).Depth>.32f)
+                {
+                    DepositLava(p,eject/count,Max(1.5f,Width*.39f),1450);
+                    continue;
+                }
                 float lift=rise*(.43f+.57f*pulse)*(.56f+.44f*seed);
                 float outward=rand.NextFloat(.27f,1.64f)+Width*2.7f/Max(6,lift);
                 var speed=radial*outward+Vector3.ClampMagnitude(air,12)*(.08f+.24f*seed);
@@ -90,7 +120,7 @@ namespace EarthSandbox
                 FlyingLava+=clot.Volume;
                 Flight.Add(clot);
             }
-            DepositLava(Vent,amount-eject,Width,1470);
+            DepositLava(Vent,amount-eject,Width,1470,1-open);
             Vent.y=basin.Height(Vent.x,Vent.z);
         }
 
@@ -121,7 +151,7 @@ namespace EarthSandbox
             }
         }
 
-        float DepositLava(Vector3 point,float amount,float width,float heat)
+        float DepositLava(Vector3 point,float amount,float width,float heat,float submerged=0)
         {
             int cx=RoundToInt(point.x)+Edge,cz=RoundToInt(point.z)+Edge;
             int r=CeilToInt(width);
@@ -132,6 +162,13 @@ namespace EarthSandbox
             {
                 float w=DistanceWeight((x-cx)*(x-cx)+(z-cz)*(z-cz),width);
                 if (w<=0) continue;
+                // Uneven lobes on a chilled bed. Slowly migrate the feed
+                // through the crust, with identical weights on both passes.
+                if (submerged>0)
+                {
+                    float u=x*.27f+fed*.005f,v=z*.27f-fed*.003f;
+                    w*=1+submerged*(PerlinNoise(u,v)-.5f)*1.3f;
+                }
                 int i=x+z*N;
                 if (pass==0) { weight+=w; continue; }
                 ref var c=ref Wake(i);
@@ -141,8 +178,23 @@ namespace EarthSandbox
                 PouredRock+=added;
                 Flowing+=added;
                 c.Liquid+=added;
+                c.Heat.Fuel=0;
+                if (basin.Water.Cells[i].Depth>.019f)
+                {
+                    // Surface glass forms on contact. Keep the hot interior
+                    // below it instead of turning the whole water column into
+                    // liquid rock for one thermal update on each delivery.
+                    c.Quench=Min(1,c.Quench+Min(.47f,8*added));
+                    c.Energy+=added*1670;
+                    c.Steam=1;
+                    Solidify(i,Position(i),ref c);
+                    TrackLight(i,ref c);
+                    Paint(i,ref c);
+                    c.Slow=false;
+                    continue;
+                }
                 c.Heat.Temperature=Max(c.Heat.Temperature,heat);
-                c.Heat.Fuel=c.Heat.Moisture=0;
+                c.Heat.Moisture=0;
                 c.Exposed=1;
                 QueueFlow(i,ref c);
             }

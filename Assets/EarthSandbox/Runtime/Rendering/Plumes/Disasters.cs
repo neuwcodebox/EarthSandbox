@@ -57,24 +57,28 @@ namespace EarthSandbox
             var wind=w.Weather.WindAt(source.Vent);
             float width=source.Width,scale=Clamp(Pow(source.Rate/48,.33f),.38f,1.9f);
             var lake=w.Basin.Sample(source.Vent);
-            bool wet=lake.Depth>.25f;
             float top=Sqrt(19.62f*source.Jet);
             // Connected incandescent jets, widening and fragmenting on ascent.
-            for (int i=0;i<270 && !wet && !Limited;i++)
+            for (int i=0;i<270 && !Limited;i++)
             {
                 float seed=rng.NextFloat(),life=top*.113f;
                 float age=Repeat(time+seed*life,life),birth=time-age;
+                // Keep the random stream fixed when adjacent particles are
+                // born or retire. Otherwise the whole plume jumps at once.
+                float lift=rng.NextFloat(),spread=rng.NextFloat(),fan=rng.NextFloat();
                 if (birth<0 || birth>=span) continue;
+                float air=source.DryAt(birth);
                 float u=age/life,pulse=Thermal.Pulse(birth);
-                float launch=top*(.54f+.46f*pulse)*(.82f+.18f*rng.NextFloat());
+                float launch=top*Sqrt(air)*(.54f+.46f*pulse)*(.82f+.18f*lift);
                 var side=Direction(i*2.4f+Sin(birth*3)*.43f);
-                float cone=width*(.09f+.42f*rng.NextFloat())+age*(.24f+1.44f*rng.NextFloat());
+                float cone=width*(.09f+.42f*spread)+age*(.24f+1.44f*fan);
+                if (air<.003f) continue;
                 var p=source.Vent+side*cone+wind*(age*.12f);
                 p.y+=age*(launch-4.905f*age);
                 float size=Min(6,width*.236f+scale*.92f)*(.76f+seed*.55f)*(1-u*.64f);
                 var v=Vector3.up*(launch-9.81f*age)+side*1.23f;
                 batch.Streak(Medium.Spatter,p,v,size,
-                    Alpha(new Color32(255,139,52,255),Ease((1-u)*3)),seed,.054f);
+                    Alpha(new Color32(255,139,52,255),air*Ease((1-u)*3)),seed,.054f);
             }
             // Fine, cooler tephra rises with gas instead of falling as lava.
             for(int i=0;i<158 && !Limited;i++)
@@ -84,7 +88,7 @@ namespace EarthSandbox
                 var p=source.Vent+wind*(age*.74f)+Direction(i*2.4f)*(width*.72f+age*2);
                 p.y+=age*(.45f*top+3)*(1-age*.052f);
                 batch.Streak(Medium.Chip,p,wind,scale*(.12f+.38f*seed),
-                    Alpha(new Color32(49,42,39,255),Ease((13-age)*.36f)),seed);
+                    Alpha(new Color32(49,42,39,255),source.DryAt(time-age)*Ease((13-age)*.36f)),seed);
             }
             rng=Unity.Mathematics.Random.CreateFromIndex(122);
             for (int i=0;i<96 && !Limited;i++)
@@ -96,9 +100,47 @@ namespace EarthSandbox
                 float size=(width*1.53f+age*3.97f)*(.75f+.64f*Repeat(i*.619f,1));
                 var p=source.Vent+wind*(age*.83f)+Direction(i*2.4f)*size*.55f;
                 p.y=lake.Level+age*(5+1.28f*Sqrt(source.Jet))*(.83f+.36f*seed);
-                var tint=wet ? new Color32(219,225,216,238) : new Color32(111,97,89,246);
-                batch.Cloud(wet ? Medium.Steam : Medium.Billow,p,size,
-                    Alpha(tint,.32f*Ease(age*.27f)*Ease((20-age)*.14f)),seed);
+                float air=source.DryAt(birth);
+                batch.Cloud(Medium.Billow,p,size,Alpha(new Color32(111,97,89,246),
+                    air*.32f*Ease(age*.27f)*Ease((20-age)*.14f)),seed);
+                float steam=(1-air)/(1+.17f*lake.Depth);
+                p.y=lake.Level+age*3.16f;
+                batch.Cloud(Medium.Steam,p,size*.71f,Alpha(new Color32(209,223,227,255),
+                    steam*.48f*Ease(age*1.3f)*Ease((9-age)*.22f)),seed);
+            }
+        }
+
+        // Turbid plumes follow the rising bed and the local current. No
+        // dependency on the number of physics steps per rendered frame.
+        void Submarine(Experiment w)
+        {
+            var v=w.Thermal;
+            float t=w.ScreenTime-v.Opened;
+            if (v.Rate<=0 || t<0 || w.ScreenTime>v.Closed+9) return;
+            var water=w.Basin.Sample(v.Vent);
+            if (water.Depth<.035f) return;
+            var rng=Unity.Mathematics.Random.CreateFromIndex((uint)Basin.Cell(v.Vent.x,v.Vent.z));
+            float fade=Ease(t*1.4f)*Ease((v.Closed+7-w.ScreenTime)*.24f)*Ease(water.Depth*.9f);
+            float activity=Clamp(Sqrt(v.Rate/32),.25f,1.5f);
+            for (int j=0;j<320 && !Limited;j++)
+            {
+                float seed=rng.NextFloat(),angle=rng.NextFloat()*2*PI;
+                float age=Repeat(t+seed*8,8);
+                float speed=.93f+1.95f*rng.NextFloat(),offset=rng.NextFloat(.09f,.84f);
+                if (age>t || w.ScreenTime-age>v.Closed) continue;
+                float rise=age*speed;
+                var p=v.Vent+Direction(angle)*(v.Width*offset);
+                p.y=w.Basin.Height(p.x,p.z);
+                p+=Vector3.ClampMagnitude(water.Current,2)*(age*.34f)
+                    +Direction(angle+age*1.72f)*(.14f+.17f*age)+Vector3.up*rise;
+                float alpha=fade*Ease(rise*3)*Ease((water.Level-p.y)*3)*Ease(8-age);
+                if (alpha<=.002f) continue;
+                if (j%5==0)
+                    batch.Cloud(Medium.Silt,p,(.57f+rise*.22f)*activity,
+                        Alpha(new Color32(108,108,99,255),alpha*.61f),seed);
+                else
+                    batch.Cloud(Medium.Bubble,p,(.023f+.073f*seed)*activity,
+                        Alpha(new Color32(175,222,238,255),alpha*.89f),seed);
             }
         }
 
@@ -151,7 +193,7 @@ namespace EarthSandbox
                 batch.Cloud(puff.Wet ? Medium.Silt : Medium.Dust,centre,size,
                     Alpha(colour,(puff.Wet ? .58f : .205f)*Ease(1-f)*Ease(t*6)),puff.Seed);
             }
-            if (submerged) return;
+            if (submerged) { Submarine(w); return; }
             Fountain(w);
             if (w.VisibleSea.A.Active || w.VisibleSea.B.Active) Spray(w);
             foreach (var lobe in slide.Flow)

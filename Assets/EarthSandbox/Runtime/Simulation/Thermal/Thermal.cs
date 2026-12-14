@@ -37,7 +37,10 @@ namespace EarthSandbox
         {
             public HeatState Heat;
             public float Energy, Liquid, Crust, Exposed, Steam, Frost, Vapour;
-            internal float RainPending;
+            // The water film and the incandescent interior of a quenched
+            // pillow have different temperatures. Only the skin emits light.
+            internal float RainPending,Quench;
+            internal float Skin => Max(Heat.Temperature,273+1140*Quench);
             public float MaterialHeight;
             internal int Lamp;
             public bool Active,Pending;
@@ -328,6 +331,7 @@ namespace EarthSandbox
             c.Skipped=0;
             c.Energy=0;
             c.Steam=MoveTowards(c.Steam,0,Dt*1.81f);
+            c.Quench=MoveTowards(c.Quench,0,dt*.172f);
             if (basin.Water.Cells[i].Depth>.019f)
             {
                 WaterHeat(i,p,ref c,input,ambient,dt);
@@ -371,9 +375,9 @@ namespace EarthSandbox
             // Bare, spent material has no flame to propagate. A rising water
             // column or an external source always interrupts slow cooling.
             c.Slow=c.Heat.Flame==0 && (c.Heat.Temperature<486 || c.Heat.Fuel==0) &&
-                c.Liquid==0 && c.Steam==0 &&
+                c.Liquid==0 && c.Steam==0 && c.Quench==0 &&
                 (c.Vapour==0 || mist.Count>=MaxParcels) && c.Frost==0;
-            return c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
+            return c.Quench>0 || c.Heat.Burning || c.Liquid>.0001f || c.Steam>0 || c.Vapour>0 || c.Frost>.001f ||
                 Abs(c.Heat.Temperature-ambient)>.95f;
         }
 
@@ -398,7 +402,7 @@ namespace EarthSandbox
                     if (c.Heat.Temperature<=0 || c.Liquid>0) continue;
                     float h=basin.Ground[x+z*Basin.GroundSide];
                     if (Abs(h-c.MaterialHeight)<.29f) continue;
-                    c.Crust=0;
+                    c.Crust=c.Quench=0;
                     if (!c.Active)
                     {
                         c.Heat=Initial(i,Position(i));
@@ -421,7 +425,7 @@ namespace EarthSandbox
                     c.Dirty=false;
                     // Keep resolution near boiling, then spend the upper
                     // half of the byte on the full incandescent range.
-                    float scale=c.Heat.Temperature-273;
+                    float scale=c.Skin-273;
                     float thermal=Min(scale*.139f,125+(scale-125/.139f)*.0866f);
                     var next=new Color32((byte)Clamp(thermal,0,255),
                         (byte)(c.Heat.Char*255),(byte)(c.Heat.Flame*255),

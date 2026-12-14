@@ -247,7 +247,14 @@ Shader "EarthSandbox/Coastal rock and soil"
                     float localK=temp+saturate((temp-620)*.0017)*
                         ((irregularity-.53)*448-blanket*(245-110*exposed)+flow*153);
                     float intensity=lerp(.66,.24,blanket)+.27*exposed+.72*flow;
-                    glowing+=ThermalGlow(localK)*intensity;
+                    // The dark chilled rind is continuous underwater. Light
+                    // escapes through a moving network of narrow cracks.
+                    float covered=stain*smoothstep(.08,.76,water.y)*smoothstep(.08,.7,water.x-p.y);
+                    float seam=1-smoothstep(.006,.046,abs(pat.z+.12*(ripple.x-.5)-.52));
+                    float cracks=max(fissure,saturate(seam*(.19+.91*pat.y)));
+                    float3 pillows=ThermalGlow(temp+92*cracks-290*(1-cracks))
+                        *(.015+.74*cracks*cracks);
+                    glowing+=lerp(ThermalGlow(localK)*intensity,pillows,covered);
                 }
             }
             float3 lit=SurfaceLight(colour,normal,n,i.rws,i.pos.xy,i.extra.y,wet);
