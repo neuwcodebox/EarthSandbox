@@ -9,7 +9,7 @@ namespace EarthSandbox
     // share a trajectory, including the wind recorded when the event began.
     internal readonly struct RisingHead
     {
-        public readonly float Mix,Radius,Elapsed,Opacity,Heat;
+        public readonly float Mix,Radius,Elapsed,Opacity,Heat,Pickup;
         public readonly Vector3 Centre;
 
         public RisingHead(in Signal e,float age)
@@ -17,12 +17,19 @@ namespace EarthSandbox
             float size=e.Radius;
             Mix=SmoothStep(0,1,size/130);
             Elapsed=Max(0,age)/(.42f+Mix*5.7f);
+            // Only the lower part of the expanding cloud can entrain material.
+            // Sample the original surface, before the bed or water moves.
+            float gap=Max(0,e.At.y-e.Surface)/Max(.01f,size*.68f);
+            Pickup=1-SmoothStep(0,1,gap);
             float lift=Sqrt(Max(0,age));
             float grow=Sqrt(1-Exp(-Max(0,age)*3.4f));
             float rise=size*(.35f*grow+.061f*lift+.73f*age/(age+6));
             Centre=e.At+Vector3.up*rise+Vector3.ClampMagnitude(e.Wind,17)*(.8f*age);
             Radius=size*(.135f+.46f*grow+.095f*lift);
-            Opacity=Mix*(1-SmoothStep(0,1,(age-10*Mix)/(6+17*Mix)));
+            float cool=SmoothStep(0,1,(Elapsed-.54f)*.85f);
+            float dilution=Lerp(.32f,1,Pickup);
+            Opacity=Mix*Lerp(1,dilution,cool)*(1-SmoothStep(0,1,
+                (age-(3+7*Pickup)*Mix)/(4+Mix*(10+9*Pickup))));
             Heat=1-SmoothStep(0,1,Elapsed*.83f);
         }
     }
@@ -52,40 +59,47 @@ namespace EarthSandbox
                 if (d>400+28*e.Radius) continue;
                 var r=new Random(unchecked((uint)(e.Sequence*937+3791))|1u);
                 float detail=Clamp01((50+23*e.Radius)/(d+.3f));
-                if (!under) Updraft(e,age,detail);
-                if (!under && e.Kind!=Occurrence.AirFlash && e.Depth>.01f && age>4.8f) continue;
-                if (under) Boil(e,age,detail,ref r);
-                else if (e.Kind==Occurrence.AirFlash) Aloft(e,flow.Drift(e),age,detail,ref r);
+                if (under) { Boil(e,age,detail,ref r); continue; }
+                var head=new RisingHead(e,age);
+                Updraft(e,head,age,detail);
+                if (e.Kind!=Occurrence.AirFlash && e.Depth>.01f && age>4.8f) continue;
+                if (e.Kind==Occurrence.AirFlash) Aloft(e,head,flow.Drift(e),age,detail,ref r);
                 else
                 {
                     var drift=flow.Drift(e);
                     if(age<8.6f) Ejecta(e,drift,age,detail,ref r);
-                    if(e.Depth<.01f && e.Radius>2.4f) Column(e,drift,age,detail);
+                    if(e.Depth<.01f && e.Radius>2.4f) Column(e,head,drift,age,detail);
                 }
             }
         }
 
         // Ascending parcels converge into a waist, spread below the head
         // and curl back on the outside of the rolling crown.
-        void Updraft(in Signal e,float age,float detail)
+        void Updraft(in Signal e,in RisingHead head,float age,float detail)
         {
-            var head=new RisingHead(e,age);
-            float opacity=head.Opacity*Ease((head.Elapsed-.39f)*1.8f);
+            // One finite packet per parcel. Late parcels start at the surface,
+            // clear air leaves only the advecting cloud. Never recycle a trail.
+            float opacity=head.Opacity*head.Pickup*Ease((head.Elapsed-.29f)*1.9f);
             if (opacity<.008f) return;
-            bool steam=e.Depth>.04f && e.Kind!=Occurrence.AirFlash;
+            float progress=age/(2.2f+8.1f*head.Mix);
+            if (progress>=2.2f) return;
+            var source=e.At;
+            source.y=e.Surface;
             var random=new Random(unchecked((uint)(e.Sequence*4123+131))|1u);
             int n=32+(int)(detail*65);
+            var colour=Color32.Lerp(new Color32(73,57,48,255),new Color32(193,202,207,255),
+                Ease(e.Depth*4));
             for (int j=0;j<n && !Limited;j++)
             {
-                float seed=random.NextFloat(),u=Repeat(seed+age*.081f,1);
+                float seed=random.NextFloat(),scatter=random.NextFloat(.06f,.24f);
+                float u=progress*(.85f+scatter)-seed*(.32f+.52f*head.Pickup);
+                float a=opacity*Ease(u*5)*Ease((1-u)*3.6f);
+                if (a<.006f) continue;
                 float angle=j*2.39996f+age*.21f+u;
-                float scatter=random.NextFloat(.06f,.24f);
                 float spread=scatter*(1+2.8f*(u-.36f)*(u-.36f));
-                var p=Vector3.Lerp(e.At,head.Centre,u*.81f);
+                var p=Vector3.Lerp(source,head.Centre,u*.91f);
                 p+=Direction(angle)*spread*head.Radius;
                 float width=head.Radius*(.12f+.19f*seed+.2f*Abs(u-.48f));
-                float a=opacity*Ease(u*8)*Ease((1-u)*5);
-                var colour=steam ? new Color32(193,202,207,255) : new Color32(73,57,48,255);
                 Cloud(Medium.Billow,p,width,Alpha(colour,.69f*a),seed*15+u*.57f);
             }
         }
@@ -156,14 +170,13 @@ namespace EarthSandbox
         // The low, fast skirt entrains soil while the much slower head
         // overturns and draws material up the stem. Keep parcels attached
         // to the moving plume across detail changes.
-        void Column(in Signal e,Vector3 drift,float t,float detail)
+        void Column(in Signal e,in RisingHead head,Vector3 drift,float t,float detail)
         {
             var rand=new Random(unchecked((uint)(e.Sequence*7477+1283))|1u);
             float scale=Min(126,e.Radius)-.34f*Clamp(e.Radius-84,0,42);
             float life=Min(17,7+1.73f*Sqrt(scale));
             if (t>=life) return;
             float age=t/life;
-            var head=new RisingHead(e,t);
             float join=SmoothStep(0,1,scale/58);
             float rise=Lerp(Sqrt(scale)*t*(1.17f+14.7f/(1+.57f*t)),head.Centre.y-e.At.y,join);
             float swell=1-Exp(-t*5.3f);
@@ -212,18 +225,18 @@ namespace EarthSandbox
 
         // Curl a rising volume of hot air into drifting lobes. In open air
         // there is no column of soil or spray erupting from the flash itself.
-        void Aloft(in Signal e,Vector3 drift,float age,float detail,ref Random random)
+        void Aloft(in Signal e,in RisingHead head,Vector3 drift,float age,float detail,ref Random random)
         {
             float size=e.Radius;
-            var head=new RisingHead(e,age);
             float join=SmoothStep(0,1,size/58);
-            float life=3.8f+Sqrt(size)*1.21f;
+            float life=(3.8f+Sqrt(size)*1.21f)*Lerp(.75f,1,head.Pickup);
             if (age>life) return;
             float f=age/life;
             float growth=Sqrt(1-Exp(-age*3.7f));
             int number=24+(int)(detail*Min(164,size*6));
             float arc=age*2.3f/(1+age*.47f);
             float lift=age*(.22f+1.96f/(1+age*.81f));
+            float opacity=Lerp(.64f,1,head.Pickup)*(1-.88f*head.Mix)*(1-head.Heat*join*.97f);
             float flash=.45f+.025f*size;
             for (int k=0;k<number && !Limited;k++)
             {
@@ -233,14 +246,14 @@ namespace EarthSandbox
                 float a=random.NextFloat(-PI,PI)+arc;
                 float r=random.NextFloat(.13f,.41f);
                 float d=(.52f+r*Cos(a))*(.78f+.4f*phase);
-                float y=r*Sin(a)+lift*(k%6==0 ? .07f+.29f*phase : .38f+.54f*phase);
+                float y=r*Sin(a)+lift*(.38f+.54f*phase);
                 var centre=e.At+drift*(.34f+.54f*f)+size*growth*(radial*d+Vector3.up*y);
                 centre=Vector3.Lerp(centre,head.Centre+head.Radius*(radial*d+Vector3.up*(r*Sin(a))),join);
                 float width=size*growth*(.09f+phase*.17f+.39f*f);
                 float fade=Ease(age*7)*(1-Ease(f))*(1-Ease(f*1.34f-phase));
                 byte c=(byte)(74+phase*57+f*29);
                 Cloud(Medium.Billow,centre,width,Alpha(new Color32(c,(byte)(c-5),(byte)(c-9),255),
-                    fade*.68f*Ease(age/flash*1.85f)*(1-.88f*head.Mix)*(1-head.Heat*join*.97f)),phase+arc*.13f);
+                    fade*.68f*Ease(age/flash*1.85f)*opacity),phase+arc*.13f);
                 if (age>flash || k%3!=0) continue;
                 var v=radial+(phase-.47f)*Vector3.up;
                 var spark=e.At+v*(size*growth*(.35f+1.25f*phase))-Vector3.up*(age*age*3.8f);

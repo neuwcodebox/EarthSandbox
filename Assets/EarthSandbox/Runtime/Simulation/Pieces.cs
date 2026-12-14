@@ -28,6 +28,7 @@ namespace EarthSandbox
 
         // The stand caches its transform. Its rooting point, unlike a
         // structural support's reference pose, follows permanent bed slip.
+        internal float RootLift,RootTarget;
         internal void LiftBase(float shift)
         {
             if (Support==Fixing.Rooted)

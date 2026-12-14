@@ -32,16 +32,68 @@ namespace EarthSandbox
             }
         }
 
-        IEnumerator RadianceTrial(bool middle)
+        IEnumerator RootFill()
         {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var tree=w.Forest.Focal;
+            var start=tree.Origin;
+            var root=start-tree.Basis*Vector3.up*(tree.Size.y*.5f);
+            float bed=w.Basin.Height(root.x,root.z);
+            game.Eye.SetView(root+new Vector3(3,3,-8),root+Vector3.up*2,54);
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+            yield return Shot("Stand");
+            int step=0;
+            foreach (float raise in new[]{.18f,1.6f,-1.78f,-2.4f})
+            {
+                var input=new Intervention(raise>0 ? Tool.Raise : Tool.Dig,root,6,Mathf.Abs(raise));
+                Require(w.Actions.Submit(input),"Change cover");
+                for (int i=0;i<42;i++)
+                {
+                    game.AdvanceOne();
+                    if (i==2 || i==41) yield return Shot($"Bed{step}-{i}");
+                }
+                float fill=w.Basin.Height(root.x,root.z)-bed,shift=tree.Position.y-start.y;
+                Note($"cover step={step} fill={fill:F3} shift={shift:F3} rooted={tree.Attached}");
+                if (step<3) Require(tree.Attached && (tree.Origin-tree.Position).sqrMagnitude<1e-6f,"Root and stem agree");
+                if (step==0) Require(shift>=0 && shift<fill*.65f,"Loose soil around trunk");
+                if (step==1) Require(shift<fill && shift>fill-.65f,"Broad uplift with partial burial");
+                if (step==2) Require(Mathf.Abs(shift)<.04f,"No residual root drift");
+                if (step==3) Require(tree.Mobile,"Undercut roots release");
+                step++;
+            }
+        }
+
+        void SurveyTrees(int age)
+        {
+            int lifted=0,mobile=0;
+            float deepest=0,highest=0;
+            var w=game.World;
+            foreach (var tree in w.Forest.Trees)
+            {
+                if (tree.Removed || tree.Fragment) continue;
+                if (!tree.Attached) { mobile++; continue; }
+                var root=tree.Origin-tree.Basis*Vector3.up*(tree.Size.y*.5f);
+                float burial=w.Basin.Height(root.x,root.z)-root.y-.27f;
+                deepest=Mathf.Max(deepest,burial);
+                if (tree.RootLift>.1f) lifted++;
+                highest=Mathf.Max(highest,tree.RootLift);
+            }
+            Note($"grove age={age} displaced={lifted} shift={highest:F2} cover={deepest:F2} free={mobile} awake={w.Dynamics.Awake}");
+        }
+
+        IEnumerator RadianceTrial(string scenario)
+        {
+            bool middle=scenario=="radianceMid";
+            float height=scenario=="cloudHigh" ? 180 : scenario=="cloudLow" ? 55 : 0;
             game.Clock.Pause(true);
             var w=game.World;
             var b=w.Basin;
             var p=w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
             p.y=b.Sample(p).Level;
             var settings=game.Input.For(Tool.Blast);
-            var input=new Intervention(Tool.Blast,p,middle ? settings.Max*.6f : settings.Max,0);
-            game.Eye.SetView(p+new Vector3(-381,159,-401),p+Vector3.up*158,62);
+            var input=new Intervention(Tool.Blast,p,middle ? settings.Max*.6f : settings.Max,height);
+            game.Eye.SetView(p+new Vector3(-381,159+height,-401),p+Vector3.up*(158+height),62);
             Require(w.Actions.Submit(input),"Flash accepted");
             while (w.Bursts.Fired==0 && w.Tick<120) game.AdvanceOne();
             Require(w.Bursts.Fired==1,"Single flash");
@@ -59,12 +111,13 @@ namespace EarthSandbox
                 peak=Mathf.Max(temp,peak);
             }
             Note($"radiance warm={warm} distant={far} peak={peak:F0}");
-            Require(warm>0 && (middle || far>0),"Immediate surface heat");
+            if (height==0) Require(warm>0 && (middle || far>0),"Immediate surface heat");
             long start=w.Tick;
             foreach(int age in new[]{1,9,28,75,138,235,390,610,950,1050,1370,2020})
             {
                 yield return Until(start+age);
                 yield return Shot($"Cloud{age}");
+                if (age is 138 or 390 or 950) SurveyTrees(age);
                 if (age==9 || age==390)
                 {
                     game.View.Layer=1;

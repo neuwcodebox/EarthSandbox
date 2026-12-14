@@ -11,7 +11,13 @@ namespace EarthSandbox
         readonly Dynamics movement;
         readonly List<Vector2> foot = new List<Vector2>(196);
         readonly List<Piece> frame = new List<Piece>();
+        readonly List<Piece> settling=new List<Piece>();
         bool loaded;
+
+        static readonly Vector2[] rim={
+            Vector2.right, new Vector2(.707107f,.707107f), Vector2.up, new Vector2(-.707107f,.707107f),
+            Vector2.left, new Vector2(-.707107f,-.707107f), Vector2.down, new Vector2(.707107f,-.707107f)
+        };
 
         public Supports(Experiment world,Dynamics dynamics)
         {
@@ -47,9 +53,70 @@ namespace EarthSandbox
             return true;
         }
 
+        // Measure loose fill relative to the substrate, which already follows
+        // fault slip. Repeated publications must not ratchet a trunk upwards.
+        bool Roots(Piece p)
+        {
+            var b=world.Basin;
+            var root=p.Origin-p.Basis*Vector3.up*(p.Size.y*.5f);
+            float radius=Mathf.Clamp(p.InitialSize.x*2.7f,.52f,1.65f);
+            float floor=b.Height(root.x,root.z);
+            float fill=Mathf.Max(0,floor-Basin.TerrainAt(b.Original,root.x,root.z));
+            System.Span<float> heights=stackalloc float[8];
+            float shared=0;
+            for (int k=0;k<rim.Length;k++)
+            {
+                float x=root.x+rim[k].x*radius,z=root.z+rim[k].y*radius;
+                heights[k]=b.Height(x,z);
+                if (fill>.001f)
+                    shared+=Mathf.Clamp(heights[k]-Basin.TerrainAt(b.Original,x,z),0,fill);
+            }
+            // A shallow layer packs around the collar. Broad, deep heave
+            // carries the plate more readily than a pile against one side.
+            float cover=.16f+radius*.15f;
+            float load=.57f*fill+.43f*shared/rim.Length;
+            float lift=load*load/(load+cover);
+            float low=root.y-p.RootLift+lift-.34f;
+            int remain=floor>=low ? 1 : 0;
+            for (int k=0;k<rim.Length;k++) if (heights[k]>=low) remain++;
+            p.SupportedFraction=remain/9f;
+            if (remain<4) return false;
+
+            if (Mathf.Abs(lift-p.RootTarget)>.001f)
+            {
+                if (p.RootLift==p.RootTarget) settling.Add(p);
+                p.RootTarget=lift;
+            }
+            return true;
+        }
+
+        void SettleRoots(float dt)
+        {
+            if (settling.Count==0) return;
+            float approach=1-Mathf.Exp(-dt*12);
+            for (int i=settling.Count-1;i>=0;i--)
+            {
+                var p=settling[i];
+                if (p.Attached && p.Support==Fixing.Rooted)
+                {
+                    float delta=p.RootTarget-p.RootLift;
+                    // Limit lag when the ground falls away. A rising bed can
+                    // temporarily bury more stem while the root plate catches up.
+                    float lag=Mathf.Clamp(delta*(1-approach),-.11f,.34f+p.InitialSize.x*.62f);
+                    if (Mathf.Abs(lag)<.002f) lag=0;
+                    p.LiftBase(delta-lag);
+                    p.RootLift=p.RootTarget-lag;
+                    if (lag!=0) continue;
+                }
+                settling[i]=settling[^1];
+                settling.RemoveAt(settling.Count-1);
+            }
+        }
+
         bool HasBase(Piece p)
         {
             var b=world.Basin;
+            if (p.Support==Fixing.Rooted) return Roots(p);
             var size=p.Size;
             var centre=p.Position;
             if (p.Kind==PieceKind.Shingle || p.Kind==PieceKind.Clod)
@@ -61,16 +128,12 @@ namespace EarthSandbox
             if (p.Kind==PieceKind.Tree || p.Kind==PieceKind.Stump || p.Support==Fixing.Fixed)
             {
                 var basePoint=centre-p.Rotation*Vector3.up*(size.y*.5f);
-                bool tree=p.Support==Fixing.Rooted;
-                float radius=tree ? Mathf.Clamp(size.x*2.7f,.52f,1.65f) : Mathf.Max(.13f,size.x*.48f);
-                int remain=0;
-                for (int k=0;k<9;k++)
+                float radius=Mathf.Max(.13f,size.x*.48f);
+                int remain=b.Height(basePoint.x,basePoint.z)>=basePoint.y-.055f ? 1 : 0;
+                for (int k=0;k<rim.Length;k++)
                 {
-                    float theta=k*Mathf.PI*.25f;
-                    float x = basePoint.x + (k==8 ? 0 : Mathf.Cos(theta)*radius);
-                    float z = basePoint.z + (k==8 ? 0 : Mathf.Sin(theta)*radius);
-                    float h=b.Height(x,z);
-                    if (h>=basePoint.y-(tree ? .34f : .055f)) remain++;
+                    float h=b.Height(basePoint.x+rim[k].x*radius,basePoint.z+rim[k].y*radius);
+                    if (h>=basePoint.y-.055f) remain++;
                 }
                 p.SupportedFraction=remain/9f;
                 return remain>=4;
@@ -172,6 +235,7 @@ namespace EarthSandbox
 
         public void Step(float dt)
         {
+            SettleRoots(dt);
             if (!loaded) return;
             bool again=false;
             foreach (var item in frame)

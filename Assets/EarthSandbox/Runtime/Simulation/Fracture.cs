@@ -155,6 +155,7 @@ namespace EarthSandbox
                 child.Uprooted=p.Uprooted && !upperSide;
                 if (child.Uprooted) RootPlate.Attach(child,world.Shapes);
                 child.ParentId=p.Id;
+                if (fixing==Fixing.Rooted) child.RootLift=child.RootTarget=p.RootLift;
                 child.InitialSize=p.InitialSize;
                 child.TextureOffset=p.TextureOffset+shift;
                 child.Crown=crown;
