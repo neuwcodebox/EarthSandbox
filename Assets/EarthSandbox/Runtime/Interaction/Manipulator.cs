@@ -43,7 +43,10 @@ namespace EarthSandbox
             new ToolSettings("냉각",2.5f,.4f,90,1,.065f,12,"배",5),
             new ToolSettings("지진",16,3,175,1.34f,.05f,18,"m",.61f),
             new ToolSettings("천체",2,.13f,36,13,3,42,"km/s",1) { Tilt=53 },
-            new ToolSettings("폭발",42,1,Bursts.MaxSize,0,-30,180)
+            new ToolSettings("폭발",42,1,Bursts.MaxSize,0,-30,180),
+            new ToolSettings("해일",280,42,900,13,.5f,45,"m",13) { Count=3,Yaw=-1 },
+            new ToolSettings("산사태",29,4,84,8,.5f,26,"m",4),
+            new ToolSettings("회오리",33,6,140,79,10,155,"m/s",23)
         };
     }
 
@@ -77,6 +80,7 @@ namespace EarthSandbox
         public bool Dragging { get; private set; }
         public bool Hidden { get; set; }
         public Intervention Proposed { get; private set; }
+        internal Surge Route { get; private set; }
         public Vector3 Focus => Selection.Part is { Removed:false } part ? part.Position : Selection.Point;
         AimPoint anchor;
         Vector3 localGrip;
@@ -123,7 +127,7 @@ namespace EarthSandbox
         {
             var w=game.World;
             bool terrainView=game.View.Layer>=6;
-            if (terrainView && Current is Tool.Inspect or Tool.Dig or Tool.Raise or Tool.Quake)
+            if (terrainView && Current is Tool.Inspect or Tool.Dig or Tool.Raise or Tool.Quake or Tool.Slide)
             {
                 if (!w.Physics.Raycast(ray.origin,ray.direction,out var bed,game.Eye.Lens.farClipPlane,
                     1<<Landscape.BedLayer,QueryTriggerInteraction.Ignore)) return default;
@@ -148,7 +152,7 @@ namespace EarthSandbox
                 first=picked.distance;
                 result=new AimPoint(picked.point,picked.normal,w.Pieces.Find(picked.collider),false);
             }
-            if (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Quake)
+            if (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Quake || Current==Tool.Slide)
             {
                 if (!result.Valid) return default;
                 Vector3 p=result.Point;
@@ -273,10 +277,11 @@ namespace EarthSandbox
                     path.Add(Hover.Point);
             }
             Proposed=Propose();
+            if (Current==Tool.Tsunami) Route=Surge.Plan(game.World.Basin,Proposed);
             if (!Hidden && Current!=Tool.Inspect)
             {
                 var guide=Dragging && Settings.Speed>0 && (Current==Tool.Stone || Current==Tool.Log) ? anchor : Hover;
-                preview.Show(game.World,Proposed,guide,Dragging,path);
+                preview.Show(game.World,Proposed,guide,Dragging,path,Route);
             }
             if (!up || !Dragging) return;
             // A tap on an attached piece must not pull it out of its supports.
@@ -304,6 +309,19 @@ namespace EarthSandbox
             if (dir.magnitude < .11f) dir=Quaternion.Euler(0,s.Yaw,0)*Vector3.right;
             switch (Current)
             {
+                case Tool.Tsunami:
+                    a.Count=s.Count;
+                    if (Dragging && dir.sqrMagnitude>1)
+                        a.Direction=dir.normalized;
+                    else if (s.Yaw>=0)
+                        a.Direction=Quaternion.Euler(0,-s.Yaw,0)*Vector3.right;
+                    break;
+                case Tool.Slide:
+                    if (Dragging && dir.sqrMagnitude>1) a.Direction=dir.normalized;
+                    break;
+                case Tool.Tornado:
+                    a.Direction=Vector3.ClampMagnitude(dir,40*a.Duration);
+                    break;
                 case Tool.Hand:
                     a.Direction=Hover.Point;
                     break;

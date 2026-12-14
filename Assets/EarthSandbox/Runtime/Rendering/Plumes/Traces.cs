@@ -75,6 +75,7 @@ namespace EarthSandbox
         {
             batch.Begin(camera.transform,underwater,world);
             batch.Impacts(world.Entry.Strikes);
+            Disasters(world);
             world.Costs?.Mark(Stage.Ejecta);
             Burning(world);
             world.Costs?.Mark(Stage.Fire);

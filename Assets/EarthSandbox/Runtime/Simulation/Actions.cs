@@ -5,7 +5,7 @@ namespace EarthSandbox
 {
     public enum Tool
     {
-        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast
+        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast, Tsunami, Slide, Tornado
     }
 
     /// <summary>World-space input after picking and before a physics step. No screen or camera dependency.</summary>
@@ -68,7 +68,9 @@ namespace EarthSandbox
         readonly Experiment world;
         readonly Queue<Intervention> waiting = new Queue<Intervention>();
         readonly List<Intervention> running = new List<Intervention>();
-        int placements,scheduled,launches,drops;
+        int placements,scheduled,launches,drops,trains,slides;
+        public bool SeaFull => world.Sea.Slots(world.Seconds)+trains>=2;
+        public bool SlideFull => world.Slides.Active+120*slides>120;
         public bool CanDrop(int count) => world.Bursts.Pending+drops+count<=Bursts.Capacity;
         public bool SkyFull => world.Entry.Path.Active.Count+world.Entry.Working+launches>=FlightPath.Capacity;
         public int NextVariant => 4+(int)((unchecked((uint)world.Basin.Shape.Options.Seed)+
@@ -84,6 +86,16 @@ namespace EarthSandbox
         public bool Submit(Intervention action)
         {
             if (!action.Valid) return false;
+            if (action.Tool==Tool.Tsunami)
+            {
+                if (SeaFull || !Surge.Plan(world.Basin,action).Active) return false;
+                trains++;
+            }
+            if (action.Tool==Tool.Slide)
+            {
+                if (SlideFull) return false;
+                slides++;
+            }
             if (action.Tool==Tool.Blast)
             {
                 if (!CanDrop(action.Count)) return false;
@@ -107,13 +119,16 @@ namespace EarthSandbox
         public void CancelPending()
         {
             waiting.Clear();
-            scheduled=launches=drops=0;
+            scheduled=launches=drops=trains=slides=0;
             world.Fracture.Cancel();
         }
         public void StopSources()
         {
             running.Clear();
             world.Bursts.Stop();
+            world.Sea.Stop();
+            world.Slides.Stop();
+            world.Weather.State.TwisterTime=0;
             world.Weather.State.GustTime=0;
             world.Weather.State.ShowerTime=0;
         }
@@ -154,6 +169,17 @@ namespace EarthSandbox
             var target=world.Pieces[a.Target];
             switch (a.Tool)
             {
+                case Tool.Tsunami:
+                    trains--;
+                    world.Sea.Launch(Surge.Plan(world.Basin,a),world.Seconds);
+                    break;
+                case Tool.Slide:
+                    slides--;
+                    world.Slides.Start(world,a);
+                    break;
+                case Tool.Tornado:
+                    world.Weather.Tornado(a);
+                    break;
                 case Tool.Stone:
                 case Tool.Log:
                     placements++;

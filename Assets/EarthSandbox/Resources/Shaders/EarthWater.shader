@@ -72,22 +72,55 @@ Shader "EarthSandbox/Inland and coastal water"
                 return _ESSeaT-_ESSeaX*p.x-_ESSeaZ*(p.y+_ESDomain.x);
             }
 
-            float Offshore(float2 p,out float3 waveN)
+        float4 _ESRayA,_ESRayB,_ESShapeA,_ESShapeB;
+        float _ESPulsesA,_ESPulsesB;
+        // Analytic continuation of Surge.Level. Return height, horizontal
+        // normal components and foam at the leading shoulder.
+        float4 LongWave(float2 p,float4 ray,float4 shape,float count)
+        {
+            float2 d=p-ray.xy,side=float2(-ray.w,ray.z);
+            float crossRay=dot(d,side);
+            float t=(shape.z-dot(d,ray.zw)+.00012*crossRay*crossRay)/shape.w;
+            float j=clamp(floor(t+.38),0,count-1);
+            t-=j;
+            if (abs(crossRay)>=shape.y || t<-.38 || t>.62) return 0;
+            float span=t<0 ? .155 : .325;
+            float3 x=clamp(float3(t,t+.225,t-.44)/float3(span,.14,.18),-1,1);
+            float3 a=abs(x);
+            float scale=j==0 ? (count>1 ? .82 : 1) : 1/(1+.23*(j-1));
+            float3 weights=float3(1,-.19,-.16)*shape.x*scale*(1-smoothstep(.48,1,abs(crossRay)/shape.y));
+            float h=dot(weights,1-a*a*(3-2*a));
+            float slope=dot(weights,-6*x*(1-a)/float3(span,.14,.18))/shape.w;
+            return float4(h,slope*(ray.zw-.00024*crossRay*side),smoothstep(.18,.79,slope));
+        }
+        float4 Train(float2 p)
+        {
+            float4 q=0;
+            float2 back=clamp(p,-_ESDomain.x,_ESDomain.x)-p;
+            [branch] if (_ESPulsesA>0)
+                q+=LongWave(p,_ESRayA,_ESShapeA,_ESPulsesA)*(1-smoothstep(0,36,-dot(back,_ESRayA.zw)));
+            [branch] if (_ESPulsesB>0)
+                q+=LongWave(p,_ESRayB,_ESShapeB,_ESPulsesB)*(1-smoothstep(0,36,-dot(back,_ESRayB.zw)));
+            return q;
+        }
+        float Offshore(float2 p,out float3 waveN,out float crestHeight)
             {
                 float4 a,b;
                 sincos(SeaPhase(p),a,b);
                 float2 join=clamp(p,-_ESDomain.x,_ESDomain.x);
                 float distance=length(p-join);
                 float fade=1-smoothstep(245,624,distance);
-                float level=dot(_ESSeaH,a)*fade;
-                float4 slope=_ESSeaH*b*fade;
-                waveN=normalize(float3(dot(slope,_ESSeaX),1,dot(slope,_ESSeaZ)));
+            float4 surge=Train(p);
+            crestHeight=surge.w;
+            float level=dot(_ESSeaH,a)*fade+surge.x;
+            float4 slope=_ESSeaH*b*fade;
+            waveN=normalize(float3(dot(slope,_ESSeaX)+surge.y,1,dot(slope,_ESSeaZ)+surge.z));
                 [branch] if (distance<24 && WaterAt(join).y>=0)
                 {
                     float3 normal;
                     float crest;
                     float h=Sheet(join,normal,crest);
-                    float residual=h-dot(_ESSeaH,sin(SeaPhase(join)));
+                float residual=h-dot(_ESSeaH,sin(SeaPhase(join)))-Train(join).x;
                     float taper=1-smoothstep(0,24,distance);
                     level+=taper*residual;
                     waveN=normalize(lerp(waveN,normal,taper));
@@ -104,7 +137,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 o.waveN=float3(0,1,0);
                 o.crestHeight=0;
                 o.coverage=0;
-                [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN);
+            [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN,o.crestHeight);
                 else
                 {
                     float limit=_ESDomain.x-_ESFineRadius;
@@ -315,7 +348,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 // forward-leaning lip entrains air between the one-metre columns.
                 float bore=smoothstep(2.4,4.5,column.y)*smoothstep(.08,.35,1-waveN.y)
                     *smoothstep(.18,1.04,dot(column.zw,waveN.xz))*smoothstep(.01,.48,i.crestHeight);
-                spilling=max(spilling,bore);
+                spilling=max(spilling,i.outer ? i.crestHeight : bore);
                 float3 swirls=.5;
                 float moving=smoothstep(.27,1.82,speed);
                 [branch] if (spilling+agitation+dirt+moving>.004)

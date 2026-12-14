@@ -11,6 +11,7 @@ namespace EarthSandbox
     {
         public float4 Amplitude,Phase,Across,Along;
         float4 characteristic,sideways;
+        public Surge A,B;
 
         public static Swell Offshore(Vector2 wind,float2 seed,float seconds,float angle=0)
         {
@@ -51,26 +52,35 @@ namespace EarthSandbox
             float2 edge=clamp(p,-Basin.Radius,Basin.Radius);
             float r=distance(p,edge);
             var swell=world.VisibleSea;
-            float h=swell.Level(p)*(1-smoothstep(245,624,r));
+            float h=swell.Level(p)*(1-smoothstep(245,624,r))+swell.LongWave(p);
             if (r<24)
             {
                 var border=world.Surface.Sample(b,new Vector3(edge.x,0,edge.y));
                 if (border.HasSurface)
-                    h+=(border.Level-swell.Level(edge))*(1-smoothstep(0,24,r));
+                    h+=(border.Level-swell.Level(edge)-swell.LongWave(edge))*(1-smoothstep(0,24,r));
             }
             return new SurfaceSample { Level=h,Depth=max(0,h-b.Shape.Elevation(p)) };
+        }
+
+        float LongWave(float2 p)
+        {
+            float2 outside=p-clamp(p,-Basin.Radius,Basin.Radius);
+            return A.Level(p)*(1-smoothstep(0,36,dot(outside,A.Direction)))+
+                   B.Level(p)*(1-smoothstep(0,36,dot(outside,B.Direction)));
         }
 
         float Level(float2 p) => dot(Amplitude,sin(Phase-Across*p.x-Along*(p.y+Basin.Radius)));
 
         // The normal discharge carried by the prescribed wave plus its free
         // surface, expressed in metres before multiplying by local wave speed.
-        public float Incident(float x) => dot(characteristic,sin(Phase-Across*x));
+        public float Incident(float x) => dot(characteristic,sin(Phase-Across*x))+
+            A.Incident(float2(x,-Basin.Radius),float2(0,1))+B.Incident(float2(x,-Basin.Radius),float2(0,1));
 
         public float Incident(float x,float z,float inwardX,float inwardZ)
         {
             var scale=Amplitude+inwardX*sideways+inwardZ*(characteristic-Amplitude);
-            return dot(scale,sin(Phase-Across*x-Along*z));
+            float2 p=float2(x,z-Basin.Radius),n=float2(inwardX,inwardZ);
+            return dot(scale,sin(Phase-Across*x-Along*z))+A.Incident(p,n)+B.Incident(p,n);
         }
     }
 }

@@ -146,6 +146,14 @@ namespace EarthSandbox
             var shape=world.Basin.Shape;
             Shader.SetGlobalVector("_ESBasin",new Vector4(shape.Level,shape.Mouth,shape.Outlet-5,0));
             var swell=world.VisibleSea;
+            void Front(Surge s,string ray,string shape,string pulse)
+            {
+                Shader.SetGlobalVector(ray,new Vector4(s.Entry.x,s.Entry.y,s.Direction.x,s.Direction.y));
+                Shader.SetGlobalVector(shape,new Vector4(s.Height,s.Radius,s.Travel,s.Speed*s.Period));
+                Shader.SetGlobalFloat(pulse,s.Count);
+            }
+            Front(swell.A,"_ESRayA","_ESShapeA","_ESPulsesA");
+            Front(swell.B,"_ESRayB","_ESShapeB","_ESPulsesB");
             Shader.SetGlobalVector("_ESSeaH",swell.Amplitude);
             Shader.SetGlobalVector("_ESSeaT",swell.Phase);
             Shader.SetGlobalVector("_ESSeaX",swell.Across);

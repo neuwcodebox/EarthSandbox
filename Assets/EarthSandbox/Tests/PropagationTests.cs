@@ -17,6 +17,25 @@ namespace EarthSandbox.Tests
         [OneTimeTearDown] public void Close() => b.Dispose();
 
         [Test]
+        public void ObliqueTrainReachesSuccessivePointsAndThenEnds()
+        {
+            var a=new Intervention(Tool.Tsunami,Vector3.zero,420,14)
+                { Direction=new Vector3(.4f,0,1),Duration=12,Count=3 };
+            var wave=Surge.Plan(b,a);
+            Assert.IsTrue(wave.Active);
+            Assert.That(wave.Direction.x,Is.EqualTo(a.Direction.normalized.x).Within(.001f));
+            Assert.Zero(wave.Level(wave.Entry));
+            float first=wave.First;
+            var ahead=wave.Entry+wave.Direction*wave.Speed*2;
+            Assert.Less(wave.At(first-3).Level(wave.Entry),0);
+            Assert.Greater(wave.At(first).Level(wave.Entry),wave.At(first).Level(ahead));
+            Assert.That(wave.At(first+2).Level(ahead),Is.EqualTo(14*.82f).Within(.001f));
+            Assert.That(wave.At(first+12).Level(wave.Entry),Is.EqualTo(14).Within(.001f));
+            Assert.Zero(wave.At(first+36).Level(wave.Entry));
+            Assert.IsFalse(wave.At(first+200).Active);
+        }
+
+        [Test]
         public void DirectArrivalUsesDistanceAndAlongPathWind()
         {
             float near=Travel.Seconds(Vector3.zero,Vector3.right*34,340);

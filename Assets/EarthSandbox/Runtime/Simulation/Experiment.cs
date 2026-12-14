@@ -75,8 +75,11 @@ namespace EarthSandbox
             catch { Dispose(); throw; }
         }
 
-        internal Swell VisibleSea => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,ScreenTime,SeaAngle);
-        public Swell Incoming => Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,Seconds,SeaAngle);
+        public readonly SeaEvents Sea=new SeaEvents();
+        public readonly Landslide Slides=new Landslide();
+        Swell Offshore(float time) => Sea.Apply(Swell.Offshore(Weather.State.Background,Basin.Shape.Phase,time,SeaAngle),time);
+        internal Swell VisibleSea => Offshore(ScreenTime);
+        public Swell Incoming => Offshore(Seconds);
         float SeaAngle => Basin.Shape.ThroughRiver ? 0 : Basin.Shape.Phase.y;
 
         public void Step(long tick)
@@ -93,6 +96,7 @@ namespace EarthSandbox
             Costs?.Mark(Stage.Entry);
             Thermal.Step(tick);
             Costs?.Mark(Stage.Heat);
+            Slides.Step(this);
             Sediment.Step(tick);
             Costs?.Mark(Stage.Erosion);
             // Publish root pits with all other changes before the medium is

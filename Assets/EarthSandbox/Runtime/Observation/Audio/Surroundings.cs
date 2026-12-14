@@ -73,6 +73,17 @@ namespace EarthSandbox
             float hush=Clamp01(1-rain*2.31f-.94f*gust-1.62f*fire)*Clamp01(w.Forest.Cover*2);
             float groundLevel=1/(1+.028f*ground);
             float sea=b.Shape.ThroughRiver ? Clamp01((b.Mouth.z-ear.z+6)*.033f)*groundLevel : 0;
+            float slip=w.Slides.Audible(ear);
+            var sky=weather.State;
+            float cyclone=sky.Rotation/110/(1+Vector2.Distance(sky.Eye,new Vector2(ear.x,ear.z))/Max(1,sky.Core*3));
+            float bore=0;
+            var incoming=w.VisibleSea;
+            if (incoming.A.Active || incoming.B.Active)
+            {
+                var here=new Unity.Mathematics.float2(ear.x,ear.z);
+                bore=Clamp01((incoming.A.Level(here)+incoming.B.Level(here))*.09f)*
+                    Clamp01((Max(shore,sea)+.04f)*2.3f)*groundLevel;
+            }
             var mix=new MixFrame
             {
                 Birds=.093f*hush*groundLevel,
@@ -80,8 +91,8 @@ namespace EarthSandbox
                 Rain=rain*.34f*groundLevel,
                 Hearth=.88f*Clamp01(.95f*crackle+.43f*fire),
                 Wind=(.038f+.41f*gust)*air,
-                Surf=.17f*sea+.41f*Clamp01(breaking)+.058f*shore*Min(1,wind*.133f),
-                Roar=.25f*fire,
+                Surf=.47f*bore+.17f*sea+.41f*Clamp01(breaking)+.058f*shore*Min(1,wind*.133f),
+                Roar=.25f*fire+.68f*slip+.58f*cyclone,
                 FlowPan=pan,FirePan=firePan
             };
             if (!underwater && weather.Roofs.Overhead(ear))

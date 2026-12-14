@@ -135,6 +135,12 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "tsunami":
+                case "slip":
+                case "vortex":
+                case "tsunamiLoad":
+                case "slipLoad":
+                case "vortexLoad": yield return Checked(DisasterTrial(scenario)); break;
                 case "forestSlip": yield return Checked(ForestSlip()); break;
                 case "seismic":
                 case "aloft":

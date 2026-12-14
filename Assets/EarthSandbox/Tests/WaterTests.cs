@@ -9,6 +9,28 @@ namespace EarthSandbox.Tests
     {
         const float Dt = SimulationClock.StepSeconds;
 
+        [TestCase(1,0)]
+        [TestCase(-1,0)]
+        [TestCase(0,1)]
+        [TestCase(0,-1)]
+        public void LongWaveOnlyEntersFacingWaterAndAccountsForVolume(int x,int z)
+        {
+            const int n=53;
+            using var g=new WaterGrid(n,n,1);
+            for (int i=0;i<n*n;i++) g.Fill(i,-8,0);
+            int edge=26-x*26+(26-z*26)*n;
+            int next=edge+(x==0 ? 1 : n);
+            g.Fill(next,2,0);
+            double before=g.Volume();
+            var sea=new Swell { A=new Surge { Entry=new float2(-26*x,26-26*z-Basin.Radius),
+                Direction=new float2(x,z),Speed=15,Period=10,Count=1,Height=8,Radius=22 } };
+            g.ExchangeCoast(Dt,sea);
+            Assert.Greater(g.Surface(edge),0);
+            Assert.Zero(g.Cells[next].Depth);
+            Assert.Zero(g.Surface(n*n-1-edge));
+            Assert.That(g.Volume()-before,Is.EqualTo(g.BoundaryVolume).Within(.001));
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]

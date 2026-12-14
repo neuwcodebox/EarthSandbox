@@ -4,7 +4,7 @@ namespace EarthSandbox
 {
     internal enum Mark
     {
-        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast,
+        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast, Tsunami, Slide, Tornado,
         World, Compass, Weather, Lab, Down, Pause, Play, Step, Prev, Next, Reset, Close, Back,
         Help, Settings, Eye, Dot, Pin, Wave, Camera, Shuffle, Check, More
     }
@@ -136,6 +136,20 @@ namespace EarthSandbox
                         Stroke(p,p+(Vector2.Perpendicular(d)-d)*unit*2.41f,1.45f);
                         Stroke(p,p-(Vector2.Perpendicular(d)+d)*unit*2.41f,1.45f);
                     }
+                    break;
+                case Mark.Tsunami:
+                    Path(2,17,6,15,10,8,14,5,18,5,22,9,17,8,15,11,16,14,21,16);
+                    Path(2,21,7,19,12,21,17,19,22,21);
+                    break;
+                case Mark.Slide:
+                    Path(2,4,7,4,12,13,21,20,2,20);
+                    Path(13,4,18,6,16,10,12,8,13,4);
+                    Path(21,11,22,15,19,14,21,11);
+                    break;
+                case Mark.Tornado:
+                    Path(2,5,12,3,22,5,12,8,5,8);
+                    Path(6,11,18,10,14,14,8,15);
+                    Path(14,17,10,19,9,22);
                     break;
                 case Mark.Quake:
                     Path(2,12,6,12,9,4,12,21,15,8,17,12,22,12);break;

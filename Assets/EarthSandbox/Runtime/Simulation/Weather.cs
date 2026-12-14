@@ -15,6 +15,9 @@ namespace EarthSandbox
         public float Overcast, TargetCover, Humidity, TargetRain, Rain, AirK;
         public Vector2 Cloud, Gust, GustCentre, Fall;
         public float ShowerRadius, ShowerGround, ShowerTime, Shower, GustRadius, GustTime;
+        public Vector2 Eye,Track;
+        public float TwisterTime,Life,Core,Spin;
+        public float Rotation => Spin*smoothstep(0,1.6f,Life-TwisterTime)*smoothstep(0,2,TwisterTime);
     }
 
     /// <summary>Resolved wind, rain and soil film on a four-metre grid. No camera input.</summary>
@@ -75,6 +78,15 @@ namespace EarthSandbox
             State.GustTime = seconds;
         }
 
+        public void Tornado(Intervention a)
+        {
+            State.Eye=new Vector2(a.Point.x,a.Point.z);
+            State.Core=clamp(a.Radius,6,140);
+            State.TwisterTime=State.Life=clamp(a.Duration,3,90);
+            State.Spin=clamp(a.Strength,10,155);
+            State.Track=Vector2.ClampMagnitude(new Vector2(a.Direction.x,a.Direction.z)/State.Life,40);
+        }
+
         public void Step(long tick, float dt)
         {
             currentTick=tick;
@@ -83,6 +95,11 @@ namespace EarthSandbox
             State.Overcast = lerp(State.Overcast,State.TargetCover,1-exp(-dt*.67f));
             State.Rain = lerp(State.Rain,State.TargetRain,1-exp(-dt*1.1f));
             if (State.GustTime > 0) State.GustTime = max(0,State.GustTime-dt);
+            if (State.TwisterTime>0)
+            {
+                State.Eye+=State.Track*min(dt,State.TwisterTime);
+                State.TwisterTime=max(0,State.TwisterTime-dt);
+            }
             if (State.ShowerTime > 0)
             {
                 State.ShowerTime = max(0,State.ShowerTime-dt);
@@ -110,6 +127,7 @@ namespace EarthSandbox
                 Flow = VectorXZ(State.Background), Rain = State.Rain,
                 Gust = State.GustTime > 0 ? VectorXZ(State.Gust)*min(1,State.GustTime*2) : default,
                 GustPos = VectorXZ(State.GustCentre), GustScale = max(1,State.GustRadius),
+                Eye=VectorXZ(State.Eye),Spin=State.Rotation,Core=max(1,State.Core),
                 Cloud = VectorXZ(State.Cloud+State.Fall), Shower = State.ShowerTime > 0 ? State.Shower*min(1,State.ShowerTime) : 0,
                 CloudSize = max(1,State.ShowerRadius), Terrain = basin.Ground,
                 Grid = Air, Rates=precipitation, Waves = WaterWind, T = time, Dt = Stride*SimulationClock.StepSeconds,
@@ -186,6 +204,8 @@ namespace EarthSandbox
             [WriteOnly] public NativeArray<float> Rates;
             public float T, Dt, Humidity, GustScale, CloudSize, Rain, Shower;
             public float2 Flow, Gust, GustPos, Cloud;
+            public float2 Eye;
+            public float Spin,Core;
 
             float Height(float2 p)
             {
@@ -197,6 +217,13 @@ namespace EarthSandbox
             {
                 float2 p = new float2(i%N,i/N)*Interval-Basin.Radius;
                 float2 air = Flow + Gust*(1-smoothstep(.24f,1f,length(p-GustPos)/GustScale));
+                if (Spin>0)
+                {
+                    float2 offset=(p-Eye)/Core;
+                    float r2=lengthsq(offset);
+                    if (r2<16)
+                        air+=(float2(-offset.y,offset.x)-offset*.28f)*(Spin*1.94f/(1+r2)*(1-smoothstep(4,16,r2)));
+                }
                 float2 windward = -normalizesafe(air);
                 float h = Height(p);
                 float obstruction = max((Height(p+windward*8)-h)/8,(Height(p+windward*24)-h)/24);

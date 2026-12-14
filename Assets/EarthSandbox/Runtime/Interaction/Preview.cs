@@ -151,7 +151,7 @@ namespace EarthSandbox
             }
         }
 
-        public void Show(Experiment world,Intervention a,AimPoint hover,bool dragging,List<Vector3> path)
+        public void Show(Experiment world,Intervention a,AimPoint hover,bool dragging,List<Vector3> path,Surge route=default)
         {
             eye=lens.transform.position;
             scale=Mathf.Tan(lens.fieldOfView*.5f*Mathf.Deg2Rad)/Mathf.Max(1,lens.pixelHeight);
@@ -263,6 +263,45 @@ namespace EarthSandbox
                     for (int k=1;k<5;k++)
                         Line(Surface(a.Point+f*(j*radius*.1f*k)),Surface(a.Point+f*(j*radius*.1f*(k+1))),2);
                 }
+            }
+            else if (a.Tool==Tool.Tsunami)
+            {
+                tint=route.Active ? new Color(.32f,.95f,1) : new Color(1,.39f,.16f);
+                Vector3 d=route.Active ? new Vector3(route.Direction.x,0,route.Direction.y) : a.Direction;
+                Vector3 side=Vector3.Cross(d,Vector3.up);
+                Vector3 start=new Vector3(route.Entry.x,0,route.Entry.y);
+                float length=Mathf.Clamp(Vector3.Distance(eye,a.Point)*.19f,6,72);
+                Vector3 aim=a.Point+Vector3.up*1.4f;
+                if (d.sqrMagnitude>.01f) Arrow(aim,aim+d*length);
+                if (route.Active)
+                {
+                    for (int j=-4;j<=4;j++)
+                    {
+                        var edge=start+side*(j*.25f*radius);
+                        Line(edge-side*(.1f*radius),edge+side*(.1f*radius),2);
+                        if ((j&1)==0) Arrow(edge,edge+d*length);
+                    }
+                    float run=Mathf.Max(0,Vector3.Dot(aim-start,d));
+                    for (int j=0;j<36;j++)
+                    {
+                        Vector3 q=start+d*(run*j/36);
+                        q.y=world.Basin.Sample(q).Level+.75f;
+                        Line(q,q+d*(run*.016f),1.5f,.7f);
+                    }
+                }
+            }
+            else if (a.Tool==Tool.Slide || a.Tool==Tool.Tornado)
+            {
+                var b=world.Basin;
+                bool slip=a.Tool==Tool.Slide;
+                tint=slip ? new Color(1,.61f,.21f) : new Color(.39f,.92f,1);
+                Circle(b,a.Point,radius,.18f,true,!slip,1);
+                var d=a.Direction;
+                if (slip) d=(d.sqrMagnitude>.01f ? d : Landslide.Down(b,a.Point,radius))*radius;
+                var end=a.Point+d;
+                end.y=slip ? b.Height(end.x,end.z) : b.Sample(end).Level;
+                if (d.sqrMagnitude>.01f) Arrow(a.Point+Vector3.up,end+Vector3.up);
+                if (!slip && dragging) Circle(b,end,radius,.2f,true,true,.5f);
             }
             else if (a.Tool==Tool.Hand || a.Tool==Tool.Cut)
             {

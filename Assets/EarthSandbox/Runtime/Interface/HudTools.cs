@@ -37,7 +37,10 @@ namespace EarthSandbox
             "냉각할 재료를 고르세요   ·   X 중지",
             "드래그한 쪽이 솟고 반대쪽이 내려갑니다",
             "드래그로 진입 방향 설정",
-            "원은 섬광 크기   ·   음수는 물속 깊이"
+            "원은 섬광 크기   ·   음수는 물속 깊이",
+            "클릭 자동 조준 · 드래그로 진행 방향 지정",
+            "비탈을 클릭하거나 흘러갈 쪽으로 드래그",
+            "이동 경로를 드래그 · 클릭하면 제자리"
         };
         static readonly string[] partNames={"암괴","자갈","토사","통나무","기둥","보","판재","소나무","밑동","콘크리트","금속","유리","얼음"};
         static readonly string[] fixNames={"분리","접지","뿌리 고정","기초 고정","연결"};
@@ -65,7 +68,6 @@ namespace EarthSandbox
             var pin=ui.Button(readout,"고정   P",19,244,139,39,AddGauge,true);
             addCaption=pin.GetComponentInChildren<TextMeshProUGUI>();
             follow=ui.Button(readout,"물체 추적   T",165,244,138,39,Track);
-            // At the minimum 1600-unit canvas width the 15-tool dock starts at x=264.
             station=ui.Panel(ui.Root,"Lens",20,-23,228,46,BL);
             ui.Icon(station,Mark.Camera,13,12,22,Subtle);
             stationText=ui.Label(station,"",44,0,178,46,14);
@@ -95,7 +97,16 @@ namespace EarthSandbox
             int n=0;
             var kind=m.Current;
             bool placement=kind==Tool.Log || kind==Tool.Stone;
-            if (kind==Tool.Blast)
+            if (kind==Tool.Tsunami)
+            {
+                parameters[n++].Bind("파면 폭","m",s.Min,s.Max,s.Radius,v=>s.Radius=v,false,v=>$"{2*v:0} m");
+                parameters[n++].Bind("최대 파고","m",s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
+                parameters[n++].Bind("파도 간격","초",7,30,s.Seconds,v=>s.Seconds=v);
+                parameters[n++].Bind("파도 수","회",1,5,s.Count,v=>s.Count=(int)v,true);
+                parameters[n++].Bind("방향 · 동쪽 0°","°",-1,360,s.Yaw,v=>s.Yaw=v,true,
+                    v=>v<0 ? "자동" : $"{v:0}°");
+            }
+            else if (kind==Tool.Blast)
             {
                 parameters[n++].Bind("섬광 반경","m",s.Min,s.Max,s.Radius,v=>s.Radius=v,true,
                     v=>$"약 {Bursts.Width(v):0.0} m");
@@ -112,11 +123,12 @@ namespace EarthSandbox
                 string name=kind==Tool.Log ? "반길이" : "반경";
                 parameters[n++].Bind(name,"m",s.Min,s.Max,s.Radius,v=>s.Radius=v);
             }
-            if (kind!=Tool.Cut && kind!=Tool.Blast)
+            if (kind!=Tool.Cut && kind!=Tool.Blast && kind!=Tool.Tsunami)
             {
                 string name=placement ? "낙하 높이" : kind switch
                 {
                     Tool.Raise=>"높이",Tool.Dig=>"깊이",Tool.Wind=>"풍속",Tool.Pour=>"유량",
+                    Tool.Slide=>"붕괴 깊이",Tool.Tornado=>"회전 풍속",
                     Tool.Hand=>"당기는 힘",Tool.Quake=>"상하 변위",Tool.Entry=>"초기 속력",_=>"세기"
                 };
                 parameters[n++].Bind(name,s.Unit,s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
@@ -130,6 +142,8 @@ namespace EarthSandbox
                 parameters[n++].Bind("수평 속도","m/s",0,55,s.Speed,v=>s.Speed=v);
             if (kind>=Tool.Pour && kind<=Tool.Quake)
                 parameters[n++].Bind(kind==Tool.Quake ? "미끄럼 시간" : "지속 시간","초",.25f,kind==Tool.Quake ? 12 : 120,s.Seconds,v=>s.Seconds=v);
+            if (kind==Tool.Slide) parameters[n++].Bind("붕괴 시간","초",1,16,s.Seconds,v=>s.Seconds=v);
+            if (kind==Tool.Tornado) parameters[n++].Bind("지속 시간","초",3,90,s.Seconds,v=>s.Seconds=v);
             if (kind==Tool.Quake)
             {
                 parameters[n++].Bind("매몰 깊이","m",0,160,s.Burial,v=>s.Burial=v);
@@ -198,6 +212,22 @@ namespace EarthSandbox
                     hasVelocity=s.Speed>0;
                     advice.text=hasVelocity ? "드래그로 이동 방향 지정   ·   점선은 예상 경로" : help[(int)m.Current];
                 }
+                if (m.Current==Tool.Tsunami)
+                {
+                    var train=game.World.Incoming;
+                    var front=train.B.Active ? train.B : train.A;
+                    if (game.World.Actions.SeaFull) advice.text="해일 두 개 진행 중 · X 유입 중지";
+                    else if (m.Hover.Valid && !m.Route.Active)
+                        advice.text=s.Yaw<0 && !m.Dragging ? "외해와 연결된 해안이 없습니다" : "이 방향에는 열린 바다가 없습니다";
+                    else if (m.Dragging && m.Route.Active)
+                        advice.SetText("진행 {0:0}°   ·   첫 마루 약 {1:0.0}초 후",Mathf.Repeat(
+                            Mathf.Atan2(m.Route.Direction.y,m.Route.Direction.x)*Mathf.Rad2Deg,360),m.Route.First);
+                    else if (front.Active && front.First>0)
+                        advice.SetText("입사 지점까지 약 {0:0.0}초   ·   X 중지",front.First);
+                    else advice.text=front.Active ? "해일 진행 중 · X 유입 중지" : help[(int)Tool.Tsunami];
+                }
+                if (m.Current==Tool.Slide)
+                    advice.text=game.World.Actions.SlideFull ? "토사 이동 중 · X 추가 붕괴 중지" : help[(int)Tool.Slide];
                 if (m.Current==Tool.Quake)
                     advice.text=s.NormalFault ? "드래그한 쪽이 내려가고 반대쪽이 솟습니다" : help[(int)Tool.Quake];
                 if (m.Current==Tool.Pour)
