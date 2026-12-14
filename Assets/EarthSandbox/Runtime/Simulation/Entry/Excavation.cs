@@ -41,7 +41,7 @@ namespace EarthSandbox
         int emitted;
         Random random;
         double time,weight,scale=-1,rounding;
-        float settled;
+        float settled,opened;
         const float Excavated=.805f;
         public double Displaced { get; private set; }
         public double Ejected { get; private set; }
@@ -62,7 +62,14 @@ namespace EarthSandbox
             // on its own scale. High-speed excavation approaches the energy law.
             float dent=(float)body.Radius*1.52f*coupling;
             float blend=Clamp01((float)body.Speed/1250);
-            return Min(53,Lerp(Min(width,dent),width,blend*blend*(3-2*blend)));
+            // Keep a large remnant's actual silhouette legible in the scar.
+            // The dispersed fragments keep the smaller, bounded footprint.
+            if (body.Primary)
+            {
+                float excess=Max(0,(float)body.Radius-23);
+                width+=1.05f*excess*excess/(excess+14);
+            }
+            return Min(body.Primary ? 108 : 53,Lerp(Min(width,dent),width,blend*blend*(3-2*blend)));
         }
 
         public Excavation(Experiment w,in Crossing hit,float width)
@@ -331,17 +338,21 @@ namespace EarthSandbox
         // can leave fine ejecta outside the live bed, without duplicating the removed mass.
         public bool Step(Experiment w,float dt)
         {
-            float from=(float)(time/duration);
+            float from=opened;
             float start=duration*Excavated;
             time+=dt;
             float t=Min(1,(float)(time/duration));
+            // A wide cut takes over a second. Keep the first and last
+            // contact, accumulating exact height fractions between passes.
+            if (from<Excavated) Lift(w,t);
+            if (radius>60 && from>0 && t<Excavated && w.Tick%2!=0) return false;
+            opened=t;
             int changed=0;
             double prior=Loose;
             var terrain=w.Terrain;
             var transfer=new Transfer { Surface=terrain.Surface, Result=delta,Exposed=exposed };
             if (from<Excavated)
             {
-                Lift(w,t);
                 exposed.Clear();
                 transfer.From=from;
                 transfer.T=t;
@@ -366,8 +377,8 @@ namespace EarthSandbox
             }
             float returned=Clamp01((float)((time-start)/settling));
             // The fine soil comes down together. Large, slowly settling aprons
-            // accumulate up to three steps of fall before moving the bed.
-            if (returned>0 && weight>0 && (radius<9 || w.Tick%3==0 || returned>=1))
+            // accumulate up to six steps of fall before moving the bed.
+            if (returned>0 && weight>0 && (radius<9 || w.Tick%(radius>60 ? 6 : 3)==0 || returned>=1))
             {
                 if (scale<0) scale=System.Math.Max(0,Loose)/weight;
                 transfer.Deposit=scale;

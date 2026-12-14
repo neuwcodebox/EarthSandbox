@@ -8,7 +8,7 @@ namespace EarthSandbox
     /// by the marker, flare and ground effects. It has no real-world yield.</summary>
     internal sealed class Bursts
     {
-        internal const int MaxCount=8,Capacity=24,MaxSize=135;
+        internal const int MaxCount=8,Capacity=24,MaxSize=210;
         const int Flight=42,Gap=24;
         internal struct Orb
         {
@@ -110,7 +110,9 @@ namespace EarthSandbox
             surface.y=water.Level;
             float span=Width(orb.Size);
             float level=Clamp01(orb.Size*.01f);
-            float power=Sqrt(level);
+            // Give the optional world-scale end of the slider a broader
+            // pulse while preserving the existing small orb settings.
+            float power=Sqrt(level)+.52f*SmoothStep(0,1,(orb.Size-120)/90);
             float footprint=Max(5.7f,span*.65f);
             float depth=Max(0,water.Level-centre.y);
             bool under=depth>.04f;
@@ -138,7 +140,8 @@ namespace EarthSandbox
             w.Waves.Mist.Begin(w,centre,footprint,pressure,1);
             // Keep intense heating in the incandescent core. The short
             // optical flash, pressure front and spray travel much farther.
-            w.Thermal.Apply(centre,span*(.9f-.23f*level*level),480+1460*power);
+            float core=span<=94 ? span : 94+48*Log(1+(span-94)/48);
+            w.Thermal.Apply(centre,core*(.9f-.23f*level*level),480+1460*Min(power,1.16f));
 
             // The top-down wave field takes over only after the pulse reaches
             // the surface. A distant flash leaves no fictitious pit in the ground.
@@ -155,13 +158,13 @@ namespace EarthSandbox
                 w.Waves.Pulse(surface,footprint,pressure,(water.HasSurface ? .85f : 2.96f)*power);
                 Splash(w,surface,footprint,power);
             }
-            float reach=span*.52f*contact;
+            float reach=core*.52f*contact;
             float cut=reach-Max(0,water.Depth)*1.74f;
             if (cut<.85f) return;
             var bed=surface;
             bed.y=b.Height(centre.x,centre.z);
             if (water.HasSurface) w.Sediment.Stir(bed,cut,flash);
-            w.Entry.Open(new Excavation(w,bed,Vector3.zero,cut,water.HasSurface,power,orb.Id,true));
+            w.Entry.Open(new Excavation(w,bed,Vector3.zero,cut,water.HasSurface,Min(power,1.12f),orb.Id,true));
         }
 
         static void Splash(Experiment w,Vector3 at,float span,float power,bool rising=false)

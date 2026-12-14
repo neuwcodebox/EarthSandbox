@@ -44,6 +44,118 @@ namespace EarthSandbox
                     Require(a.Direction.x>.2f && a.Direction.z>.5f,"Oblique bearing");
         }
 
+        IEnumerator SubmarineTrial(string scenario)
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            bool ocean=scenario=="islandVent",deep=scenario!="ventShore";
+            var p=b.Lake;
+            if (ocean)
+            {
+                float depth=0;
+                for(int z=-340;z<=340;z+=12)
+                for(int x=-340;x<=340;x+=12)
+                {
+                    var q=new Vector3(x,0,z);
+                    var sample=b.Sample(q);
+                    if (sample.Depth>depth && Mathf.Abs(sample.Level)<.5f)
+                    { p=q; depth=sample.Depth; }
+                }
+                Require(depth>9,"Open sea vent");
+            }
+            if (!deep)
+            {
+                float best=float.MaxValue;
+                for (int j=0;j<120;j++)
+                {
+                    var q=Vector3.Lerp(b.Lake,b.Grove,j/120f);
+                    float error=Mathf.Abs(b.Sample(q).Depth-1.6f);
+                    if (error<best) { best=error; p=q; }
+                }
+            }
+            p.y=b.Sample(p).Level;
+            var above=p+new Vector3(-22,15,-22);
+            var below=p+new Vector3(-10,Mathf.Min(-2.1f,7-b.Sample(p).Depth),-7);
+            float floor=b.Height(p.x,p.z);
+            Note($"vent site={p:F2} depth={p.y-floor:F3}");
+            var action=new Intervention(Tool.Eruption,p,6,32){Duration=10,Direction=Vector3.up*65};
+            Require(w.Actions.Submit(action),"Vent input");
+            int switches=0;
+            float peak=0,min=1e6f,fall=0,old=0;
+            int k=Basin.Cell(p.x,p.z);
+            double airborne=0;
+            for (int tick=1;tick<=900;tick++)
+            {
+                game.AdvanceOne();
+                var c=w.Thermal.Field(k);
+                airborne=System.Math.Max(airborne,w.Thermal.FlyingLava);
+                float t=c.Skin;
+                if (tick>=90 && tick<=520)
+                {
+                    peak=Mathf.Max(t,peak);
+                    min=Mathf.Min(t,min);
+                    fall=Mathf.Max(fall,old-t);
+                    if ((old>870)!=(t>870)) switches++;
+                }
+                old=t;
+                if (tick is 90 or 169 or 170 or 171 or 172 or 175 or 180 or 300 or 456 or 599 or 660 or 900)
+                {
+                    Note($"vent time={tick} K={t:F0} depth={b.Sample(p).Depth:F2} floor={b.Height(p.x,p.z):F2} air={w.Thermal.FlyingLava:F2}");
+                    if (deep)
+                    {
+                        game.Eye.SetView(below,new Vector3(p.x,b.Height(p.x,p.z)+1,p.z),66);
+                        yield return Shot($"Bed{tick}");
+                    }
+                    if (tick<169 || tick>=180)
+                    {
+                        game.Eye.SetView(above,p+Vector3.up*(deep ? 1 : 6),66);
+                        yield return Shot($"Pool{tick}");
+                    }
+                }
+                else if (tick%15==0) yield return null;
+            }
+            var m=w.Thermal;
+            Note($"seabed switches={switches} min={min:F0} peak={peak:F0} fall={fall:F0} rise={b.Height(p.x,p.z)-floor:F2} airPeak={airborne:F2} poured={m.PouredRock:F3} hard={m.Hardened:F3} flowing={m.Flowing:F3} vapour={m.Evaporated:F2}");
+            Require(switches<=2 && fall<90 && peak>950,"Persistent submerged glow");
+            if (deep) Require(airborne==0 && m.Hardened>319 && m.Field(k).Skin<700,"Cooled submerged bed");
+            else Require(airborne>0,"Vent emerging above the waterline");
+            Require(b.Height(p.x,p.z)>floor && System.Math.Abs(m.Supplied-m.PouredRock-m.FlyingLava-m.Escaped)<.1,"Submarine bed budget");
+        }
+
+        IEnumerator ExtremeTrial(bool entry)
+        {
+            game.Clock.Pause(true);
+            var w=game.World;
+            var b=w.Basin;
+            var at=w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : b.Grove;
+            at.y=b.Sample(at).Level;
+            var tool=entry ? Tool.Entry : Tool.Blast;
+            var settings=game.Input.For(tool);
+            var a=new Intervention(tool,at,settings.Max,entry ? settings.PowerMax : 0);
+            if (entry) a.Direction=Flight.Direction(Vector3.right,settings.Tilt);
+            game.Eye.SetView(at+new Vector3(-303,278,-342),at+Vector3.up*52,63);
+            Require(w.Actions.Submit(a),"Extreme input");
+            int steps=0;
+            while ((entry ? w.Entry.Struck : w.Bursts.Fired)==0 && steps++<1800)
+            {
+                game.AdvanceOne();
+                if (steps%12==0) yield return null;
+            }
+            Require(steps<1800,"Extreme arrival");
+            for (int age=0;age<=720;age++)
+            {
+                if (age>0) game.AdvanceOne();
+                if (age is 2 or 16 or 45 or 96 or 180 or 360 or 720)
+                {
+                    Note($"extreme {tool} age={age} size={settings.Max} cut={w.Entry.Excavated:F1} pieces={w.Dynamics.Awake} hot={w.Thermal.Active}");
+                    yield return Shot($"Scale{age}");
+                }
+                else if (age%12==0) yield return null;
+            }
+            Require(w.Entry.Excavated>0 && double.IsFinite(w.Entry.Excavated),"Finite deformation");
+        }
+
         IEnumerator DisasterTrial(string scenario)
         {
             var w=game.World;

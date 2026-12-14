@@ -180,7 +180,7 @@ namespace EarthSandbox
             var cut=new Excavation(world,hit,radius);
             world.Costs?.Add(Stage.Survey,begin);
             cavities.Add(cut);
-            float grade=Clamp01(radius*(f.Primary ? .05f : .033f));
+            float grade=Clamp01(radius*(f.Primary ? .05f : .033f))+.51f*SmoothStep(0,1,(radius-50)/55);
             float air=grade*compression;
             world.Waves.Pulse(at,Max(7,radius*.67f),air*(f.Submerged ? 490 : 2750),2.57f*grade);
             if (!f.Submerged && f.Primary)
@@ -225,7 +225,7 @@ namespace EarthSandbox
             // Blend into the broad high-speed regime without heating it.
             float lift=Pow(energy*(.03f/(998*9.81f)),.25f);
             float splash=lift/Sqrt(1+lift*lift/144);
-            float span=Min(32,Max((float)f.Radius,Max(splash,Excavation.Size(f)*.78f)));
+            float span=Min(f.Primary ? 93 : 32,Max((float)f.Radius,Max(splash,Excavation.Size(f)*.78f)));
             var direction=f.Motion.normalized;
             float strength=Clamp01(Log10(Max(1,energy))*.15f-.69f);
             world.Events.Add(Occurrence.Entry,at,f.Motion,Max((float)f.Radius,.39f*span),energy,

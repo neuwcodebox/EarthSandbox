@@ -111,7 +111,7 @@ namespace EarthSandbox
         void Column(in Signal e,Vector3 drift,float t,float detail)
         {
             var rand=new Random(unchecked((uint)(e.Sequence*7477+1283))|1u);
-            float scale=Min(54,e.Radius);
+            float scale=Min(126,e.Radius)-.34f*Clamp(e.Radius-84,0,42);
             float life=Min(17,7+1.73f*Sqrt(scale));
             if (t>=life) return;
             float age=t/life;
@@ -200,7 +200,7 @@ namespace EarthSandbox
         {
             bool wet=e.Depth>.01f;
             var wind=travel/Max(age,.016f);
-            float scale=Min(28,e.Radius);
+            float scale=Min(28,e.Radius)+.29f*Clamp(e.Radius-28,0,161);
             float size=Clamp01(scale*.124f);
             float strength=Sqrt(scale*Gravity);
             Vector3 downrange=e.Motion.normalized;

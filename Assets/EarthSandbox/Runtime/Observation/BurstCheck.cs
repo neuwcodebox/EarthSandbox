@@ -192,11 +192,11 @@ namespace EarthSandbox
             Require(w.Entry.Path.Launched==0 && pressure>0 && (below ? mist==0 : mist>0),"Impulse without entry");
         }
 
-        IEnumerator BurstLoad(bool train)
+        IEnumerator BurstLoad(bool train,bool extreme)
         {
             var w=game.World;
             var p=w.Settlement.Plots.Length>0 ? w.Settlement.Plots[0] : w.Basin.Grove;
-            var a=new Intervention(Tool.Blast,p,100,0);
+            var a=new Intervention(Tool.Blast,p,extreme ? Bursts.MaxSize : 100,0);
             if (train)
             {
                 a.Count=Bursts.MaxCount;

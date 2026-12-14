@@ -135,6 +135,11 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "islandVent":
+                case "ventDeep":
+                case "ventShore": yield return Checked(SubmarineTrial(scenario)); break;
+                case "orbMax":
+                case "giant": yield return Checked(ExtremeTrial(scenario=="giant")); break;
                 case "eruption":
                 case "eruptionLoad":
                 case "island":
@@ -180,9 +185,10 @@ namespace EarthSandbox
                 case "blastAir":
                 case "blastEdge":
                     yield return Checked(BurstFrames(scenario)); break;
+                case "orbLoad":
                 case "burstLoad":
                 case "burstTrain":
-                    yield return Checked(BurstLoad(scenario=="burstTrain")); break;
+                    yield return Checked(BurstLoad(scenario=="burstTrain",scenario=="orbLoad")); break;
                 case "waterViews": yield return Checked(WaterViews()); break;
                 case "stoneLake":
                 case "stoneLand": yield return Checked(DarkFlight(scenario=="stoneLake")); break;
