@@ -92,7 +92,11 @@ namespace EarthSandbox
             var c=ground[i];
             var result=c.Heat.Temperature>0 ? c.Heat : Initial(i,Position(i));
             if (skinHeat && world.Seconds-lastFlash<45)
-                result.Temperature=Max(result.Temperature,273+Film(point)*Cooling);
+            {
+                float warmth=Film(point)*Cooling;
+                if (basin.Water.Cells[i].Depth>.02f) warmth=Min(98,warmth);
+                if (warmth>.1f) result.Temperature=Max(result.Temperature,273+warmth);
+            }
             return result;
         }
 

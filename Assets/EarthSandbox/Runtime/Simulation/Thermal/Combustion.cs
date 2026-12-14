@@ -135,7 +135,7 @@ namespace EarthSandbox
             {
                 origin=FireCentre(p,pos);
                 bool canopy=p.Kind==PieceKind.Tree;
-                int period=LitPieces>=400 ? 7 : LitPieces>=160 ? 5 : 3;
+                int period=LitPieces>=720 ? 11 : LitPieces>=400 ? 7 : LitPieces>=160 ? 5 : 3;
                 if (SpreadKey(p.Id,world.Tick,period)==0)
                 {
                     float radius=canopy ? Min(6.4f,p.Size.y*.39f) : Clamp(Pow(p.Volume,1f/3f)*1.55f,.45f,2.33f);
@@ -185,12 +185,13 @@ namespace EarthSandbox
             float rate=Max(c.Heat.Flame,Clamp01(c.Liquid*5));
             // Integrate spread less often inside a large continuous fire.
             // Individual temperatures, rain and extinction are still local.
-            int cadence=Burning>=800 && c.Liquid<=.01f && elapsed<=Dt ? 2 : 1;
+            int cadence=c.Liquid>.01f || elapsed>Dt ? 1 : Burning>=2200 ? 3 : Burning>=800 ? 2 : 1;
             float energy=rate*elapsed;
             if (cadence==1 || SpreadKey(i,world.Tick,cadence)==0)
                 Spread(i,p,in c,wind,speed,energy*cadence);
             world.Costs?.Add(Stage.Spread,start);
-            int period=Active>2500 && c.Liquid>.01f ? 13 : Burning>=1600 ? 17 : Burning>=700 ? 11 : 6;
+            int period=Active>2500 && c.Liquid>.01f ? 13 : Burning>=1600 ? 17 :
+                Burning>=700 || LitPieces>=720 ? 11 : 6;
             if (SpreadKey(i,world.Tick,period)==0)
             {
                 Vector3 flow=new Vector3(wind.x,0,wind.y);

@@ -99,15 +99,20 @@ namespace EarthSandbox
             // full-strength core, with no double dose on its objects.
             foreach (var part in world.Pieces.All)
             {
-                if (part.Removed || part.InWater || part.Flux>0) continue;
-                Vector3 p=part.Position;
+                if (part.Removed || part.InWater) continue;
+                Vector3 p=part.Support==Fixing.Rooted ? part.Origin : part.Position;
                 float d=(p-centre).sqrMagnitude;
                 if (d>reach*reach || d<radius*radius) continue;
                 int x=Clamp(RoundToInt((p.x+Edge)/Stride),0,Side-1);
                 int z=Clamp(RoundToInt((p.z+Edge)/Stride),0,Side-1);
                 float dose=incident[x+z*Side];
                 if (dose<136) continue;
-                Receive(part,p+(source-p).normalized*Min(.45f,part.Size.x*.5f),dose,part.Size.magnitude*.54f);
+                // A thick trunk retains a cooler interior than the thin
+                // surface film. Overlapping pulses share the hottest face.
+                if (part.Kind==PieceKind.Tree) dose*=Lerp(1,.57f,Clamp01(part.Size.x));
+                float gain=dose-Max(0,part.Flux);
+                if (gain>0)
+                    Receive(part,p+(source-p).normalized*Min(.45f,part.Size.x*.5f),gain,part.Size.magnitude*.54f);
             }
         }
     }

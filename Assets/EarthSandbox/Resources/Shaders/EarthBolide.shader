@@ -57,13 +57,16 @@ Shader "EarthSandbox/Entry wake"
                 float depth=LinearEyeDepth(SampleCameraDepth(uv),_ZBufferParams);
                 float b=min(along+halfChord,depth/(radius*max(.001,-TransformWorldToViewDir(ray).z)));
                 if (b<=a) return 0;
-                float tick=(b-a)/18;
+                // Wide nearby volumes cover more pixels. Sample fewer
+                // points over their smooth interior and preserve opacity.
+                int samples=dot(origin,origin)<6 ? 12 : 17;
+                float tick=(b-a)/samples;
                 float3 sun=_ESDirect.xyz;
                 float3 sum=0;
                 float trans=1;
                 float turn=age/(1+.34*age);
                 float jitter=frac(52.982*frac(dot(floor(i.pos.xy),float2(.06711056,.00583715))));
-                [loop] for(int j=0;j<18;j++)
+                [loop] for(int j=0;j<samples;j++)
                 {
                     float3 p=origin+ray*(a+(j+.28+.44*jitter)*tick);
                     float radial=length(p.xz);
@@ -84,6 +87,7 @@ Shader "EarthSandbox/Entry wake"
                     float border=shape+(.53-noise)*(.41+.69*fold);
                     float density=smoothstep(-.12,.14,-border);
                     float alpha=1-exp2(-density*tick*11);
+                    if (alpha<.002) continue;
                     float3 normal=normalize(p+1.47*(w-.5)+.92*(v-.5)+.5*(f-.5));
                     float shine=saturate(.46+.54*dot(sun,normal)+.41*p.y);
                     float cloud=.35+.74*noise+.24*f.r;

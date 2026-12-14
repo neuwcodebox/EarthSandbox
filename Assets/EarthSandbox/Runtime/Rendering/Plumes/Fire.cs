@@ -225,6 +225,12 @@ namespace EarthSandbox
                 var r=Geography.Stream(unchecked((uint)(a.Id*42987+2187)));
                 float d=(centre-eye).sqrMagnitude;
                 int count=d<23*23 ? (tree ? 12 : 8) : d<75*75 ? (tree ? 6 : 3) : (tree ? 3 : 1);
+                if (tree && Sources.Length>1500 && d>110*110)
+                {
+                    // Keep each visible crown, merging distant flame ribbons.
+                    count=d>185*185 ? 1 : 2;
+                    size*=count==1 ? 1.33f : 1.12f;
+                }
                 var offset=Quaternion.Inverse(a.Rotation)*Vector3.up*(size*.29f);
                 for (int k=0;k<count;k++)
                 {
