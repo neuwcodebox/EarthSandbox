@@ -75,11 +75,11 @@ namespace EarthSandbox
         // A generated shoreline can meet any side of the domain. Exchange
         // only at submerged perimeter cells. Apply the net exchange before
         // the regular conservative solve and count a corner only once.
-        public void ExchangeCoast(float seconds,Swell incoming)
+        public void ExchangeCoast(float seconds,Swell incoming,int sideEnd=0)
         {
             new Coast
             {
-                W=Width,H=Height,Dx=Spacing,Ratio=seconds/Spacing,Offshore=incoming,
+                W=Width,H=Height,Dx=Spacing,Ratio=seconds/Spacing,Offshore=incoming,SideEnd=sideEnd,
                 Cells=Cells,Bed=Bed,Totals=totals
             }.Run();
             BoundaryVolume+=totals[0].x*Area;
@@ -89,7 +89,7 @@ namespace EarthSandbox
         [BurstCompile(CompileSynchronously=true)]
         struct Coast : IJob
         {
-            public int W,H;
+            public int W,H,SideEnd;
             public float Dx,Ratio;
             public Swell Offshore;
             public NativeArray<Column> Cells;
@@ -115,12 +115,13 @@ namespace EarthSandbox
             public void Execute()
             {
                 double3 total=default;
-                for (int x=0;x<W;x++)
+                for (int x=0;SideEnd==0 && x<W;x++)
                 {
                     Edge(x,0,0,1,ref total);
                     if (H>1) Edge(x,H-1,0,-1,ref total);
                 }
-                for (int z=1;z<H-1;z++)
+                int end=SideEnd==0 ? H-1 : SideEnd;
+                for (int z=1;z<end;z++)
                 {
                     Edge(0,z,1,0,ref total);
                     if (W>1) Edge(W-1,z,-1,0,ref total);
@@ -143,7 +144,7 @@ namespace EarthSandbox
             {
                 Cells=Cells,Bed=Bed,Flux=flux,W=Width,H=Height,
                 Wet=occupied,Active=active,Count=strips,
-                Damping=Friction,Dt=seconds/steps,Dx=Spacing
+                Damping=Friction,Train=incoming.A.Active || incoming.B.Active,Dt=seconds/steps,Dx=Spacing
             };
             var limit=new Limit
             {
@@ -250,6 +251,14 @@ namespace EarthSandbox
                 float4 drive=9.81f*(Dt/Dx)*h*(a-b);
                 float4 drag=Damping*(1+.08f*math.abs(q)/math.max(.0025f,h*h));
                 float4 bore=math.saturate((math.abs(a-b)-.045f*h)/(.32f*h));
+                // Preserve incoming long waves over the shelf but keep the
+                // regular friction and slope limiter in shallow wash.
+                if (Train)
+                {
+                    float4 shelf=math.saturate((h-.6f)*.24f);
+                    drag*=1-.87f*shelf;
+                    bore*=1-.48f*shelf;
+                }
                 drag+=bore*math.sqrt(9.81f*h)/Dx;
                 float4 flux=(q+drive)/(1+Dt*drag);
                 float4 donor=math.min(h,math.select(db,da,flux>0));
@@ -290,6 +299,8 @@ namespace EarthSandbox
                 float blend=math.min(.45f,u*Dt/Dx)*math.saturate(1.4f-next);
                 return sign*math.lerp(q,carry,blend);
             }
+
+            public bool Train;
 
             float4 Floors(int i) => new float4(Bed[i],Bed[i+1],Bed[i+2],Bed[i+3]);
 

@@ -157,7 +157,7 @@ namespace EarthSandbox
             scale=Mathf.Tan(lens.fieldOfView*.5f*Mathf.Deg2Rad)/Mathf.Max(1,lens.pixelHeight);
             tint = a.Tool switch
             {
-                Tool.Dig or Tool.Cut or Tool.Heat or Tool.Entry or Tool.Blast => new Color(1,.41f,.105f),
+                Tool.Dig or Tool.Cut or Tool.Heat or Tool.Eruption or Tool.Entry or Tool.Blast => new Color(1,.41f,.105f),
                 Tool.Cool or Tool.Rain or Tool.Pour => new Color(.16f,.79f,1),
                 _ => new Color(.27f,1,.74f)
             };
@@ -263,6 +263,14 @@ namespace EarthSandbox
                     for (int k=1;k<5;k++)
                         Line(Surface(a.Point+f*(j*radius*.1f*k)),Surface(a.Point+f*(j*radius*.1f*(k+1))),2);
                 }
+            }
+            else if (a.Tool==Tool.Eruption)
+            {
+                var b=world.Basin;
+                var vent=a.Point;
+                vent.y=b.Height(vent.x,vent.z);
+                Circle(b,vent,Thermal.VentWidth(a),.16f,true,false,1);
+                Arrow(vent,vent+a.Direction);
             }
             else if (a.Tool==Tool.Tsunami)
             {

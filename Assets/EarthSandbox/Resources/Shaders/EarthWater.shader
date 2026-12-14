@@ -80,18 +80,24 @@ Shader "EarthSandbox/Inland and coastal water"
         {
             float2 d=p-ray.xy,side=float2(-ray.w,ray.z);
             float crossRay=dot(d,side);
-            float t=(shape.z-dot(d,ray.zw)+.00012*crossRay*crossRay)/shape.w;
+            float2 curves=crossRay*float2(.039,.103);
+            float2 offsets,rates;
+            sincos(curves,offsets,rates);
+            float warp=.00012*crossRay*crossRay+dot(float2(4,1.46),offsets);
+            float t=(shape.z-dot(d,ray.zw)+warp)/shape.w;
             float j=clamp(floor(t+.38),0,count-1);
             t-=j;
             if (abs(crossRay)>=shape.y || t<-.38 || t>.62) return 0;
-            float span=t<0 ? .155 : .325;
-            float3 x=clamp(float3(t,t+.225,t-.44)/float3(span,.14,.18),-1,1);
+            float span=t<0 ? .18 : .38;
+            float3 x=clamp(float3(t,t+.245,t-.46)/float3(span,.14,.18),-1,1);
             float3 a=abs(x);
             float scale=j==0 ? (count>1 ? .82 : 1) : 1/(1+.23*(j-1));
-            float3 weights=float3(1,-.19,-.16)*shape.x*scale*(1-smoothstep(.48,1,abs(crossRay)/shape.y));
+            float3 weights=float3(1,-.19,-.16)*shape.x*scale*(.93+.07*cos(crossRay*.052))*(1-smoothstep(.48,1,abs(crossRay)/shape.y));
             float h=dot(weights,1-a*a*(3-2*a));
             float slope=dot(weights,-6*x*(1-a)/float3(span,.14,.18))/shape.w;
-            return float4(h,slope*(ray.zw-.00024*crossRay*side),smoothstep(.18,.79,slope));
+            float curve=.00024*crossRay+dot(float2(.156,.15038),rates);
+            float cap=smoothstep(.22,.82,slope)*(.42+.16*rates.x+.13*offsets.y);
+            return float4(h,slope*(ray.zw-curve*side),cap);
         }
         float4 Train(float2 p)
         {
@@ -111,7 +117,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float distance=length(p-join);
                 float fade=1-smoothstep(245,624,distance);
             float4 surge=Train(p);
-            crestHeight=surge.w;
+            crestHeight=surge.w*smoothstep(0,25,distance);
             float level=dot(_ESSeaH,a)*fade+surge.x;
             float4 slope=_ESSeaH*b*fade;
             waveN=normalize(float3(dot(slope,_ESSeaX)+surge.y,1,dot(slope,_ESSeaZ)+surge.z));
@@ -349,6 +355,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 float bore=smoothstep(2.4,4.5,column.y)*smoothstep(.08,.35,1-waveN.y)
                     *smoothstep(.18,1.04,dot(column.zw,waveN.xz))*smoothstep(.01,.48,i.crestHeight);
                 spilling=max(spilling,i.outer ? i.crestHeight : bore);
+                if(i.outer && spilling>0) spilling*=smoothstep(.19,.76,CloudNoise(p.xz*.018+t*.016,.48).x);
                 float3 swirls=.5;
                 float moving=smoothstep(.27,1.82,speed);
                 [branch] if (spilling+agitation+dirt+moving>.004)

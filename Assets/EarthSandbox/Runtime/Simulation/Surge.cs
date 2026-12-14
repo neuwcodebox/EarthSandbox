@@ -25,7 +25,7 @@ namespace EarthSandbox
             var bed=b.Water.Bed;
             // A manual bearing is never snapped to a cardinal direction.
             // Find the closest open inlet to the requested line of travel.
-            for (int face=0;face<(b.Shape.ThroughRiver ? 1 : 4);face++)
+            for (int face=0;face<4;face++)
             {
                 float2 inward=face==0 ? float2(0,1) : face==1 ? float2(0,-1) :
                     face==2 ? float2(1,0) : float2(-1,0);
@@ -36,6 +36,7 @@ namespace EarthSandbox
                     float depth=-bed[begin+k*(face>=2 ? n : 1)];
                     if (depth<.02f) continue;
                     float2 p=-inward*r+(face>=2 ? float2(0,k-r) : float2(k-r,0));
+                    if (b.Shape.ThroughRiver && p.y>b.Shape.Mouth) continue;
                     float2 delta=at-p;
                     float2 d=auto ? normalizesafe(delta+inward*32,inward) : dir;
                     float side=abs(delta.x*d.y-delta.y*d.x);
@@ -51,8 +52,26 @@ namespace EarthSandbox
             float height=clamp(a.Strength,.2f,45);
             float speed=12+2.15f*sqrt(height);
             float period=clamp(a.Duration,7,30);
-            return new Surge { Entry=entry,Direction=heading,Height=height,Radius=clamp(a.Radius,42,900),
-                Speed=speed,Period=period,Count=clamp(a.Count,1,5),Travel=-110-.31f*period*speed };
+            // Start the entire oblique front offshore, including the wing
+            // closest to a corner. Sample the perimeter only while aiming.
+            float width=clamp(a.Radius,42,900);
+            float travel=-110-.31f*period*speed;
+            for (int k=-r;k<=r;k+=12)
+            {
+                Approach(float2(k,-r));
+                Approach(float2(k,r));
+                Approach(float2(-r,k));
+                Approach(float2(r,k));
+            }
+            void Approach(float2 point)
+            {
+                float2 offset=point-entry;
+                float side=abs(offset.x*heading.y-offset.y*heading.x);
+                if (side<=width)
+                    travel=min(travel,dot(offset,heading)-.00012f*side*side-52-.38f*speed*period);
+            }
+            return new Surge { Entry=entry,Direction=heading,Height=height,Radius=width,
+                Speed=speed,Period=period,Count=clamp(a.Count,1,5),Travel=travel };
         }
 
         public Surge At(float seconds)
@@ -68,14 +87,15 @@ namespace EarthSandbox
             if (Count==0) return 0;
             float2 d=p-Entry;
             float across=dot(d,float2(-Direction.y,Direction.x));
-            float t=(Travel-dot(d,Direction)+.00012f*across*across)/(Speed*Period);
+            float warp=.00012f*across*across+4*sin(across*.039f)+1.46f*sin(across*.103f);
+            float t=(Travel-dot(d,Direction)+warp)/(Speed*Period);
             int j=clamp((int)floor(t+.38f),0,Count-1);
             t-=j;
             if (abs(across)>=Radius || t<-.38f || t>.62f) return 0;
-            float pulse=1-smoothstep(0,1,abs(t)/(t<0 ? .155f : .325f));
-            pulse-=.19f*(1-smoothstep(0,.14f,abs(t+.225f)))+.16f*(1-smoothstep(0,.18f,abs(t-.44f)));
+            float pulse=1-smoothstep(0,1,abs(t)/(t<0 ? .18f : .38f));
+            pulse-=.19f*(1-smoothstep(0,.14f,abs(t+.245f)))+.16f*(1-smoothstep(0,.18f,abs(t-.46f)));
             float scale=j==0 ? (Count>1 ? .82f : 1) : 1/(1+.23f*(j-1));
-            return Height*scale*pulse*(1-smoothstep(.48f,1,abs(across)/Radius));
+            return Height*scale*pulse*(.93f+.07f*cos(across*.052f))*(1-smoothstep(.48f,1,abs(across)/Radius));
         }
 
         public float Incident(float2 p,float2 inward)
@@ -89,15 +109,13 @@ namespace EarthSandbox
     {
         Surge first,second;
         float start,other;
-        public Surge Latest { get; private set; }
         public int Slots(float time) => (first.At(time-start).Active ? 1 : 0)+(second.At(time-other).Active ? 1 : 0);
         public void Launch(Surge wave,float time)
         {
             if (!first.At(time-start).Active) { first=wave;start=time; }
             else { second=wave;other=time; }
-            Latest=wave;
         }
-        public void Stop() => first=second=Latest=default;
+        public void Stop() => first=second=default;
         public Swell Apply(Swell swell,float time)
         {
             swell.A=first.At(time-start);

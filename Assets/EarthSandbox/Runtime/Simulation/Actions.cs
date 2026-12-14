@@ -5,7 +5,7 @@ namespace EarthSandbox
 {
     public enum Tool
     {
-        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast, Tsunami, Slide, Tornado
+        Inspect, Hand, Stone, Log, Dig, Raise, Cut, Pour, Wind, Rain, Heat, Cool, Quake, Entry, Blast, Tsunami, Slide, Tornado, Eruption
     }
 
     /// <summary>World-space input after picking and before a physics step. No screen or camera dependency.</summary>
@@ -128,6 +128,7 @@ namespace EarthSandbox
             world.Bursts.Stop();
             world.Sea.Stop();
             world.Slides.Stop();
+            world.Thermal.Seal();
             world.Weather.State.TwisterTime=0;
             world.Weather.State.GustTime=0;
             world.Weather.State.ShowerTime=0;
@@ -176,6 +177,9 @@ namespace EarthSandbox
                 case Tool.Slide:
                     slides--;
                     world.Slides.Start(world,a);
+                    break;
+                case Tool.Eruption:
+                    world.Thermal.Erupt(a);
                     break;
                 case Tool.Tornado:
                     world.Weather.Tornado(a);

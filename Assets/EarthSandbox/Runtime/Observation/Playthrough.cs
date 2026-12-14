@@ -26,7 +26,7 @@ namespace EarthSandbox
             Note($"focused={Application.isFocused} frames={rendered} pointer={Mouse.current==pointer} keyboard={Keyboard.current==keys}");
             yield return Checked(mode switch
             {
-                "faultUI"=>FaultTrial(), "blastUI"=>BurstTrial(), "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
+                "disasterUI"=>DisasterUI(), "faultUI"=>FaultTrial(), "blastUI"=>BurstTrial(), "basin"=>Survey(), "works" or "away"=>Works(), "climate"=>Materials(),
                 "rapid"=>Fast(), "pose"=>Placement(), "focus"=>FocusTrial(), "grip"=>GripTrial(), "slow"=>SlowTrial(),
                 "cycles"=>Cycles(), "live"=>LiveTrial(), "display"=>DisplayTrial(), _=>Window()
             });
@@ -100,6 +100,7 @@ namespace EarthSandbox
                 InputSystem.QueueStateEvent(pointer,new MouseState { position=to,delta=to-from }.WithButton(MouseButton.Left));
                 yield return null;
             }
+            if (mode=="disasterUI" && from!=to && game.Input.Dragging) yield return Shot("Drag"+game.Input.Current);
             if (mode=="faultUI" && from!=to) yield return Shot("Drag");
             if (cancel) yield return Tap(Key.Escape);
             InputSystem.QueueStateEvent(pointer,new MouseState { position=to });

@@ -30,7 +30,8 @@ namespace EarthSandbox
         public void Step()
         {
             var air=world.Weather;
-            if (air.State.Background.sqrMagnitude>14*14 || air.State.GustTime>0)
+            bool flood=world.Sea.Slots(world.Seconds)>0;
+            if (flood || air.State.Background.sqrMagnitude>14*14 || air.State.GustTime>0 || air.State.TwisterTime>0)
                 lastGust=world.Tick;
             if (world.Tick-lastGust<180)
             {
@@ -41,6 +42,12 @@ namespace EarthSandbox
                     var tree=stand[i];
                     if (tree.Removed || tree.Support!=Fixing.Rooted || tree.Kind!=PieceKind.Tree) continue;
                     var wind=air.WindAt(tree.Origin);
+                    if (flood)
+                    {
+                        var cell=world.Basin.Water.Cells[Basin.Cell(tree.Origin.x,tree.Origin.z)];
+                        if (cell.Depth>.22f)
+                            wind+=new Vector3(cell.X,0,cell.Z)*(14*Mathf.Clamp01((cell.Depth-.22f)/1.8f)/cell.Depth);
+                    }
                     float speed=wind.magnitude;
                     float wet=air.At(tree.Origin).z;
                     float leverage=tree.Size.y/(tree.Size.x+.01f);
@@ -50,7 +57,7 @@ namespace EarthSandbox
                     float stress=load/Mathf.Max(.15f,Mathf.Min(stem,roots));
                     tree.WindLoad=Mathf.Max(0,tree.WindLoad+Mathf.Clamp(stress-.95f,-.95f,2.75f)*
                         (Batches*SimulationClock.StepSeconds));
-                    if (tree.WindLoad<1 || released>=2) continue;
+                    if (tree.WindLoad<1 || released>=(world.Dynamics.Load>420 ? 1 : 2)) continue;
                     Vector3 drive=wind.normalized*Mathf.Min(3.7f,speed*.073f);
                     var basePoint=tree.Origin-tree.Node.up*(tree.Size.y*.5f);
                     Vector3 point=basePoint+tree.Node.up*Mathf.Max(.77f,tree.Size.y*(.09f+.037f*tree.Variant));

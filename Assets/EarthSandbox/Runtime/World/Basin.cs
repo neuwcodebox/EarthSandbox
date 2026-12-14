@@ -245,8 +245,12 @@ namespace EarthSandbox
             if (!Shape.ThroughRiver)
             {
                 Water.ExchangeCoast(dt,incoming);
-                return Water.Schedule(dt,default);
+                return Water.Schedule(dt,incoming);
             }
+            // The through-river uses its own south flux, but its side
+            // coasts below the mouth can also admit oblique long waves.
+            if (incoming.A.Active || incoming.B.Active)
+                Water.ExchangeCoast(dt,incoming,(int)(Shape.Mouth+Radius)+1);
             // A distributed spring feeds the lake. The outlet is free to close or move.
             int spring = Cell(Lake.x, Lake.z + Shape.Radius.y * .42f);
             float volume = 13 * dt;

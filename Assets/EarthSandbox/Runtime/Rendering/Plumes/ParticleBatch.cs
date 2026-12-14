@@ -45,7 +45,7 @@ namespace EarthSandbox
         NativeList<Signal> jets;
         Weather.DustField flow;
         int generation,next,first;
-        bool impacts;
+        bool impacts,crowded;
         float now;
         NativeReference<int4> result;
         internal Vector3 eye,right,up,forward;
@@ -72,6 +72,7 @@ namespace EarthSandbox
         internal void Begin(Transform pose,bool underwater,Experiment world)
         {
             flow=world.Weather.Airborne;
+            crowded=world.Dynamics.Load>300;
             now=world.ScreenTime;
             Quads=ActiveHits=Sprays=SiltClouds=0;
             eye=pose.position;
@@ -144,6 +145,11 @@ namespace EarthSandbox
                 float d=relative.magnitude;
                 if (d>165+128*e.Radius || Vector3.Dot(forward,relative)<-24-6*e.Radius) continue;
                 float detail=Mathf.Clamp01((20+42*e.Radius)/(d+.3f));
+                if (crowded && d>10)
+                {
+                    if (e.Kind==Occurrence.Contact && e.Energy<40 && d>35) continue;
+                    detail*=Mathf.Clamp(13/d,.17f,1);
+                }
                 var r=new Random(unchecked((uint)(e.Sequence*937+e.Source*29+3791))|1u);
                 int before=Quads;
                 switch (e.Kind)

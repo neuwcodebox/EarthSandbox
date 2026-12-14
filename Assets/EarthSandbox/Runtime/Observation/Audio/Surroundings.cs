@@ -12,7 +12,7 @@ namespace EarthSandbox
             float wind=weather.WindAt(ear).magnitude;
             float air=Exp(-.000091f*Max(0,ear.y));
             float rain=weather.At(ear).w;
-            float nearest=0,pan=0,flow=0,shore=0,breaking=0,hot=0,crackle=0,firePan=0;
+            float bore=0,nearest=0,pan=0,flow=0,shore=0,breaking=0,hot=0,crackle=0,firePan=0;
             float ground=Max(0,ear.y-b.Height(ear.x,ear.z));
             if (ear.y<260)
             {
@@ -28,7 +28,9 @@ namespace EarthSandbox
                     var delta=new Vector3(x,b.Water.Surface(k),z)-ear;
                     float distance=delta.magnitude;
                     float weight=1/(1+distance*.39f);
-                    float current=Min(2,Sqrt(a.X*a.X+a.Z*a.Z)/Max(.12f,a.Depth));
+                    float current=Sqrt(a.X*a.X+a.Z*a.Z)/Max(.12f,a.Depth);
+                    bore=Max(bore,Clamp01((current-1)*.21f)*Clamp01(a.Depth*.45f)/(1+.048f*distance));
+                    current=Min(2,current);
                     float bubbles=w.Aeration.Foam[k];
                     float strength=weight*(current+.59f*bubbles+.12f);
                     breaking=Max(breaking,weight*bubbles*Min(1,.35f+current));
@@ -74,11 +76,13 @@ namespace EarthSandbox
             float groundLevel=1/(1+.028f*ground);
             float sea=b.Shape.ThroughRiver ? Clamp01((b.Mouth.z-ear.z+6)*.033f)*groundLevel : 0;
             float slip=w.Slides.Audible(ear);
+            var vent=w.Thermal;
+            float lava=Min(1,Sqrt(vent.Rate)*.1f)*Clamp01((w.Seconds-vent.Opened)*2)*
+                Clamp01(1+(vent.Closed-w.Seconds)*.34f)/(1+.012f*(vent.Vent-ear).magnitude);
             var sky=weather.State;
             float cyclone=sky.Rotation/110/(1+Vector2.Distance(sky.Eye,new Vector2(ear.x,ear.z))/Max(1,sky.Core*3));
-            float bore=0;
             var incoming=w.VisibleSea;
-            if (incoming.A.Active || incoming.B.Active)
+            if (!Basin.Contains(ear.x,ear.z) && (incoming.A.Active || incoming.B.Active))
             {
                 var here=new Unity.Mathematics.float2(ear.x,ear.z);
                 bore=Clamp01((incoming.A.Level(here)+incoming.B.Level(here))*.09f)*
@@ -92,7 +96,7 @@ namespace EarthSandbox
                 Hearth=.88f*Clamp01(.95f*crackle+.43f*fire),
                 Wind=(.038f+.41f*gust)*air,
                 Surf=.47f*bore+.17f*sea+.41f*Clamp01(breaking)+.058f*shore*Min(1,wind*.133f),
-                Roar=.25f*fire+.68f*slip+.58f*cyclone,
+                Roar=.76f*lava+.25f*fire+.68f*slip+.58f*cyclone,
                 FlowPan=pan,FirePan=firePan
             };
             if (!underwater && weather.Roofs.Overhead(ear))

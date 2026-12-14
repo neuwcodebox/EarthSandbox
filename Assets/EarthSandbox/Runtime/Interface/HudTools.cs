@@ -40,7 +40,8 @@ namespace EarthSandbox
             "원은 섬광 크기   ·   음수는 물속 깊이",
             "클릭 자동 조준 · 드래그로 진행 방향 지정",
             "비탈을 클릭하거나 흘러갈 쪽으로 드래그",
-            "이동 경로를 드래그 · 클릭하면 제자리"
+            "이동 경로를 드래그 · 클릭하면 제자리",
+            "분화구를 놓으세요 · X 분출 중지"
         };
         static readonly string[] partNames={"암괴","자갈","토사","통나무","기둥","보","판재","소나무","밑동","콘크리트","금속","유리","얼음"};
         static readonly string[] fixNames={"분리","접지","뿌리 고정","기초 고정","연결"};
@@ -128,7 +129,7 @@ namespace EarthSandbox
                 string name=placement ? "낙하 높이" : kind switch
                 {
                     Tool.Raise=>"높이",Tool.Dig=>"깊이",Tool.Wind=>"풍속",Tool.Pour=>"유량",
-                    Tool.Slide=>"붕괴 깊이",Tool.Tornado=>"회전 풍속",
+                    Tool.Eruption=>"용암 유량",Tool.Slide=>"붕괴 깊이",Tool.Tornado=>"회전 풍속",
                     Tool.Hand=>"당기는 힘",Tool.Quake=>"상하 변위",Tool.Entry=>"초기 속력",_=>"세기"
                 };
                 parameters[n++].Bind(name,s.Unit,s.PowerMin,s.PowerMax,s.Power,v=>s.Power=v);
@@ -142,6 +143,11 @@ namespace EarthSandbox
                 parameters[n++].Bind("수평 속도","m/s",0,55,s.Speed,v=>s.Speed=v);
             if (kind>=Tool.Pour && kind<=Tool.Quake)
                 parameters[n++].Bind(kind==Tool.Quake ? "미끄럼 시간" : "지속 시간","초",.25f,kind==Tool.Quake ? 12 : 120,s.Seconds,v=>s.Seconds=v);
+            if (kind==Tool.Eruption)
+            {
+                parameters[n++].Bind("분출 높이","m",6,300,s.Tilt,v=>s.Tilt=v);
+                parameters[n++].Bind("지속 시간","초",3,120,s.Seconds,v=>s.Seconds=v);
+            }
             if (kind==Tool.Slide) parameters[n++].Bind("붕괴 시간","초",1,16,s.Seconds,v=>s.Seconds=v);
             if (kind==Tool.Tornado) parameters[n++].Bind("지속 시간","초",3,90,s.Seconds,v=>s.Seconds=v);
             if (kind==Tool.Quake)
@@ -223,10 +229,15 @@ namespace EarthSandbox
                         advice.SetText("진행 {0:0}°   ·   첫 마루 약 {1:0.0}초 후",Mathf.Repeat(
                             Mathf.Atan2(m.Route.Direction.y,m.Route.Direction.x)*Mathf.Rad2Deg,360),m.Route.First);
                     else if (front.Active && front.First>0)
-                        advice.SetText("입사 지점까지 약 {0:0.0}초   ·   X 중지",front.First);
+                        advice.SetText("경계까지 약 {0:0.0}초   ·   X 중지",front.First);
                     else advice.text=front.Active ? "해일 진행 중 · X 유입 중지" : help[(int)Tool.Tsunami];
                 }
-                if (m.Current==Tool.Slide)
+                if (m.Current==Tool.Eruption)
+            {
+                float span=Thermal.VentWidth(m.Proposed);
+                advice.text=span>s.Radius+.01f ? $"분산 반경 {span:0.0} m · X 분출 중지" : help[(int)Tool.Eruption];
+            }
+            if (m.Current==Tool.Slide)
                     advice.text=game.World.Actions.SlideFull ? "토사 이동 중 · X 추가 붕괴 중지" : help[(int)Tool.Slide];
                 if (m.Current==Tool.Quake)
                     advice.text=s.NormalFault ? "드래그한 쪽이 내려가고 반대쪽이 솟습니다" : help[(int)Tool.Quake];

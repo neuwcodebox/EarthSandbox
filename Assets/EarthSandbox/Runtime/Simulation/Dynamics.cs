@@ -288,7 +288,9 @@ namespace EarthSandbox
             // A slow fragment moves less than a fraction of its thickness in
             // one step. Reserve swept bounds for rapid travel and rotation.
             float width=Mathf.Min(p.Size.x,Mathf.Min(p.Size.y,p.Size.z));
-            float safe=Mathf.Min(1.44f,width*width*144);
+            // In a dense debris field allow discrete contacts below one
+            // fifth of a thickness per step, including angular travel.
+            float safe=Mathf.Min(Load>300 ? 16 : 1.44f,width*width*144);
             if (p.Reduced && !p.CoarseContact && speed<safe && !p.Crease)
             {
                 p.CoarseContact=true;

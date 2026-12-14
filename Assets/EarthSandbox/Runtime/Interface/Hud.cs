@@ -20,7 +20,8 @@ namespace EarthSandbox
         readonly TextMeshProUGUI[] names;
         readonly Glyph[] icons;
         readonly Parameter[] weather=new Parameter[4];
-        readonly Color[] toolColours={Sea,Sea,Sun,Sun,Sun,Sun,Sun,Sea,Sea,Sea,Sun,Sea,Sun,Sun,Sun,Sea,Sun,Sea};
+        static Color Highlight(Tool tool) => tool is Tool.Inspect or Tool.Hand or Tool.Pour or
+            Tool.Wind or Tool.Rain or Tool.Cool or Tool.Tsunami or Tool.Tornado ? Sea : Sun;
         Tool selected=(Tool)(-1);
         Page open;
         int generation;
@@ -66,11 +67,11 @@ namespace EarthSandbox
             notice=ui.Label(status,"",0,0,342,35,14,Sun,true,TextAlignmentOptions.Midline);
             status.gameObject.SetActive(false);
 
-            int count=(int)Tool.Tornado+1;
+            int count=(int)Tool.Eruption+1;
             choices=new UnityEngine.UI.Button[count];
             names=new TextMeshProUGUI[count];
             icons=new Glyph[count];
-            float width=count*56+16+36;
+            float width=count*53+16+36;
             var dock=ui.Panel(ui.Root,"Tools",0,-21,width,82,BC);
             float x=9;
             for (int j=0;j<count;++j)
@@ -82,11 +83,11 @@ namespace EarthSandbox
                 }
                 Tool command=(Tool)j;
                 var tool=game.Input.For(command);
-                var button=ui.Press(dock,command.ToString(),x,8,54,66,()=>Choose(command),Clear,10);
+                var button=ui.Press(dock,command.ToString(),x,8,51,66,()=>Choose(command),Clear,10);
                 choices[j]=button;
-                icons[j]=ui.Icon(button.transform,(Mark)j,14,8,26);
-                names[j]=ui.Label(button.transform,tool.Name,0,37,54,24,14,Paper,true,TextAlignmentOptions.Midline);
-                x+=56;
+                icons[j]=ui.Icon(button.transform,(Mark)j,12.5f,8,26);
+                names[j]=ui.Label(button.transform,tool.Name,0,37,51,24,14,Paper,true,TextAlignmentOptions.Midline);
+                x+=53;
             }
             welcome=Box(ui.Root,"First controls",0,-115,463,38,BC);
             ui.Fill(welcome,Ink,12);
@@ -272,7 +273,7 @@ namespace EarthSandbox
                 for (int i=0;i<choices.Length;i++)
                 {
                     bool active=(int)selected==i;
-                    Tint(choices[i],active?toolColours[i]:Clear);
+                    Tint(choices[i],active ? Highlight(selected) : Clear);
                     icons[i].color=active ? Ink : Paper;
                     names[i].color=active ? Ink : Paper;
                 }

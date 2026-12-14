@@ -115,10 +115,10 @@ namespace EarthSandbox
                 game.Clock.Pause(true);
                 yield return null;
             }
-            if (mode.StartsWith("forestSlip",StringComparison.Ordinal))
+            if (mode.StartsWith("forestSlip",StringComparison.Ordinal) || mode.StartsWith("island",StringComparison.Ordinal))
             {
                 var setup=game.Options;
-                setup.Seed=4283;
+                setup.Seed=mode.StartsWith("island",StringComparison.Ordinal) ? 1733 : 4283;
                 game.Generate(setup);
                 game.Clock.Pause(true);
             }
@@ -135,6 +135,9 @@ namespace EarthSandbox
             }
             switch (scenario)
             {
+                case "eruption":
+                case "eruptionLoad":
+                case "island":
                 case "tsunami":
                 case "slip":
                 case "vortex":
@@ -146,6 +149,7 @@ namespace EarthSandbox
                 case "aloft":
                 case "buried":
                 case "shock": yield return Checked(TremorTrial(scenario)); break;
+                case "disasterUI":
                 case "faultUI":
                 case "blastUI":
                 case "basin":

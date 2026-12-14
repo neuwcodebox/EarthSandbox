@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -13,10 +16,10 @@ namespace EarthSandbox
             public Vector3 Point,Velocity;
             public float Width,Depth,Start,Age,Run,Volume,Speed;
             public bool Loose,Wet;
-            public int Serial;
+            public int Serial,Phase;
         }
 
-        const int Capacity=240,Stride=8;
+        const int Capacity=240,Stride=9;
         internal readonly List<Lobe> Flow=new List<Lobe>(Capacity);
         int serial;
         public double Cut { get; private set; }
@@ -60,7 +63,8 @@ namespace EarthSandbox
             float gap=Max(2,r/5.5f);
             float deep=Min(Clamp(a.Strength,.25f,26),.62f*r);
             var random=Unity.Mathematics.Random.CreateFromIndex((uint)(w.Tick+17*serial+997));
-            // Release from the toe back towards the head scarp.
+            // Release from the toe back towards the head scarp. Neighbouring
+            // lobes share a phase to avoid repeatedly baking the same tiles.
             for(int z=-5;z<=5;z++)
             for(int x=-5;x<=5;x++)
             {
@@ -68,11 +72,13 @@ namespace EarthSandbox
                 float u=offset.magnitude/r;
                 Vector3 p=a.Point+offset;
                 if (u>=1 || !Basin.Contains(p.x,p.z) || Flow.Count>=Capacity) continue;
+                float water=w.Basin.Water.Cells[Basin.Cell(p.x,p.z)].Depth;
+                if (water>Max(.6f,deep*.38f)) continue;
                 float along=Vector3.Dot(offset,axis)/r;
                 float delay=(.51f-.46f*along+random.NextFloat(0,.11f))*Clamp(a.Duration,1,16);
                 var aim=(axis+offset*(.25f/r)).normalized;
-                Flow.Add(new Lobe { Serial=++serial,Point=p,Width=gap*1.24f,
-                    Start=w.Seconds+delay,Depth=deep*.63f*(1-u*u)*random.NextFloat(.82f,1.18f),
+                Flow.Add(new Lobe { Serial=++serial,Phase=((z+5)/4)*3,Point=p,Width=gap*1.24f,
+                    Start=w.Seconds+delay,Depth=deep*.63f*(1-u*u)*random.NextFloat(.82f,1.18f)/(1+water),
                     Velocity=aim*(Sqrt(9.81f*deep)*random.NextFloat(.74f,1.36f)) });
             }
         }
@@ -81,49 +87,67 @@ namespace EarthSandbox
 
         // Use the same compact kernel at departure and arrival. At a clipped
         // edge renormalize over the remaining cells instead of losing mass.
-        static float Stamp(Earthworks terrain,Vector3 at,float radius,float value,bool volume)
+        [BurstCompile(CompileSynchronously=true)]
+        struct Scatter : IJob
         {
-            const int r=Basin.Radius,n=Basin.GroundSide;
-            int cx=RoundToInt((at.x+r)*2),cz=RoundToInt((at.z+r)*2);
-            int steps=CeilToInt(2*radius);
-            float inverse=.25f/(radius*radius);
-            int x0=Max(1,cx-steps),x1=Min(n-2,cx+steps),z0=Max(1,cz-steps),z1=Min(n-2,cz+steps);
-            float weight=0;
-            if (volume)
+            public Earthworks.SurfaceEdit Surface;
+            public Vector3 at;
+            public float radius,value;
+            public bool volume;
+            public NativeReference<EditRegion> Result;
+
+            public void Execute()
             {
+                const int r=Basin.Radius,n=Basin.GroundSide;
+                int cx=RoundToInt((at.x+r)*2),cz=RoundToInt((at.z+r)*2);
+                int steps=CeilToInt(2*radius);
+                float inverse=.25f/(radius*radius);
+                int x0=Max(1,cx-steps),x1=Min(n-2,cx+steps),z0=Max(1,cz-steps),z1=Min(n-2,cz+steps);
+                float weight=0;
+                if (volume)
+                {
+                    for(int z=z0;z<=z1;z++)
+                    for(int x=x0;x<=x1;x++)
+                    {
+                        float f=Max(0,1-((x-cx)*(x-cx)+(z-cz)*(z-cz))*inverse);
+                        weight+=f*f;
+                    }
+                    value*=4/Max(weight,.001f);
+                }
+                double amount=0;
+                int edits=0;
                 for(int z=z0;z<=z1;z++)
                 for(int x=x0;x<=x1;x++)
                 {
-                    float f=Max(0,1-((x-cx)*(x-cx)+(z-cz)*(z-cz))*inverse);
-                    weight+=f*f;
+                    float f=1-((x-cx)*(x-cx)+(z-cz)*(z-cz))*inverse;
+                    if (f<=0) continue;
+                    float delta=Surface.Modify(x,z,value*f*f);
+                    if (delta==0) continue;
+                    amount+=delta*.25;
+                    edits++;
                 }
-                value*=4/Max(weight,.001f);
+                Result.Value=new EditRegion(new Vector2(x0*.5f-r,z0*.5f-r),
+                    new Vector2(x1*.5f-r,z1*.5f-r),edits,(float)amount);
             }
-            double amount=0;
-            int edits=0;
-            for(int z=z0;z<=z1;z++)
-            for(int x=x0;x<=x1;x++)
-            {
-                float f=1-((x-cx)*(x-cx)+(z-cz)*(z-cz))*inverse;
-                if (f<=0) continue;
-                float delta=terrain.Modify(x,z,value*f*f);
-                if (delta==0) continue;
-                amount+=delta*.25;
-                edits++;
-            }
-            if (edits!=0) terrain.Include(new EditRegion(new Vector2(x0*.5f-r,z0*.5f-r),
-                new Vector2(x1*.5f-r,z1*.5f-r),edits,(float)amount));
-            return (float)amount;
         }
 
         internal void Step(Experiment w)
         {
+            if (Flow.Count==0) return;
+            using var result=new NativeReference<EditRegion>(Allocator.TempJob);
+            float Stamp(Earthworks terrain,Vector3 at,float radius,float value,bool volume)
+            {
+                new Scatter { Surface=terrain.Surface,at=at,radius=radius,value=value,volume=volume,Result=result }.Run();
+                var area=result.Value;
+                if (area.Changed!=0) terrain.Include(area);
+                return area.Volume;
+            }
             const float dt=Stride*SimulationClock.StepSeconds;
             var b=w.Basin;
             for(int i=Flow.Count-1;i>=0;i--)
             {
                 var f=Flow[i];
-                if (f.Start>w.Seconds || (w.Tick+f.Serial)%Stride!=0) continue;
+                if (f.Start>w.Seconds || (w.Tick+f.Phase)%Stride!=0) continue;
                 var p=f.Point;
                 if (!f.Loose)
                 {
@@ -145,11 +169,13 @@ namespace EarthSandbox
                 }
                 else
                 {
-                    f.Volume=-Stamp(w.Terrain,p,f.Width,-f.Volume,true);
+                    // Leave settled material in the previous footprint.
+                    float strand=f.Wet ? .23f : .08f*Clamp01(1-f.Speed*.18f);
+                    f.Volume=-Stamp(w.Terrain,p,f.Width,-f.Volume*(1-strand),true);
                     Placed-=f.Volume;
                 }
 
-                float d=Max(2,f.Width*1.3f);
+                float d=Max(2,f.Width*1.24f);
                 var slope=new Vector3(b.Height(p.x-d,p.z)-b.Height(p.x+d,p.z),0,
                     b.Height(p.x,p.z-d)-b.Height(p.x,p.z+d))/(2*d);
                 f.Age+=dt;
@@ -170,23 +196,24 @@ namespace EarthSandbox
                     w.Sediment.Stir(next,f.Width,16000*f.Volume);
                     next.y=column.Level;
                     w.Aeration.Deposit(next,f.Width,1);
-                    w.Events.Add(Occurrence.Entry,next,f.Velocity-Vector3.up*3,f.Width,2200*f.Volume);
+                    w.Events.Add(Occurrence.Entry,next,f.Velocity-Vector3.up*3,Min(f.Width*.55f,4),2200*f.Volume);
                 }
-                // Spread as the flow runs out. Leave the last footprint
-                // in the bed once friction wins, including at the boundary.
-                f.Width+=Min(.055f,f.Width*.006f);
+                float finish=Clamp01((5-f.Speed)*.22f);
+                bool stop=edge || f.Speed<.47f && f.Age>.64f || f.Volume<.008f*f.Width*f.Width;
+                f.Width=Min(32,f.Width*(1+.003f+.018f*finish+(f.Wet ? .032f : 0)));
+                if (stop) f.Width*=1.46f;
                 f.Volume=Stamp(w.Terrain,f.Point,f.Width,f.Volume,true);
                 Placed+=f.Volume;
                 f.Point.y=b.Height(next.x,next.z);
                 if (f.Speed>1 && (w.Tick/Stride+f.Serial)%3==0)
                 {
-                    Dust[nextPuff]=new Puff { Point=f.Point,Born=w.Seconds,Width=f.Width*1.12f,
+                    Dust[nextPuff]=new Puff { Point=f.Point,Born=w.Seconds,Width=Min(12,f.Width*1.12f),
                         Drift=w.Weather.WindAt(f.Point)*.48f+f.Velocity*.21f,
                         Wet=f.Wet,Seed=Repeat(f.Serial*.618f,1) };
                     nextPuff=(nextPuff+1)%Dust.Length;
                     Used=Min(Used+1,Dust.Length);
                 }
-                if (edge || f.Speed<.47f && f.Age>.64f || f.Volume<.001f) Flow.RemoveAt(i);
+                if (stop) Flow.RemoveAt(i);
                 else Flow[i]=f;
             }
         }

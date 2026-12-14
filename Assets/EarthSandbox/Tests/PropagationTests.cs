@@ -17,6 +17,19 @@ namespace EarthSandbox.Tests
         [OneTimeTearDown] public void Close() => b.Dispose();
 
         [Test]
+        public void RiverMouthAcceptsSideCoastButNotAnInlandSource()
+        {
+            var a=new Intervention(Tool.Tsunami,Vector3.zero,300,16)
+                { Direction=Vector3.right,Duration=10 };
+            var wave=Surge.Plan(b,a);
+            Assert.IsTrue(wave.Active);
+            Assert.AreEqual(-Basin.Radius,wave.Entry.x);
+            Assert.LessOrEqual(wave.Entry.y,b.Shape.Mouth);
+            a.Direction=Vector3.back;
+            Assert.IsFalse(Surge.Plan(b,a).Active);
+        }
+
+        [Test]
         public void ObliqueTrainReachesSuccessivePointsAndThenEnds()
         {
             var a=new Intervention(Tool.Tsunami,Vector3.zero,420,14)

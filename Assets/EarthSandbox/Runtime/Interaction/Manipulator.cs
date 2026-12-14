@@ -46,7 +46,8 @@ namespace EarthSandbox
             new ToolSettings("폭발",42,1,Bursts.MaxSize,0,-30,180),
             new ToolSettings("해일",280,42,900,13,.5f,45,"m",13) { Count=3,Yaw=-1 },
             new ToolSettings("산사태",29,4,84,8,.5f,26,"m",4),
-            new ToolSettings("회오리",33,6,140,79,10,155,"m/s",23)
+            new ToolSettings("회오리",33,6,140,79,10,155,"m/s",23),
+            new ToolSettings("화산",7,2,24,48,1,320,"m³/s",35) { Tilt=85 }
         };
     }
 
@@ -316,11 +317,14 @@ namespace EarthSandbox
                     else if (s.Yaw>=0)
                         a.Direction=Quaternion.Euler(0,-s.Yaw,0)*Vector3.right;
                     break;
+                case Tool.Eruption:
+                    a.Direction=Vector3.up*s.Tilt;
+                    break;
                 case Tool.Slide:
                     if (Dragging && dir.sqrMagnitude>1) a.Direction=dir.normalized;
                     break;
                 case Tool.Tornado:
-                    a.Direction=Vector3.ClampMagnitude(dir,40*a.Duration);
+                    if (Dragging && dir.sqrMagnitude>1) a.Direction=Vector3.ClampMagnitude(dir,40*a.Duration);
                     break;
                 case Tool.Hand:
                     a.Direction=Hover.Point;

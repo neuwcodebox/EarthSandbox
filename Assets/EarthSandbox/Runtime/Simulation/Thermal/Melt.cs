@@ -10,6 +10,62 @@ namespace EarthSandbox
         public double FusedBed { get; private set; }
         public double Flowing { get; private set; }
         public double Hardened { get; private set; }
+        // One active vent. The bed retains the erupted material even when
+        // the player moves the source or shuts it off mid-pulse.
+        internal Vector3 Vent;
+        internal float Opened,Closed,Jet,Rate,Width;
+        float fedUntil;
+        internal static float VentWidth(Intervention a) => Max(a.Radius,Sqrt(a.Strength*.65f));
+
+        internal void Erupt(Intervention a)
+        {
+            Seal();
+            Vent=a.Point;
+            Opened=fedUntil=world.Seconds;
+            Closed=Opened+a.Duration;
+            Rate=a.Strength;
+            Jet=Clamp(a.Direction.y,6,300);
+            Width=VentWidth(a);
+            Vent.y=basin.Height(Vent.x,Vent.z);
+        }
+
+        internal void Seal()
+        {
+            Closed=Min(Closed,world.Seconds);
+            FeedVent();
+        }
+
+        void FeedVent()
+        {
+            float end=Min(Closed,world.Seconds);
+            if (end<=fedUntil || end<Closed && end-fedUntil<.157f) return;
+            float amount=(end-fedUntil)*Rate;
+            fedUntil=end;
+            int cx=RoundToInt(Vent.x)+Edge,cz=RoundToInt(Vent.z)+Edge;
+            int r=CeilToInt(Width);
+            float weight=0;
+            for (int pass=0;pass<2;pass++)
+            for (int z=Max(1,cz-r);z<=Min(N-2,cz+r);z++)
+            for (int x=Max(1,cx-r);x<=Min(N-2,cx+r);x++)
+            {
+                float w=DistanceWeight((x-cx)*(x-cx)+(z-cz)*(z-cz),Width);
+                if (w<=0) continue;
+                int i=x+z*N;
+                if (pass==0) { weight+=w; continue; }
+                ref var c=ref Wake(i);
+                float added=Max(0,Shift(i,amount*w/weight));
+                if (added<=0) continue;
+                PouredRock+=added;
+                Flowing+=added;
+                c.Liquid+=added;
+                c.Heat.Temperature=Max(c.Heat.Temperature,1470);
+                c.Heat.Fuel=c.Heat.Moisture=0;
+                c.Exposed=1;
+                QueueFlow(i,ref c);
+            }
+            Vent.y=basin.Height(Vent.x,Vent.z);
+        }
+
         int moved;
         Vector2 low,high;
 

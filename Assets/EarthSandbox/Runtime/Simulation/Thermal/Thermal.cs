@@ -212,6 +212,7 @@ namespace EarthSandbox
         public void Step(long tick)
         {
             iceBudget=3;
+            FeedVent();
             if (rainCells.Count>0) LandRain();
             if (weather.State.TargetRain>.001f || weather.State.ShowerTime>0 || weather.State.Rain>.01f)
                 lastRain=tick;
