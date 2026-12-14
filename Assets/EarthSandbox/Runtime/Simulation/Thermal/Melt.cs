@@ -179,20 +179,7 @@ namespace EarthSandbox
                 Flowing+=added;
                 c.Liquid+=added;
                 c.Heat.Fuel=0;
-                if (basin.Water.Cells[i].Depth>.019f)
-                {
-                    // Surface glass forms on contact. Keep the hot interior
-                    // below it instead of turning the whole water column into
-                    // liquid rock for one thermal update on each delivery.
-                    c.Quench=Min(1,c.Quench+Min(.47f,8*added));
-                    c.Energy+=added*1670;
-                    c.Steam=1;
-                    Solidify(i,Position(i),ref c);
-                    TrackLight(i,ref c);
-                    Paint(i,ref c);
-                    c.Slow=false;
-                    continue;
-                }
+                if (Chill(i,ref c,added)) continue;
                 c.Heat.Temperature=Max(c.Heat.Temperature,heat);
                 c.Heat.Moisture=0;
                 c.Exposed=1;
@@ -200,6 +187,21 @@ namespace EarthSandbox
             }
             Escaped+=Max(0,amount-total);
             return total;
+        }
+
+        // Surface glass forms on contact, including at the leading edge
+        // of a flow entering water between two thermal updates.
+        bool Chill(int i,ref Cell c,float added)
+        {
+            if (added<=0 || basin.Water.Cells[i].Depth<=.019f) return false;
+            c.Quench=Min(1,c.Quench+Min(.47f,8*added));
+            c.Energy+=added*1670;
+            c.Steam=1;
+            Solidify(i,Position(i),ref c);
+            TrackLight(i,ref c);
+            Paint(i,ref c);
+            c.Slow=false;
+            return true;
         }
 
         int moved;
@@ -319,10 +321,11 @@ namespace EarthSandbox
                 ref Cell c=ref Wake(i);
                 float volume=Max(0,Shift(i,amount*(w/weight)));
                 c.Liquid+=volume;
-                QueueFlow(i,ref c);
-                c.Exposed=Clamp01(c.Exposed+volume*7);
                 PouredRock+=volume;
                 Flowing+=volume;
+                if (Chill(i,ref c,volume)) continue;
+                QueueFlow(i,ref c);
+                c.Exposed=Clamp01(c.Exposed+volume*7);
                 float mixed=Lerp(c.Heat.Temperature,outlet,Clamp01(volume/(.006f+c.Liquid)));
                 c.Heat.Temperature=Max(c.Heat.Temperature,mixed);
                 c.Heat.Fuel=0;
@@ -419,6 +422,7 @@ namespace EarthSandbox
             c.Crust=Clamp01(c.Crust+deposit*4);
             float t=other.Liquid;
             other.Liquid+=deposit;
+            if (Chill(dest,ref other,deposit)) return;
             QueueFlow(dest,ref other);
             other.Exposed=Clamp01(other.Exposed+deposit*3.6f);
             // Mix liquid with liquid. A thin edge loses more heat to the
