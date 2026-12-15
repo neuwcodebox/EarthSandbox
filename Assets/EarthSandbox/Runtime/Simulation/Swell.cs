@@ -64,7 +64,21 @@ namespace EarthSandbox
             {
                 var border=world.Surface.Sample(b,new Vector3(edge.x,0,edge.y));
                 if (border.HasSurface)
-                    h+=(border.Level-swell.Level(edge)-swell.LongWave(edge))*(1-smoothstep(0,24,r));
+                {
+                    float2 outward=(p-edge)/r;
+                    float2 inner=edge-outward;
+                    var next=world.Surface.Sample(b,new Vector3(inner.x,0,inner.y));
+                    float slope=0;
+                    if (next.HasSurface)
+                    {
+                        float2 a=edge+.5f*outward,c=edge-.5f*outward;
+                        float analytic=swell.Level(a)+swell.LongWave(a)-swell.Level(c)-swell.LongWave(c);
+                        slope=clamp(border.Level-next.Level-analytic,-.75f,.75f);
+                    }
+                    float u=r/24;
+                    float residual=border.Level-swell.Level(edge)-swell.LongWave(edge);
+                    h+=(1-u)*(1-u)*((1+2*u)*residual+r*slope);
+                }
             }
             return new SurfaceSample { Level=h,Depth=max(0,h-b.Shape.Elevation(p)) };
         }

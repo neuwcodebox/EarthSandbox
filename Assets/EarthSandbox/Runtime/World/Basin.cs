@@ -36,7 +36,11 @@ namespace EarthSandbox
         public Basin(WorldOptions options)
         {
             Shape = new Geography(options);
-            Water = new WaterGrid(Side, Side, 1) { SeaBoundary = Shape.ThroughRiver, Friction = .12f };
+            Water = new WaterGrid(Side, Side, 1)
+            {
+                SeaBoundary=Shape.ThroughRiver,OpenCoast=!Shape.ThroughRiver,
+                SideEnd=(int)(Shape.Mouth+Radius)+1,Friction=.12f
+            };
             Ground = new NativeArray<float>(GroundSide * GroundSide, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             Original = new NativeArray<float>(Ground.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             BankWetness = new NativeArray<byte>(Side * Side, Allocator.Persistent);
@@ -242,15 +246,7 @@ namespace EarthSandbox
 
         internal JobHandle ScheduleFlow(float dt,Swell incoming)
         {
-            if (!Shape.ThroughRiver)
-            {
-                Water.ExchangeCoast(dt,incoming);
-                return Water.Schedule(dt,incoming);
-            }
-            // The through-river uses its own south flux, but its side
-            // coasts below the mouth can also admit oblique long waves.
-            if (incoming.A.Active || incoming.B.Active)
-                Water.ExchangeCoast(dt,incoming,(int)(Shape.Mouth+Radius)+1);
+            if (!Shape.ThroughRiver) return Water.Schedule(dt,incoming);
             // A distributed spring feeds the lake. The outlet is free to close or move.
             int spring = Cell(Lake.x, Lake.z + Shape.Radius.y * .42f);
             float volume = 13 * dt;

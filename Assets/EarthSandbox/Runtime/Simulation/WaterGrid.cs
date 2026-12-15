@@ -31,7 +31,8 @@ namespace EarthSandbox
         const int Strip=32;
         NativeArray<byte> occupied,active;
         readonly int strips;
-        public bool SeaBoundary;
+        public bool SeaBoundary,OpenCoast;
+        internal int SideEnd;
         public float Friction = .055f;
         public double BoundaryVolume { get; private set; }
         public double BoundarySediment { get; private set; }
@@ -48,7 +49,7 @@ namespace EarthSandbox
             Bed = new NativeArray<float>(n, Allocator.Persistent);
             limiter = new NativeArray<float2>(n, Allocator.Persistent);
             flux = new NativeArray<float2>(n, Allocator.Persistent);
-            seaFlux = new NativeArray<float>(width, Allocator.Persistent);
+            seaFlux = new NativeArray<float>(2*(width+height), Allocator.Persistent);
             totals = new NativeArray<double3>(height, Allocator.Persistent);
             strips=(width+Strip-1)/Strip;
             occupied=new NativeArray<byte>(height*strips,Allocator.Persistent);
@@ -72,61 +73,19 @@ namespace EarthSandbox
             return sum * Area;
         }
 
-        // A generated shoreline can meet any side of the domain. Exchange
-        // only at submerged perimeter cells. Apply the net exchange before
-        // the regular conservative solve and count a corner only once.
-        public void ExchangeCoast(float seconds,Swell incoming,int sideEnd=0)
-        {
-            new Coast
-            {
-                W=Width,H=Height,Dx=Spacing,Ratio=seconds/Spacing,Offshore=incoming,SideEnd=sideEnd,
-                Cells=Cells,Bed=Bed,Totals=totals
-            }.Run();
-            BoundaryVolume+=totals[0].x*Area;
-            BoundarySediment+=totals[0].y*Area;
-        }
-
-        [BurstCompile(CompileSynchronously=true)]
-        struct Coast : IJob
+        // One discharge per open perimeter cell. Corners belong to the
+        // north/south rows. A through-river opens its sides only below the mouth.
+        struct Coast
         {
             public int W,H,SideEnd;
-            public float Dx,Ratio;
-            public Swell Offshore;
-            public NativeArray<Column> Cells;
-            [ReadOnly] public NativeArray<float> Bed;
-            [WriteOnly] public NativeArray<double3> Totals;
-
-            void Edge(int x,int z,float nx,float nz,ref double3 total)
+            public bool South,North;
+            public bool Row(int z) => z==0 ? South : North && z==H-1;
+            public bool Sides(int z) => z>0 && z<SideEnd;
+            public int Slot(int x,int z)
             {
-                int i=z*W+x;
-                float floor=Bed[i];
-                if (floor>=0) return;
-                var column=Cells[i];
-                float height=Offshore.Incident((x-.5f*(W-1))*Dx,z*Dx,nx,nz);
-                float old=column.Depth,load=column.Silt;
-                float response=math.min(1,Ratio*Offshore.CoastSpeed(floor));
-                column.Depth=math.max(0,old+(height-(floor+old))*response);
-                if (column.Depth<old) column.Silt*=column.Depth/old;
-                total.x+=column.Depth-old;
-                total.y+=column.Silt-load;
-                Cells[i]=column;
-            }
-
-            public void Execute()
-            {
-                double3 total=default;
-                for (int x=0;SideEnd==0 && x<W;x++)
-                {
-                    Edge(x,0,0,1,ref total);
-                    if (H>1) Edge(x,H-1,0,-1,ref total);
-                }
-                int end=SideEnd==0 ? H-1 : SideEnd;
-                for (int z=1;z<end;z++)
-                {
-                    Edge(0,z,1,0,ref total);
-                    if (W>1) Edge(W-1,z,-1,0,ref total);
-                }
-                Totals[0]=total;
+                if (Row(z)) return z==0 ? x : W+x;
+                if (Sides(z) && (x==0 || x==W-1)) return 2*(W+z)+(x==0 ? 0 : 1);
+                return -1;
             }
         }
 
@@ -137,9 +96,14 @@ namespace EarthSandbox
             // Limit the wave Courant number on each axis. Large edits may require substeps.
             float head=incoming.LongHead;
             int steps = math.max(1, (int)math.ceil(seconds * math.sqrt(9.81f * (MaxDepth+head)) / (.42f * Spacing)));
+            var coast=new Coast
+            {
+                W=Width,H=Height,South=SeaBoundary || OpenCoast,North=OpenCoast,
+                SideEnd=OpenCoast ? Height-1 : head>0 ? math.min(SideEnd,Height-1) : 0
+            };
             var detect=new Detect
             {
-                Packed=Cells.Reinterpret<uint4>(),Wet=occupied,W=Width,Count=strips,Sea=SeaBoundary
+                Packed=Cells.Reinterpret<uint4>(),Wet=occupied,W=Width,Count=strips,Sea=coast
             };
             var predict=new Faces
             {
@@ -150,12 +114,12 @@ namespace EarthSandbox
             var limit=new Limit
             {
                 Cells=Cells,Bed=Bed,Flux=flux,Scale=limiter,SeaFlux=seaFlux,Active=active,Count=strips,
-                W=Width,Sea=SeaBoundary,Offshore=incoming,Dx=Spacing,Ratio=predict.Dt/Spacing
+                W=Width,Sea=coast,Offshore=incoming,Dx=Spacing,Ratio=predict.Dt/Spacing
             };
             var advance=new Transfer
             {
                 Cells=Cells,Flux=flux,Scale=limiter,SeaFlux=seaFlux,Active=active,Count=strips,
-                W=Width,Sea=SeaBoundary,Totals=totals,Ratio=limit.Ratio
+                W=Width,Sea=coast,Totals=totals,Ratio=limit.Ratio
             };
 
             // Each job index owns one complete row. A pass reads its neighbours
@@ -186,10 +150,15 @@ namespace EarthSandbox
         internal void Finish(JobHandle ready)
         {
             ready.Complete();
-            BoundaryVolume+=totals[0].x*Area;
-            BoundarySediment+=totals[0].y*Area;
+            double2 exchange=0;
             MaxDepth=0;
-            for (int z=0;z<Height;z++) MaxDepth=math.max(MaxDepth,(float)totals[z].z);
+            for (int z=0;z<Height;z++)
+            {
+                exchange+=totals[z].xy;
+                MaxDepth=math.max(MaxDepth,(float)totals[z].z);
+            }
+            BoundaryVolume+=exchange.x*Area;
+            BoundarySediment+=exchange.y*Area;
             if (!math.isfinite(MaxDepth)) throw new ArithmeticException("Invalid water depth");
         }
 
@@ -211,7 +180,7 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<uint4> Packed;
             [WriteOnly,NativeDisableParallelForRestriction] public NativeArray<byte> Wet;
             public int W,Count;
-            public bool Sea;
+            public Coast Sea;
 
             // Scan the current columns every substep. Rain, re-entry, excavation
             // and the user can change any column before the next prediction.
@@ -224,7 +193,8 @@ namespace EarthSandbox
                     int low=start+k*Strip,high=math.min(low+Strip,start+W);
                     uint4 any=0;
                     for (int i=low;i<high;i++) any|=Packed[i];
-                    Wet[z*Count+k]=(byte)((any.x|any.y|any.z)!=0 || Sea && z==0 ? 1 : 0);
+                    bool open=Sea.Row(z) || Sea.Sides(z) && (k==0 || k==Count-1);
+                    Wet[z*Count+k]=(byte)((any.x|any.y|any.z)!=0 || open ? 1 : 0);
                 }
             }
         }
@@ -328,9 +298,12 @@ namespace EarthSandbox
             {
                 if (c.Depth<=.02f || Bed[i]<=-12) return;
                 float f=math.min(.21f,11*Dt)*math.saturate((Bed[i]+12)*.125f);
-                if (i>start && i+1<end)
+                // X and Z live on the positive faces. The last column/row
+                // stores no outgoing face: mixing that zero into the first
+                // inland flux dams a wave arriving from the east or north.
+                if (i>start && i+2<end)
                     c.X+=f*(Cells[i-1].X+Cells[i+1].X-2*c.X);
-                if (i>=W && i+W<Cells.Length)
+                if (i>=W && i+2*W<Cells.Length)
                     c.Z+=f*(Cells[i-W].Z+Cells[i+W].Z-2*c.Z);
             }
 
@@ -414,7 +387,7 @@ namespace EarthSandbox
             [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> SeaFlux;
             public int W,Count;
             [ReadOnly] public NativeArray<byte> Active;
-            public bool Sea;
+            public Coast Sea;
             public Swell Offshore;
             public float Dx,Ratio;
 
@@ -433,14 +406,18 @@ namespace EarthSandbox
                         float outflow=math.max(0,f.x)+math.max(0,f.y);
                         if (x!=0) outflow-=math.min(0,Flux[i-1].x);
                         if (z!=0) outflow-=math.min(0,Flux[i-W].y);
-                        else if (Sea)
+                        int slot=Sea.Slot(x,z);
+                        if (slot>=0)
                         {
                             // Specify only the incoming characteristic. The outgoing
                             // part (including a disturbance from inside) can escape.
                             float xi=(x-.5f*(W-1))*Dx;
                             float floor=Bed[i];
-                            float q=(Offshore.Incident(xi)-(floor+c.Depth))*Offshore.CoastSpeed(floor);
-                            SeaFlux[x]=q;
+                            float incident=z==0 ? Offshore.Incident(xi) :
+                                z==Sea.H-1 ? Offshore.Incident(xi,z*Dx,0,-1) :
+                                Offshore.Incident(xi,z*Dx,x==0 ? 1 : -1,0);
+                            float q=(incident-(floor+c.Depth))*Offshore.CoastSpeed(floor);
+                            SeaFlux[slot]=q;
                             outflow-=math.min(0,q);
                         }
                         float scale=outflow*Ratio>c.Depth ? c.Depth/(outflow*Ratio) : 1;
@@ -459,7 +436,8 @@ namespace EarthSandbox
             public NativeArray<double3> Totals;
             public int W,Count;
             [ReadOnly] public NativeArray<byte> Active;
-            public bool Sea,First;
+            public Coast Sea;
+            public bool First;
             public float Ratio;
 
             // Both consumers of a face use the identical upwind limiter and
@@ -490,22 +468,27 @@ namespace EarthSandbox
                         float2 north=Transport(f.y,i,i+W);
                         float2 south=z==0 ? default : Transport(Flux[i-W].y,i-W,i);
                         float incoming=west.y+south.y;
-                        if (Sea && z==0)
+                        // Apply the external and internal faces in the same
+                        // substep. Pre-filling the rim makes a tall crest see
+                        // several metres of artificial head on its first face.
+                        int slot=Sea.Slot(x,z);
+                        float sea=0;
+                        if (slot>=0)
                         {
-                            south.x=SeaFlux[x];
-                            if (south.x<0)
+                            sea=SeaFlux[slot];
+                            if (sea<0)
                             {
-                                south.x*=Scale[i].x;
-                                float exported=south.x*Scale[i].y;
+                                sea*=Scale[i].x;
+                                float exported=sea*Scale[i].y;
                                 incoming+=exported;
                                 total.y+=Ratio*exported;
                             }
-                            total.x+=Ratio*south.x;
+                            total.x+=Ratio*sea;
                         }
                         c.X=east.x;
                         c.Z=north.x;
                         c.Silt=math.max(0,c.Silt+Ratio*(incoming-east.y-north.y));
-                        c.Depth=math.max(0,c.Depth+Ratio*((west.x-east.x)+(south.x-north.x)));
+                        c.Depth=math.max(0,c.Depth+Ratio*((west.x-east.x)+(south.x-north.x)+sea));
                         deepest=math.max(deepest,c.Depth);
                         Cells[i]=c;
                         west=east;

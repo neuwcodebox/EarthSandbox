@@ -87,13 +87,17 @@ Shader "EarthSandbox/Coastal rock and soil"
             float4 water = WaterAt(p.xz);
             float interior = 1 - step(_ESDomain.x+.1, max(abs(p.x),abs(p.z)));
             float waterline = lerp(0,water.r,interior);
-            float delta = p.y - waterline + 5 * interior * saturate(-water.g);
+            float delta = p.y - waterline;
             // Long-term beach deposits follow the bank, even where no hydraulic
             // cell is currently wet. Only the damp band follows the moving water.
             float height=i.extra.x-MeanWaterLevel(p.z);
             float margin=height+.69-1.07*irregular-.31*patches+.33*(.5-gravel);
             float coast = 1 - smoothstep(.13,1.14,margin);
-            float wet = 1 - smoothstep(.02,.31, delta + .12 * (gravel - .5));
+            // Zero-depth vertices extend the sheet to clip against the bank.
+            // They are not a water source. Fade the damp fringe with depth
+            // instead of tracing the square outline of that extension.
+            float contact=lerp(1,smoothstep(0,.07,water.g),interior);
+            float wet = contact * (1 - smoothstep(.02,.31, delta + .12 * (gravel - .5)));
             float4 air = AirAt(p.xz);
             wet = max(wet,air.z);
             float cut = smoothstep(.08,.85, i.extra.x - p.y);
@@ -154,7 +158,14 @@ Shader "EarthSandbox/Coastal rock and soil"
             float3 colour = lerp(ground, stone, rock);
             float4 sediment = SurfaceAt(p.xz)*interior;
             float layer=(sediment.b*255-128)/127*interior;
-            float soak=saturate(sediment.a*(1.23+.6*(gravel-.5))-.16);
+            // Soften the metre samples only for the high-water mark. Keep
+            // sediment at its true position and anchor variation in world space.
+            float2 bank=p.xz+.38*(CloudNoise(q*.35,.57).xy-.5);
+            float2 tap=float2(.48,.48);
+            float damp=.25*(SurfaceAt(bank-tap).a+SurfaceAt(bank+tap).a+
+                SurfaceAt(bank+float2(tap.x,-tap.y)).a+SurfaceAt(bank+float2(-tap.x,tap.y)).a);
+            float mottling=.64*(gravel-.5)+.36*(patches-.5);
+            float soak=interior*saturate(damp+1.6*damp*(1-damp)*mottling);
             wet=max(wet,soak);
             float raised = smoothstep(.035,.31,p.y-i.extra.x);
             float3 fill = soil*float3(1.28,.93,.66) * (.83+.44*gravel);
@@ -263,7 +274,8 @@ Shader "EarthSandbox/Coastal rock and soil"
                 float3 eye=normalize(-i.rws);
                 float3 dampN=normalize(lerp(n,normal,.36));
                 float fresnel=.018+.18*pow(1-saturate(dot(eye,dampN)),5);
-                lit+=SkyGradient(reflect(-eye,dampN))*wet*wet*fresnel*i.extra.y*(.42+.55*patches);
+                lit+=SkyGradient(reflect(-eye,dampN))*wet*wet*fresnel*i.extra.y*(.42+.55*patches)
+                    *smoothstep(-.06,.02,delta);
             }
             lit+=glowing*saturate(1-length(i.rws)*.0016);
             lit=AerialClouds(lit,i.rws,i.pos.xy);

@@ -48,7 +48,8 @@ Shader "EarthSandbox/Inland and coastal water"
                 float2 margin=_ESDomain.x-abs(p);
                 tilt*=1+step(margin,.001);
                 waveN=normalize(float3(-tilt.x,1,-tilt.y));
-                float fit=clamp(dot(levels,.25)-centre.x,-.62,.62);
+                float fit=clamp(dot(levels,.25)-centre.x,-.62,.62)
+                    *smoothstep(0,1,min(margin.x,margin.y));
                 float influence=smoothstep(.074,1.1,centre.y);
                 // A bounded correction also rounds shallow fronts without
                 // lifting a sheet over a dry bank or erasing narrow streams.
@@ -115,29 +116,43 @@ Shader "EarthSandbox/Inland and coastal water"
                 q+=LongWave(p,_ESRayB,_ESShapeB,_ESPulsesB)*(1-smoothstep(0,36,-dot(back,_ESRayB.zw)));
             return q;
         }
-        float Offshore(float2 p,out float3 waveN,out float crestHeight)
+            // Height and negative gradient of the unbounded wave.
+            float3 Ocean(float2 p,float fade,out float crest)
             {
                 float4 a,b;
                 sincos(SeaPhase(p),a,b);
+                float4 surge=Train(p);
+                crest=surge.w;
+                float4 slope=_ESSeaH*b*fade;
+                return float3(dot(_ESSeaH,a)*fade,dot(slope,_ESSeaX),dot(slope,_ESSeaZ))+surge.xyz;
+            }
+
+            float Offshore(float2 p,out float3 waveN,out float crestHeight)
+            {
                 float2 join=clamp(p,-_ESDomain.x,_ESDomain.x);
                 float distance=length(p-join);
-                float fade=1-smoothstep(245,624,distance);
-            float4 surge=Train(p);
-            crestHeight=surge.w*smoothstep(0,25,distance);
-            float level=dot(_ESSeaH,a)*fade+surge.x;
-            float4 slope=_ESSeaH*b*fade;
-            waveN=normalize(float3(dot(slope,_ESSeaX)+surge.y,1,dot(slope,_ESSeaZ)+surge.z));
+                float3 sea=Ocean(p,1-smoothstep(245,624,distance),crestHeight);
+                crestHeight*=smoothstep(0,25,distance);
                 [branch] if (distance<24 && WaterAt(join).y>=0)
                 {
                     float3 normal;
                     float crest;
                     float h=Sheet(join,normal,crest);
-                float residual=h-dot(_ESSeaH,sin(SeaPhase(join)))-Train(join).x;
-                    float taper=1-smoothstep(0,24,distance);
-                    level+=taper*residual;
-                    waveN=normalize(lerp(waveN,normal,taper));
+                    float3 edge=Ocean(join,1,crest);
+                    float2 outward=(p-join)/max(distance,.0001);
+                    float2 change=normal.xz/normal.y-edge.yz;
+                    // Cubic Hermite correction to both elevation and slope.
+                    // Limit extrapolation of a steep breaking face at the rim.
+                    float u=distance/24, v=1-u, taper=v*v*(1+2*u);
+                    float mismatch=dot(change,outward);
+                    float slope=clamp(mismatch,-.75,.75);
+                    float residual=h-edge.x;
+                    sea.x+=taper*residual-distance*v*v*slope;
+                    sea.yz+=taper*(change-mismatch*outward)
+                        +outward*(6*u*v*residual/24+v*(1-3*u)*slope);
                 }
-                return level;
+                waveN=normalize(float3(sea.y,1,sea.z));
+                return sea.x;
             }
 
             Varyings Vert(float3 position : POSITION)
@@ -149,7 +164,7 @@ Shader "EarthSandbox/Inland and coastal water"
                 o.waveN=float3(0,1,0);
                 o.crestHeight=0;
                 o.coverage=0;
-            [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN,o.crestHeight);
+                [branch] if (o.outer) p.y=Offshore(p.xz,o.waveN,o.crestHeight);
                 else
                 {
                     float limit=_ESDomain.x-_ESFineRadius;
