@@ -475,6 +475,7 @@ namespace EarthSandbox
             int edge=0;
             float prior=w.Seconds;
             int frames=0,mid=0,events=w.Events.Count;
+            int placedAt=-1,continuous=0;
             float worst=0;
             int shot=0;
             while (w.Tick<68)
@@ -483,6 +484,15 @@ namespace EarthSandbox
                 float now=w.ScreenTime;
                 float back=w.Motion.Back;
                 float shown=rock.DrawPosition(back).y;
+                if (w.Tick>=58 && placedAt<0)
+                {
+                    // Exercise an unrelated birth between two poses without
+                    // disturbing the observed water entry or its contact timing.
+                    placedAt=(int)w.Tick+1;
+                    Require(w.Actions.Submit(new Intervention(Tool.Stone,lake+new Vector3(23,17,0),.91f,5)),
+                        "Could not place the second stone");
+                }
+                if (w.Tick==placedAt && back>0 && w.Actions.LastPlacement!=rock && rock.Shifted) continuous++;
                 if (w.Tick==tick && now>prior && back>0) mid++;
                 if (w.Tick!=tick)
                 {
@@ -505,6 +515,8 @@ namespace EarthSandbox
             Require(w.Motion.Back==0 && w.ScreenTime==w.Seconds && rock.DrawPosition(0)==rock.Position,
                 "Pause did not return the completed state");
             Require(worst<.00001f && w.Events.Count>events,"Bad sample or no water contact");
+            Require(continuous>0,"Unrelated placement interrupted the falling stone");
+            Note($"placement tick={placedAt} interpolated={continuous}");
             Note($"{name} tick={tick} frames={frames} intermediate={mid} edges={edge} positionError={worst:F7} events={w.Events.Count-events} y={rock.Position.y:F5} volume={w.Basin.Water.Volume():F4}");
             System.IO.File.WriteAllText(System.IO.Path.Combine(path,name+".csv"),text.ToString());
             yield return Shot(name+"Exact");

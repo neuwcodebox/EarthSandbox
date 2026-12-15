@@ -27,8 +27,9 @@ namespace EarthSandbox
         readonly List<Flight> flights=new();
         readonly MaterialPropertyBlock properties=new();
         readonly List<Piece> shifted=new();
+        static readonly int ShiftId=Shader.PropertyToID("_ESBackShift");
+        static readonly int TurnId=Shader.PropertyToID("_ESBackTurn");
         long from=-1;
-        int count;
         bool ready;
         public float Back { get; private set; }
 
@@ -38,12 +39,7 @@ namespace EarthSandbox
             from=-1;
             ready=false;
             Back=0;
-            foreach (var p in shifted)
-            {
-                p.BackShift=Vector3.zero;
-                p.BackTurn=Quaternion.identity;
-                Bind(p);
-            }
+            foreach (var p in shifted) Clear(p);
             shifted.Clear();
             poses.Clear();
             flights.Clear();
@@ -51,53 +47,69 @@ namespace EarthSandbox
 
         public void Capture(Experiment w)
         {
-            Reset();
+            // A body never returns to the anchored collection. If it survives,
+            // Show replaces its old transform in a single property upload.
+            // Leave the shifted list intact until Show in case we pause first.
+            Back=0;
+            ready=false;
             from=w.Tick;
-            count=w.Pieces.Count;
+            poses.Clear();
+            flights.Clear();
             var parts=w.Dynamics.Bodies;
             for (int i=0;i<parts.Count;i++)
             {
                 var p=parts[i];
                 if (p.Removed || p.Support!=Fixing.Free) continue;
-                poses.Add((p,p.Position,p.Rotation));
+                p.Node.GetPositionAndRotation(out var position,out var rotation);
+                poses.Add((p,position,rotation));
             }
             var list=w.Entry.Path.Active;
             for (int i=0;i<list.Count;i++) flights.Add(list[i]);
             w.Surface.SaveLevel();
         }
 
+        void Clear(Piece p)
+        {
+            p.BackShift=Vector3.zero;
+            p.BackTurn=Quaternion.identity;
+            if (!p.Removed) Bind(p);
+        }
+
         void Bind(Piece p)
         {
-            if (!p.Renderer) return;
+            if (p.Renderer is null) return;
             p.Renderer.GetPropertyBlock(properties);
-            properties.SetVector("_ESBackShift",p.BackShift);
+            properties.SetVector(ShiftId,p.BackShift);
             var q=p.BackTurn;
-            properties.SetVector("_ESBackTurn",new Vector4(q.x,q.y,q.z,q.w));
+            properties.SetVector(TurnId,new Vector4(q.x,q.y,q.z,q.w));
             p.Renderer.SetPropertyBlock(properties);
         }
 
         public void Show(Experiment w,float back)
         {
             if (from<0) return;
-            var list=w.Entry.Path.Active;
-            if (back<=0 || w.Tick!=from+1 || count!=w.Pieces.Count || flights.Count!=list.Count)
+            if (back<=0 || w.Tick!=from+1)
             {
                 Reset();
                 return;
             }
             Back=back;
             if (ready) return;
-            // Never blend across a split, impact into another medium or removal.
-            for (int j=0;j<flights.Count;j++)
-                if (list[j].Number!=flights[j].Number || list[j].Submerged!=flights[j].Submerged)
-                { Reset(); return; }
+            // New pieces have no previous pose. A fracture or placement must
+            // not discard the valid trajectories of all the other bodies.
+            shifted.Clear();
             foreach (var (p,pos,rot) in poses)
             {
-                if (p.Removed || p.Support!=Fixing.Free) { Reset(); return; }
-                var shift=pos-p.Position;
-                var turn=rot*Quaternion.Inverse(p.Rotation);
+                if (!p.Mobile) continue;
+                p.Node.GetPositionAndRotation(out var now,out var current);
+                var shift=pos-now;
+                var turn=rot*Quaternion.Inverse(current);
                 if (turn.w<0) turn=new Quaternion(-turn.x,-turn.y,-turn.z,-turn.w);
-                if (shift.sqrMagnitude<1e-12f && turn.x*turn.x+turn.y*turn.y+turn.z*turn.z<1e-12f) continue;
+                if (shift.sqrMagnitude<1e-12f && turn.x*turn.x+turn.y*turn.y+turn.z*turn.z<1e-12f)
+                {
+                    if (p.Shifted) Clear(p);
+                    continue;
+                }
                 p.BackShift=shift;
                 p.BackTurn=turn;
                 Bind(p);
@@ -134,7 +146,7 @@ namespace EarthSandbox
         {
             if (Back>0)
                 for (int i=0;i<flights.Count;i++)
-                    if (flights[i].Number==f.Number)
+                    if (flights[i].Number==f.Number && flights[i].Submerged==f.Submerged)
                         return Vector3.LerpUnclamped(f.Position,flights[i].Position,Back);
             return f.Position;
         }
