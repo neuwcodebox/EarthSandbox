@@ -10,6 +10,9 @@ namespace EarthSandbox
         readonly Collider[] contacts=new Collider[256];
         readonly HashSet<int> visited=new HashSet<int>();
         readonly Queue<Intervention> cuts=new Queue<Intervention>();
+        // Uncut trunks share a single unit taper. A storm can snap hundreds of
+        // them at similar heights. Each pair belongs to this generation.
+        readonly Dictionary<Vector3Int,(ShapeLibrary.Shape lower,Bounds lo,ShapeLibrary.Shape upper,Bounds hi)> stems=new();
         long budgetTick=-1;
         int breaks;
 
@@ -83,6 +86,32 @@ namespace EarthSandbox
 
         public void Cancel() => cuts.Clear();
 
+        bool Divide(Piece part,bool torn,ref Plane plane,out ShapeLibrary.Shape lower,out Bounds lo,
+            out ShapeLibrary.Shape upper,out Bounds hi)
+        {
+            // Preserve the actual plane of a tool, a second cut or an isolated break.
+            // In a large collapse share the geometry, not the motion, of similar stems.
+            if (!torn || part.Kind!=PieceKind.Tree || part.Fragment || part.Support!=Fixing.Rooted ||
+                world.Dynamics.Load<108 || plane.normal.y<.99f)
+                return ShapeLibrary.Split(part.Shape,plane.normal,-plane.distance,torn,out lower,out lo,out upper,out hi);
+
+            var n=plane.normal/plane.normal.y;
+            var key=new Vector3Int(Mathf.RoundToInt(n.x*64),Mathf.RoundToInt(-plane.distance/plane.normal.y*128),
+                Mathf.RoundToInt(n.z*64));
+            n=new Vector3(key.x/64f,1,key.z/64f);
+            plane=new Plane(n.normalized,-key.y/(128*n.magnitude));
+            if (stems.TryGetValue(key,out var pair))
+            {
+                (lower,lo,upper,hi)=pair;
+                return true;
+            }
+            if (!ShapeLibrary.Split(part.Shape,plane.normal,-plane.distance,true,out lower,out lo,out upper,out hi))
+                return false;
+            upper.SnappedStem=true;
+            stems.Add(key,(lower,lo,upper,hi));
+            return true;
+        }
+
         public void Step()
         {
             // Deliver a long stroke in order without cooking hundreds of colliders in one frame.
@@ -110,7 +139,7 @@ namespace EarthSandbox
             }
             long start=world.Costs?.Sample()??0;
             Plane plane=Section(p,at,normal);
-            if (!ShapeLibrary.Split(p.Shape,plane.normal,-plane.distance,torn,
+            if (!Divide(p,torn,ref plane,
                 out var lower,out var lo,out var upper,out var hi)) return false;
             breaks++;
             bool rooted=p.Support==Fixing.Rooted;

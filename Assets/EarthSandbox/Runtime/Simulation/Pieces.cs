@@ -173,7 +173,9 @@ namespace EarthSandbox
             Node = go.transform;
             Node.SetPositionAndRotation(position, rotation);
             Node.localScale = size;
-            if (kind==PieceKind.Tree && !Fragment)
+            // A long snapped trunk can use the same stem contact as a standing
+            // tree. Keep short pieces and stumps on their cut convex hulls.
+            if (kind==PieceKind.Tree && (!Fragment || Shape.SnappedStem && size.y>8*Mathf.Max(size.x,size.z)))
             {
                 var capsule = go.AddComponent<CapsuleCollider>();
                 capsule.radius = .46f;
@@ -274,7 +276,7 @@ namespace EarthSandbox
         readonly Dictionary<Collider, Piece> lookup = new Dictionary<Collider, Piece>();
         readonly List<Piece> parts = new List<Piece>();
         internal readonly Anchors Anchors;
-        readonly List<Mesh> owned=new List<Mesh>();
+        readonly HashSet<Mesh> owned=new HashSet<Mesh>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         public IReadOnlyList<Piece> All => parts;
         public int Count => parts.Count;

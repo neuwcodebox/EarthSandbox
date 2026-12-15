@@ -18,6 +18,7 @@ namespace EarthSandbox
             public Vector3 Centroid;
             internal Cut[] Planes;
             internal int Style;
+            internal bool SnappedStem;
         }
 
         const int Variants = 16;
@@ -189,8 +190,26 @@ namespace EarthSandbox
             float mark=torn ? 2 : 1;
             var a=new List<Cut>(parent.Planes) { new Cut(n,d,mark) };
             var b=new List<Cut>(parent.Planes) { new Cut(-n,-d,mark) };
-            first=Make(parent.Style,a,true,out low);
-            second=Make(parent.Style,b,true,out high);
+            // Old corners are already intersections of the retained planes.
+            // Only pairs meeting the new plane can add a point, and the
+            // resulting section belongs to both children.
+            var below=new List<Vector3>(parent.Hull.Length);
+            var above=new List<Vector3>(parent.Hull.Length);
+            foreach (var v in parent.Hull)
+            {
+                float side=Vector3.Dot(n,v)-d;
+                if (side<=.00001f) below.Add(v);
+                if (side>=-.00001f) above.Add(v);
+            }
+            for (int i=0;i<parent.Planes.Length;i++)
+            for (int j=i+1;j<parent.Planes.Length;j++)
+            {
+                if (!Intersection(parent.Planes[i],parent.Planes[j],a[^1],a,out var point)) continue;
+                if (!Duplicate(below,point)) below.Add(point);
+                if (!Duplicate(above,point)) above.Add(point);
+            }
+            first=Make(parent.Style,a,true,out low,below);
+            second=Make(parent.Style,b,true,out high,above);
             if (first!=null && second!=null)
             {
                 float Volume(Shape s,Vector3 size) => s.Fill*size.x*size.y*size.z;
@@ -216,23 +235,34 @@ namespace EarthSandbox
             return false;
         }
 
-        static Shape Make(int variant,List<Cut> cuts,bool fit,out Bounds box)
+        static bool Intersection(Cut a,Cut b,Cut c,List<Cut> cuts,out Vector3 point)
         {
-            box=new Bounds(Vector3.zero,Vector3.one);
-            var corners = new List<Vector3>();
+            Vector3 bc=Vector3.Cross(b.Normal,c.Normal);
+            float det=Vector3.Dot(a.Normal,bc);
+            point=default;
+            if (Mathf.Abs(det)<.0001f) return false;
+            point=(bc*a.Offset+Vector3.Cross(c.Normal,a.Normal)*b.Offset+
+                Vector3.Cross(a.Normal,b.Normal)*c.Offset)/det;
+            return !Outside(cuts,point,.00001f);
+        }
+
+        static List<Vector3> Corners(List<Cut> cuts)
+        {
+            var corners=new List<Vector3>();
             for (int i = 0; i < cuts.Count; ++i)
             for (int j = i + 1; j < cuts.Count; ++j)
             for (int k = j + 1; k < cuts.Count; ++k)
             {
-                var a = cuts[i]; var b = cuts[j]; var c = cuts[k];
-                Vector3 bc = Vector3.Cross(b.Normal, c.Normal);
-                float det = Vector3.Dot(a.Normal, bc);
-                if (Mathf.Abs(det) < .0001f) continue;
-                var point = (bc * a.Offset + Vector3.Cross(c.Normal, a.Normal) * b.Offset +
-                    Vector3.Cross(a.Normal, b.Normal) * c.Offset) / det;
-                if (!Outside(cuts,point,.00001f) && !Duplicate(corners,point)) corners.Add(point);
+                if (Intersection(cuts[i],cuts[j],cuts[k],cuts,out var point) && !Duplicate(corners,point))
+                    corners.Add(point);
             }
+            return corners;
+        }
 
+        static Shape Make(int variant,List<Cut> cuts,bool fit,out Bounds box,List<Vector3> corners=null)
+        {
+            box=new Bounds(Vector3.zero,Vector3.one);
+            corners??=Corners(cuts);
             if (corners.Count<4) return null;
             if (fit)
             {
