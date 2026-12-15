@@ -185,15 +185,21 @@ namespace EarthSandbox
                 {
                     float limit=p.Kind==PieceKind.Rock ? 1.83f : .28f+.63f*Min(sizeW,1);
                     limit*=Lerp(.51f,1,p.SupportedFraction);
-                    if (shake>limit)
+                    if (shake<=limit) continue;
+                    if (p.Kind==PieceKind.Shingle)
                     {
-                        world.Dynamics.Release(p,reaction);
-                        var at=p.Position-Vector3.up*(p.Size.y*.45f);
-                        if (dust<6 && world.Basin.Sample(at).Depth<.08f)
-                        {
-                            world.Events.Add(Occurrence.Rattle,at,reaction*2,.52f,1400*shake,p.Id,Vector3.up);
-                            dust++;
-                        }
+                        // Buried gravel follows the vibrating bed until it can clear
+                        // its pocket. Excavation, direct hits and support loss bypass this test.
+                        var centre=p.Position;
+                        float lip=Clamp(world.Basin.Height(centre.x,centre.z)-centre.y+.5f*p.Size.y,0,.5f*p.Size.y);
+                        if (shake*shake<limit*limit+2*9.81f*lip*p.SupportedFraction) continue;
+                    }
+                    world.Dynamics.Release(p,reaction);
+                    var at=p.Position-Vector3.up*(p.Size.y*.45f);
+                    if (dust<6 && world.Basin.Sample(at).Depth<.08f)
+                    {
+                        world.Events.Add(Occurrence.Rattle,at,reaction*2,.52f,1400*shake,p.Id,Vector3.up);
+                        dust++;
                     }
                     continue;
                 }

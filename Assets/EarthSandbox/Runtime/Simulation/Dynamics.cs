@@ -146,6 +146,14 @@ namespace EarthSandbox
             world.Costs?.Mark(Stage.Bed);
             Supports.Step(dt);
             world.Costs?.Mark(Stage.Support);
+            // A fixed stand can move with the ground without needing a
+            // rigid solve. Keep raycasts and heat queries on the updated pose.
+            if (moving.Count==0)
+            {
+                world.Land.Commit();
+                Physics.SyncTransforms();
+                return 0;
+            }
             // Keep the bed, wave and support clocks at 60 Hz. During mass
             // motion only, integrate the accumulated impulses over two ticks.
             // Displaced water stays published until the next rigid pose.
