@@ -157,7 +157,7 @@ Shader "EarthSandbox/Inland and coastal water"
                     if (position.y>.5) p.xz+=origin;
                     else
                     {
-                        float2 d=abs(position.xz-origin);
+                        float2 d=abs(round(p.xz)-origin);
                         o.coverage=max(d.x,d.y)<_ESFineRadius ? -1 : 0;
                     }
                     p.y=Sheet(p.xz,o.waveN,o.crestHeight);

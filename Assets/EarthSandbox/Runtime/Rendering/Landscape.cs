@@ -30,6 +30,7 @@ namespace EarthSandbox
         readonly int[] faces = Triangles(Extent, Extent);
         internal GroundChanges Changes=GroundChanges.Allocate();
         readonly Basin basin;
+        NativeArray<float> surface;
         readonly bool[] dirty = new bool[Tiles * Tiles];
         readonly int[][] levels = { Triangles(Detail,Detail), TileTriangles(Detail,2), TileTriangles(Detail,4) };
         readonly byte[] level = new byte[Tiles*Tiles];
@@ -60,6 +61,7 @@ namespace EarthSandbox
         public Landscape(Experiment world, Material ground)
         {
             basin = world.Basin;
+            surface = new NativeArray<float>(basin.Ground,Allocator.Persistent);
             changed = new NativeArray<EntityId>(colliders.Length,Allocator.Persistent);
             scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
             limits = new NativeArray<float3>(1,Allocator.Persistent);
@@ -211,6 +213,8 @@ namespace EarthSandbox
         bool deferred;
         internal void Prepare(bool deferContact)
         {
+            if (Changes.Active.Length>0)
+                new GroundChanges.Publish { Ground=basin.Ground,Surface=surface,Changes=Changes }.Run();
             MarkTiles();
             deferred=deferContact && pending>0;
             if (!deferred && pending>0) BakeContacts();
@@ -286,7 +290,7 @@ namespace EarthSandbox
             new BuildContact
             {
                 X = t % Contacts * Extent, Z = t / Contacts * Extent,
-                Heights = basin.Ground, Points = points
+                Heights = surface, Points = points
             }.Run();
 
             var mesh = physical[t];
@@ -314,7 +318,7 @@ namespace EarthSandbox
             new UpdateTile
             {
                 X = t % Tiles * Detail, Z = t / Tiles * Detail,
-                Heights = basin.Ground, Initial = basin.Original, Vertices = scratch, Limits=limits
+                Heights = surface, Initial = basin.Original, Vertices = scratch, Limits=limits
             }.Run();
 
             var mesh = meshes[t];
@@ -410,6 +414,7 @@ namespace EarthSandbox
         {
             preparing.Complete();
             Changes.Dispose();
+            if (surface.IsCreated) surface.Dispose();
             if (changed.IsCreated) changed.Dispose();
             if (points.IsCreated) points.Dispose();
             foreach (Mesh mesh in physical) if (mesh) Object.Destroy(mesh);

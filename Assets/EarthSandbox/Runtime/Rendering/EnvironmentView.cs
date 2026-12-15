@@ -9,7 +9,7 @@ namespace EarthSandbox
     public sealed class EnvironmentView : IDisposable
     {
         public readonly Material Land, Lake;
-        internal readonly Mesh Liquid,Ocean;
+        internal readonly Mesh Liquid,NearWater,Ocean;
         public readonly ShapeLibrary Shapes;
         internal readonly Conifer Trees;
         readonly int firstFrame=Time.frameCount;
@@ -80,6 +80,7 @@ namespace EarthSandbox
             Land = Make("EarthGround");
             Lake = Make("EarthWater");
             Liquid=WaterSurface.Inland();
+            NearWater=WaterSurface.Near();
             Ocean=WaterSurface.Offshore();
             foreach (string key in new [] { "Meadow", "Strata", "Moss", "Scree", "Granite", "Timber", "Bark", "Litter" })
             {
@@ -184,6 +185,7 @@ namespace EarthSandbox
             Object.Destroy(Land);
             Object.Destroy(Lake);
             Object.Destroy(Liquid);
+            Object.Destroy(NearWater);
             Object.Destroy(Ocean);
         }
     }

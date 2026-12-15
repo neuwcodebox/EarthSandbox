@@ -1,10 +1,78 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using Unity.Collections;
+using Unity.Jobs;
 
 namespace EarthSandbox.Tests
 {
     public sealed class BasinTests
     {
+        [Test]
+        public void AWaterFrontReachesEveryPatchAtTheSharedCornerAndRecedes()
+        {
+            using var cells=new NativeArray<Column>(Basin.Side*Basin.Side,Allocator.TempJob);
+            using var wet=new NativeArray<byte>(64,Allocator.TempJob);
+            var check=new WaterSurface.Occupied { Cells=cells,Wet=wet };
+            int site=95+95*Basin.Side;
+            check.Cells[site]=new Column { Depth=.16f };
+            check.Run(wet.Length);
+            for (int i=0;i<wet.Length;i++)
+                Assert.AreEqual(i/8<2 && i%8<2 ? 1 : 0,wet[i]);
+            check.Cells[site]=default;
+            check.Cells[cells.Length-1]=new Column { Depth=.1f };
+            check.Run(wet.Length);
+            for (int i=0;i<wet.Length;i++) Assert.AreEqual(i==wet.Length-1 ? 1 : 0,wet[i]);
+        }
+
+        [Test]
+        public void OffshoreSurfaceMeetsEveryCoastVertexAndCoversTheFullRing()
+        {
+            WaterSurface.OffshoreGrid(out var points,out var faces);
+            const int coast=4*Basin.Span;
+            for (int i=0;i<coast;i++) Assert.AreEqual(1,(points[i+1]-points[i]).sqrMagnitude);
+            Assert.AreEqual(points[0],points[coast]);
+            double twiceArea=0;
+            for (int i=0;i<faces.Length;i+=3)
+            {
+                var a=points[faces[i]];
+                var b=points[faces[i+1]]-a;
+                var c=points[faces[i+2]]-a;
+                double area=(double)b.x*c.z-(double)b.z*c.x;
+                if (area<=0) Assert.Fail($"Inverted surface at triangle {i/3}");
+                twiceArea+=area;
+            }
+            double outer=points[^1].z;
+            Assert.AreEqual(8*(outer*outer-Basin.Radius*Basin.Radius),twiceArea,.1);
+        }
+
+        [Test]
+        public void TinyBedChangesAccumulateAcrossPatchSeamsWithoutAlteringTheWaterBed()
+        {
+            using var changes=GroundChanges.Allocate();
+            const int n=Basin.GroundSide;
+            using var heights=new NativeArray<float>(n*10,Allocator.TempJob);
+            using var published=new NativeArray<float>(n*10,Allocator.TempJob);
+            var edit=new GroundChanges.Publish { Ground=heights,Surface=published,Changes=changes };
+            for (int i=1;i<=4;i++)
+            {
+                changes.Clear();
+                foreach (int x in new[]{7,8,16})
+                {
+                    int z=x==7 ? 7 : 8;
+                    edit.Ground[x+z*n]=(x==7 ? -1 : x==8 ? 1 : .1f)*i*.0008f;
+                    changes.Mark(x,z);
+                }
+                edit.Run();
+                Assert.AreEqual(i==4 ? 2 : 0,changes.Active.Length);
+                Assert.AreEqual(i*.0008f,heights[8+8*n]);
+            }
+            Assert.AreEqual(heights[7+7*n],published[7+7*n]);
+            Assert.AreEqual(heights[8+8*n],published[8+8*n]);
+            Assert.AreEqual(0,published[16+8*n]);
+            Assert.AreEqual(1UL<<63,changes.Points[0]);
+            Assert.AreEqual(1UL,changes.Points[GroundChanges.Side+1]);
+        }
+
         [TestCase(2)]
         [TestCase(4)]
         public void FarTilesCoverTheirAreaAndMatchEveryNeighbouringEdge(int stride)

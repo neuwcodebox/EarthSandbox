@@ -129,11 +129,17 @@ namespace EarthSandbox
             JobHandle.ScheduleBatchedJobs();
             Ground.MediumAt(world.Basin,index,0,patches);
             Ground.Step();
+            world.Pieces.Anchors.PrepareMotion(world);
             pressure.Complete();
             transverse.Complete();
-            new Response { Wind=Air.Value,Wave=Ground.Value,Shear=Shear.Value,Motion=Motion,AirN=Air.N,GroundN=Ground.N }.Run();
+            // Both the visual response and the physical loads only read the
+            // completed wave fields. Neither depends on the other's output.
+            var motion=new Response { Wind=Air.Value,Wave=Ground.Value,Shear=Shear.Value,Motion=Motion,
+                AirN=Air.N,GroundN=Ground.N }.Schedule();
+            JobHandle.ScheduleBatchedJobs();
             world.Costs?.Mark(Stage.Pressure);
-            React(dt);
+            try { React(dt); }
+            finally { motion.Complete(); }
         }
 
         void React(float dt)

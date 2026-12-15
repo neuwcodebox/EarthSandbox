@@ -17,6 +17,9 @@ namespace EarthSandbox
         readonly Sediment sediment;
         readonly NativeArray<byte> bank;
         readonly WaterGrid water;
+        const int TileSpan=96,Tiles=Basin.Span/TileSpan;
+        readonly MeshRenderer[] patches=new MeshRenderer[Tiles*Tiles];
+        NativeArray<byte> wet=new(Tiles*Tiles,Allocator.Persistent);
         long version = -1;
         NativeArray<Column> before,blended;
         NativeArray<float> earlierBed,earlierFoam,blendedFoam;
@@ -42,21 +45,34 @@ namespace EarthSandbox
                 name = "Hydraulic surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
             };
             Shader.SetGlobalFloat("_ESFineRadius",FineRadius);
-            Landscape.Attach(world.Root.transform,view.Liquid,view.Lake,false);
+            for (int i=0;i<patches.Length;i++)
+            {
+                var tile=Landscape.Attach(world.Root.transform,view.Liquid,view.Lake,false);
+                tile.transform.localPosition=new Vector3(i%Tiles*TileSpan-Basin.Radius,0,i/Tiles*TileSpan-Basin.Radius);
+                patches[i]=tile.GetComponent<MeshRenderer>();
+            }
+            Landscape.Attach(world.Root.transform,view.NearWater,view.Lake,false);
             Landscape.Attach(world.Root.transform,view.Ocean,view.Lake,false);
             Upload(world.Tick);
         }
 
-        // A single immutable mesh: metre grid plus a smaller half-metre
-        // patch. The vertex shader positions the patch on whole cell centres.
+        // The metre grid shares one tile mesh. The vertex shader positions
+        // the separate half-metre patch on whole cell centres.
         const int FineRadius=56;
 
         internal static Mesh Inland()
         {
-            const int width=Basin.Side, side=4*FineRadius+1, start=width*width;
-            var points=new Vector3[start+side*side];
-            for (int i=0;i<start;i++)
-                points[i]=new Vector3(i%width-Basin.Radius,0,i/width-Basin.Radius);
+            const int width=TileSpan+1;
+            var points=new Vector3[width*width];
+            for (int i=0;i<points.Length;i++)
+                points[i]=new Vector3(i%width,0,i/width);
+            return Grid("Liquid",points,Landscape.Triangles(TileSpan,TileSpan));
+        }
+
+        internal static Mesh Near()
+        {
+            const int side=4*FineRadius+1;
+            var points=new Vector3[side*side];
             for (int z=0;z<side;z++)
             for (int x=0;x<side;x++)
             {
@@ -64,39 +80,79 @@ namespace EarthSandbox
                 // exactly even when a wave passes under the transition.
                 int u=(z==0 || z==side-1) ? x&~1 : x;
                 int v=(x==0 || x==side-1) ? z&~1 : z;
-                points[start+x+z*side]=new Vector3(.5f*u-FineRadius,1,.5f*v-FineRadius);
+                points[x+z*side]=new Vector3(.5f*u-FineRadius,1,.5f*v-FineRadius);
             }
-            var indices=Landscape.Triangles(width-1,width-1);
-            var detail=Landscape.Triangles(side-1,side-1);
-            int offset=indices.Length;
-            Array.Resize(ref indices,offset+detail.Length);
-            for(int i=0;i<detail.Length;i++) indices[offset+i]=start+detail[i];
-            return Grid("Liquid",points,indices);
+            var patch=Grid("Near water",points,Landscape.Triangles(side-1,side-1));
+            patch.bounds=new Bounds(Vector3.zero,new Vector3(Basin.Span,500,Basin.Span));
+            return patch;
         }
 
         internal static Mesh Offshore()
         {
-            // Match all four sides. The last vertex closes the ring so
-            // channels cut by the north, west or east edge continue offshore.
-            const int steps=144,front=Basin.Span,row=4*front+1;
-            var points=new Vector3[row*(steps+1)];
-            for (int z=0;z<=steps;z++)
+            OffshoreGrid(out var points,out var indices);
+            return Grid("Offshore swell",points,indices);
+        }
+
+        // Resolve the entire 24 m shoreline blend at one metre. Farther
+        // offshore the shortest swell is about 36 m and fades out by 624 m.
+        // Keep all radial samples for the long incoming wave train.
+        internal static void OffshoreGrid(out Vector3[] points,out int[] indices)
+        {
+            const int steps=144;
+            static float Radius(int z)
             {
                 float t=z/(float)steps;
-                float r=Basin.Radius+1.1f*z+300*t*t*t+4550*pow(t,12);
-                for (int x=0;x<row;x++)
+                return Basin.Radius+1.1f*z+300*t*t*t+4550*pow(t,12);
+            }
+            static int Side(float distance) => Basin.Span/
+                (distance<25 ? 1 : distance<80 ? 2 : distance<360 ? 4 : distance<680 ? 8 : 16);
+
+            int size=0,faces=0,previous=0;
+            for (int z=0;z<=steps;z++)
+            {
+                int count=4*Side(Radius(z)-Basin.Radius);
+                size+=count+1;
+                if (z>0) faces+=previous+count;
+                previous=count;
+            }
+            points=new Vector3[size];
+            indices=new int[faces*3];
+            int start=0,f=0;
+            for (int z=0;z<=steps;z++)
+            {
+                float r=Radius(z);
+                int side=Side(r-Basin.Radius),count=4*side;
+                for (int x=0;x<count;x++)
                 {
-                    float u=2*r*(x%front)/(float)front-r;
-                    points[z*row+x]=(x/front) switch
+                    float u=2*r*(x%side)/side-r;
+                    points[start+x]=(x/side) switch
                     {
                         0 => new Vector3(-r,-1,-u),
                         1 => new Vector3(u,-1,-r),
                         2 => new Vector3(r,-1,u),
-                        _ => new Vector3(x==row-1 ? -r : -u,-1,r)
+                        _ => new Vector3(-u,-1,r)
                     };
                 }
+                points[start+count]=points[start];
+                // Where the next ring has half the samples, three triangles
+                // share its segment. No vertex is left hanging over an edge.
+                if (z>0)
+                {
+                    int stride=previous/count;
+                    for (int x=0;x<count;x++)
+                    {
+                        int a=start-previous-1+x*stride,b=start+x;
+                        indices[f++]=a; indices[f++]=b; indices[f++]=a+1;
+                        indices[f++]=a+1; indices[f++]=b; indices[f++]=b+1;
+                        if (stride==2)
+                        {
+                            indices[f++]=a+1; indices[f++]=b+1; indices[f++]=a+2;
+                        }
+                    }
+                }
+                previous=count;
+                start+=count+1;
             }
-            return Grid("Offshore swell",points,Landscape.Triangles(row-1,steps));
         }
 
         static Mesh Grid(string name,Vector3[] points,int[] indices)
@@ -207,12 +263,14 @@ namespace EarthSandbox
                     OldBed=earlierBed,Bed=water.Bed,OldFoam=earlierFoam,
                     Foam=aeration.Foam,Air=blendedFoam
                 }.Schedule(water.Cells.Length,512);
-            packing=new Pack
+            var occupied=new Occupied { Cells=DrawCells,Wet=wet }.Schedule(patches.Length,1,blend);
+            var pack=new Pack
             {
                 Bed=water.Bed,Cells=DrawCells,Output=field.GetRawTextureData<float4>(),
                 Froth=DrawFoam,Deposit=sediment.LayerDepth,Bank=bank,
                 Optics=foam.GetRawTextureData<Color32>()
             }.Schedule(water.Cells.Length,512,blend);
+            packing=JobHandle.CombineDependencies(occupied,pack);
             pending=true;
             JobHandle.ScheduleBatchedJobs();
         }
@@ -222,10 +280,38 @@ namespace EarthSandbox
             if (!pending) return;
             packing.Complete();
             pending=false;
+            for (int i=0;i<patches.Length;i++)
+            {
+                bool draw=wet[i]!=0;
+                if (patches[i].enabled!=draw) patches[i].enabled=draw;
+            }
             field.Apply(false, false);
             foam.Apply(false, false);
             Shader.SetGlobalTexture("_ESOptics",foam);
             Shader.SetGlobalTexture("_ESWater", field);
+        }
+
+        // Include the shared edges and one extra cell: Pack extends the wet
+        // surface by a vertex to meet the bank. A newly wet patch is visible
+        // in the same frame, including during slow-motion interpolation.
+        [BurstCompile(CompileSynchronously=true)]
+        internal struct Occupied : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<Column> Cells;
+            [WriteOnly] public NativeArray<byte> Wet;
+            public void Execute(int i)
+            {
+                int x=i%Tiles*TileSpan,z=i/Tiles*TileSpan;
+                int right=min(Basin.Span,x+TileSpan+1),end=min(Basin.Span,z+TileSpan+1);
+                for (int v=max(0,z-1);v<=end;v++)
+                for (int u=max(0,x-1);u<=right;u++)
+                    if (Cells[u+v*Basin.Side].Depth>Basin.Film)
+                    {
+                        Wet[i]=1;
+                        return;
+                    }
+                Wet[i]=0;
+            }
         }
 
         [BurstCompile(CompileSynchronously = true)]
@@ -307,6 +393,7 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (pending) packing.Complete();
+            if (wet.IsCreated) wet.Dispose();
             if (before.IsCreated) before.Dispose();
             if (blended.IsCreated) blended.Dispose();
             if (earlierBed.IsCreated) earlierBed.Dispose();
