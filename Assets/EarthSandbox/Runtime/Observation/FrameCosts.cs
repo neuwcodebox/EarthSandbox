@@ -19,7 +19,10 @@ namespace EarthSandbox
         // Non-contiguous samples contained in Heating and Heat.
         NearHeat, GroundFlux, Spread,
         // Nested costs. Creating the bodies of a split is also in Release.
-        Survey, Release, Split
+        Survey, Release, Split,
+        // Included in Atmosphere. The last terrain upload of a frame
+        // may include deferred work on the collision meshes.
+        TerrainUpload, ThermalUpload
     }
 
     internal sealed class FrameCosts

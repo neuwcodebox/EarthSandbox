@@ -5,6 +5,39 @@ namespace EarthSandbox.Tests
 {
     public sealed class BasinTests
     {
+        [TestCase(2)]
+        [TestCase(4)]
+        public void FarTilesCoverTheirAreaAndMatchEveryNeighbouringEdge(int stride)
+        {
+            const int width=64,row=width+1;
+            int[] faces=Landscape.TileTriangles(width,stride);
+            var edges=new HashSet<(int,int)>();
+            int twiceArea=0;
+            void Edge(int a,int b)
+            {
+                if (!edges.Remove((b,a))) Assert.IsTrue(edges.Add((a,b)));
+            }
+            for (int j=0;j<faces.Length;j+=3)
+            {
+                int a=faces[j],b=faces[j+1],c=faces[j+2];
+                int area=(b/row-a/row)*(c%row-a%row)-(c/row-a/row)*(b%row-a%row);
+                Assert.Greater(area,0);
+                twiceArea+=area;
+                Edge(a,b);
+                Edge(b,c);
+                Edge(c,a);
+            }
+            Assert.AreEqual(2*width*width,twiceArea);
+            for (int x=0;x<width;x++)
+            {
+                Assert.IsTrue(edges.Remove((x*row,(x+1)*row)));
+                Assert.IsTrue(edges.Remove((width*row+x,width*row+x+1)));
+                Assert.IsTrue(edges.Remove(((x+1)*row+width,x*row+width)));
+                Assert.IsTrue(edges.Remove((x+1,x)));
+            }
+            Assert.IsEmpty(edges);
+        }
+
         [Test]
         public void ASeedSelectsLandAndSupportsIndependentlyOfWeatherAndPlanting()
         {

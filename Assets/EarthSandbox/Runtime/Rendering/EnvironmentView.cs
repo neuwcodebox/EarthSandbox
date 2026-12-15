@@ -31,11 +31,13 @@ namespace EarthSandbox
         public int Sprays => traces.Sprays;
         public int SiltClouds => traces.SiltClouds;
         readonly Light sun;
+        readonly Camera lens;
         readonly VolumeProfile volume;
         public bool Submerged { get; private set; }
 
         public EnvironmentView(Camera camera)
         {
+            lens=camera;
             var data = camera.GetComponent<HDAdditionalCameraData>();
             data.antialiasing = HDAdditionalCameraData.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             sun = Object.FindAnyObjectByType<Light>();
@@ -106,8 +108,12 @@ namespace EarthSandbox
             // during startup. Empty quads never cover a pixel.
             bool prime=Time.frameCount==firstFrame;
             sky.Update(world.Weather,eye,prime);
-            world.Land.Upload();
+            long start=world.Costs?.Sample()??0;
+            world.Land.Upload(eye,lens.pixelHeight*.5f/Mathf.Tan(lens.fieldOfView*Mathf.Deg2Rad*.5f));
+            world.Costs?.Add(Stage.TerrainUpload,start);
+            start=world.Costs?.Sample()??0;
             world.Thermal.Upload();
+            world.Costs?.Add(Stage.ThermalUpload,start);
             bool active=world.Waves.Active;
             Shader.SetGlobalVector("_ESLayers",new Vector4(Layer,ShowBoundary ? 1 : 0,world.Weather.State.AirK-273.15f,0));
             if (Layer==2 && active && (pressureTick!=world.Tick || pressureGeneration!=world.Generation))

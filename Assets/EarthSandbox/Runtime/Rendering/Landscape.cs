@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Unity.Burst;
 using Unity.Collections;
@@ -30,7 +31,10 @@ namespace EarthSandbox
         internal GroundChanges Changes=GroundChanges.Allocate();
         readonly Basin basin;
         readonly bool[] dirty = new bool[Tiles * Tiles];
-        readonly int[] indices = Triangles(Detail, Detail);
+        readonly int[][] levels = { Triangles(Detail,Detail), TileTriangles(Detail,2), TileTriangles(Detail,4) };
+        readonly byte[] level = new byte[Tiles*Tiles];
+        readonly Vector3[] centres = new Vector3[Tiles*Tiles];
+        readonly float[] curvature = new float[Tiles*Tiles];
         const MeshColliderCookingOptions Cooking=MeshColliderCookingOptions.UseFastMidphase;
         readonly int[] updates=new int[Contacts*Contacts];
         int pending;
@@ -38,6 +42,7 @@ namespace EarthSandbox
         NativeArray<float3> points;
         NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
+        NativeArray<float3> limits;
 
         [StructLayout(LayoutKind.Sequential)]
         struct LandVertex
@@ -57,6 +62,7 @@ namespace EarthSandbox
             basin = world.Basin;
             changed = new NativeArray<EntityId>(colliders.Length,Allocator.Persistent);
             scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
+            limits = new NativeArray<float3>(1,Allocator.Persistent);
             points = new NativeArray<float3>((Extent + 1) * (Extent + 1), Allocator.Persistent);
             for (int t = 0; t < dirty.Length; t++)
             {
@@ -114,6 +120,45 @@ namespace EarthSandbox
                 faces[f++] = a + 1; faces[f++] = a + nx + 1; faces[f++] = a + nx + 2;
             }
             return faces;
+        }
+
+        // Coarser interiors still meet every half-metre vertex on the boundary.
+        // A fan on the outer row joins that edge to the regular inner grid, even
+        // at a corner shared by tiles drawn at three different resolutions.
+        public static int[] TileTriangles(int width,int step)
+        {
+            if (step<2 || (step&1)!=0 || width<step || width%step!=0)
+                throw new ArgumentOutOfRangeException(nameof(step));
+            int row=width+1;
+            var indices=new List<int>();
+            void Face(int a,int b,int c)
+            {
+                indices.Add(a);
+                indices.Add(b);
+                indices.Add(c);
+            }
+            void Side(int centre,int a,int delta,bool boundary)
+            {
+                int stride=boundary ? 1 : step;
+                for (int j=0;j<step;j+=stride) Face(centre,a+j*delta,a+(j+stride)*delta);
+            }
+            for (int z=0;z<width;z+=step)
+            for (int x=0;x<width;x+=step)
+            {
+                int a=x+z*row,b=a+step*row,c=b+step,d=a+step;
+                if (x>0 && z>0 && x+step<width && z+step<width)
+                {
+                    Face(a,b,d);
+                    Face(d,b,c);
+                    continue;
+                }
+                int mid=(a+c)/2;
+                Side(mid,a,row,x==0);
+                Side(mid,b,1,z+step==width);
+                Side(mid,c,-row,x+step==width);
+                Side(mid,d,-1,z==0);
+            }
+            return indices.ToArray();
         }
 
         void MarkTiles()
@@ -207,7 +252,7 @@ namespace EarthSandbox
         }
 
         // A frame can advance several physics steps. Only the last shape is drawn.
-        public void Upload()
+        public void Upload(Vector3 eye,float focalPixels)
         {
             // A paused frame or a pick must see the displayed bed even
             // when this frame ended between two rigid solves.
@@ -218,9 +263,21 @@ namespace EarthSandbox
             }
             for (int i = 0; i < dirty.Length; ++i)
             {
-                if (!dirty[i]) continue;
-                Rebuild(i, false);
-                dirty[i] = false;
+                if (dirty[i])
+                {
+                    Rebuild(i, false);
+                    dirty[i] = false;
+                }
+                // Approximate midpoint error from the largest second difference.
+                // Zoom, a nearby cut or a cliff restores the dense surface. Give
+                // transitions a band so camera shake cannot toggle a whole tile.
+                float range=(centres[i]-eye).sqrMagnitude;
+                float fine=max(.13f,curvature[i]*.5f)*focalPixels*(level[i]==0 ? 1.08f : 1);
+                float medium=max(.32f,curvature[i]*2)*focalPixels*(level[i]<2 ? 1.08f : 1);
+                byte next=range<fine*fine ? (byte)0 : range<medium*medium ? (byte)1 : (byte)2;
+                if (level[i]==next) continue;
+                level[i]=next;
+                meshes[i].SetIndices(levels[next],MeshTopology.Triangles,0,false);
             }
         }
 
@@ -257,13 +314,18 @@ namespace EarthSandbox
             new UpdateTile
             {
                 X = t % Tiles * Detail, Z = t / Tiles * Detail,
-                Heights = basin.Ground, Initial = basin.Original, Vertices = scratch
+                Heights = basin.Ground, Initial = basin.Original, Vertices = scratch, Limits=limits
             }.Run();
 
             var mesh = meshes[t];
             mesh.SetVertexBufferData(scratch, 0, 0, scratch.Length, 0, MeshUpdateFlags.DontRecalculateBounds);
-            if (first) mesh.triangles = indices;
-            mesh.RecalculateBounds();
+            if (first) mesh.SetIndices(levels[0],MeshTopology.Triangles,0,false);
+            var extent=limits[0];
+            curvature[t]=extent.z;
+            const float width=Detail*Basin.Interval;
+            centres[t]=new Vector3((t%Tiles+.5f)*width-Basin.Radius,(extent.x+extent.y)*.5f,
+                (t/Tiles+.5f)*width-Basin.Radius);
+            mesh.bounds=new Bounds(centres[t],new Vector3(width+.2f,extent.y-extent.x+.2f,width+.2f));
         }
 
         [BurstCompile(CompileSynchronously = true)]
@@ -272,9 +334,11 @@ namespace EarthSandbox
             public int X, Z;
             [ReadOnly] public NativeArray<float> Heights, Initial;
             [WriteOnly] public NativeArray<LandVertex> Vertices;
+            [WriteOnly] public NativeArray<float3> Limits;
             public void Execute()
             {
                 const int n = Basin.GroundSide;
+                float low=float.MaxValue,high=float.MinValue,rough=0;
                 for (int z = Z, k = 0; z <= Z + Detail; ++z)
                 for (int x = X; x <= X + Detail; ++x, ++k)
                 {
@@ -283,6 +347,9 @@ namespace EarthSandbox
                     float l = Heights[x > 0 ? i - 1 : i], r = Heights[x < n - 1 ? i + 1 : i];
                     float b = Heights[z > 0 ? i - n : i], f = Heights[z < n - 1 ? i + n : i];
                     float bowl = l + r + b + f - 4 * h;
+                    low=min(low,h);
+                    high=max(high,h);
+                    rough=max(rough,max(abs(l+r-2*h),abs(b+f-2*h)));
                     Vertices[k] = new LandVertex
                     {
                         Position = new float3(x * Basin.Interval - Basin.Radius, h, z * Basin.Interval - Basin.Radius),
@@ -290,6 +357,7 @@ namespace EarthSandbox
                         Detail = new float2(Initial[i], clamp(1 - .45f * bowl, .38f, 1))
                     };
                 }
+                Limits[0]=new float3(low,high,rough);
             }
         }
 
@@ -346,6 +414,7 @@ namespace EarthSandbox
             if (points.IsCreated) points.Dispose();
             foreach (Mesh mesh in physical) if (mesh) Object.Destroy(mesh);
             if (scratch.IsCreated) scratch.Dispose();
+            if (limits.IsCreated) limits.Dispose();
             foreach (Mesh mesh in meshes) if (mesh) Object.Destroy(mesh);
         }
     }
