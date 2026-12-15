@@ -334,7 +334,8 @@ namespace EarthSandbox
             return new Vector3(u+jet,0,v-.41f*jet);
         }
 
-        public float Ambient(Vector3 p) => max(208,State.AirK-.006f*max(0,p.y));
+        public float Ambient(Vector3 p) => Ambient(State.AirK,p.y);
+        internal static float Ambient(float airK,float height) => max(208,airK-.006f*max(0,height));
 
         public void Dispose()
         {

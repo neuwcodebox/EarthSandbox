@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 using static UnityEngine.Mathf;
 using Object=UnityEngine.Object;
@@ -19,11 +23,13 @@ namespace EarthSandbox
         readonly Texture2D state;
         readonly Collider[] nearby=new Collider[4096];
         readonly List<Piece> pieces=new List<Piece>();
-        readonly List<int>[] stripes=new List<int>[Groups];
+        readonly NativeList<int>[] stripes=new NativeList<int>[Groups];
         readonly List<int> marked=new List<int>();
-        readonly List<int> dirty=new List<int>();
+        NativeList<int> dirty=new(1024,Allocator.Persistent);
+        NativeList<Exchange> exchanges=new(1024,Allocator.Persistent);
+        NativeReference<bool> pixelsChanged=new(Allocator.Persistent);
         readonly List<int> emissive=new List<int>();
-        readonly Cell[] ground=new Cell[N*N];
+        NativeList<Cell> ground=new(N*N,Allocator.Persistent);
         bool changed=true;
         long lastRain=-120;
         int iceBudget;
@@ -53,7 +59,8 @@ namespace EarthSandbox
             world=w;
             basin=w.Basin;
             weather=w.Weather;
-            for (int i=0;i<Groups;i++) stripes[i]=new List<int>();
+            ground.Resize(N*N,NativeArrayOptions.ClearMemory);
+            for (int i=0;i<Groups;i++) stripes[i]=new NativeList<int>(256,Allocator.Persistent);
             state=new Texture2D(N,N,TextureFormat.RGBA32,false,true)
             {
                 name="Surface heat, char, flame and crust",
@@ -66,6 +73,11 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (smoke.IsCreated) smoke.Dispose();
+            for (int i=0;i<Groups;i++) if (stripes[i].IsCreated) stripes[i].Dispose();
+            if (ground.IsCreated) ground.Dispose();
+            if (exchanges.IsCreated) exchanges.Dispose();
+            if (dirty.IsCreated) dirty.Dispose();
+            if (pixelsChanged.IsCreated) pixelsChanged.Dispose();
             Object.Destroy(state);
             if (skinHeat) Object.Destroy(skinHeat);
         }
@@ -73,7 +85,7 @@ namespace EarthSandbox
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];
         internal IReadOnlyList<int> Emissive => emissive;
-        internal float FlameAt(int i) => ground[i].Heat.Flame;
+        internal float FlameAt(int i) => ground.ElementAt(i).Heat.Flame;
         public const int Bands=Groups;
 
         float Floor(int i) => basin.Ground[2*(i%N+(i/N)*Basin.GroundSide)];
@@ -119,7 +131,7 @@ namespace EarthSandbox
 
         ref Cell Wake(int i)
         {
-            ref Cell c=ref ground[i];
+            ref Cell c=ref ground.ElementAt(i);
             if (c.Active) return ref c;
             if (c.Heat.Temperature<=0)
             {
@@ -267,49 +279,113 @@ namespace EarthSandbox
                 world.Costs?.Mark(Stage.Aerosols);
             }
             var active=stripes[index];
-            for (int j=active.Count-1;j>=0;j--)
+            if (active.Length>0)
             {
-                int id=active[j];
-                ref var c=ref ground[id];
-                // Only passive cooling may wait. A new impulse rejoins the
-                // normal stripe immediately, even between two slow updates.
-                if (c.Slow && c.Energy==0 && c.Liquid==0 && (tick/Groups+id)%7!=0 &&
-                    (c.Heat.Temperature<HeatTransfer.Boiling || basin.Water.Cells[id].Depth<=.019f))
+                // x+2z mod 4 places all eight neighbours in other groups.
+                // A column cannot receive spread from another in this pass.
+                exchanges.Clear();
+                new Columns {
+                    Active=active.AsArray(),Cells=ground,Work=exchanges,Dirty=dirty,
+                    Soil=basin.Ground,Water=basin.Water.Cells,Bank=basin.BankWetness,
+                    Air=weather.Air,Roofs=weather.Roofs.Route,Humidity=weather.State.Humidity,AirK=weather.State.AirK,
+                    Cycle=tick/Groups,Dry=dry,Count=Active,Flames=Burning,Full=smoke.Length>=MaxSmoke
+                }.Run();
+                for (int j=0;j<exchanges.Length;j++)
                 {
-                    c.Skipped++;
-                    continue;
+                    var item=exchanges[j];
+                    int id=active[item.Index];
+                    if (UpdateCell(id,item)) continue;
+                    // Work was collected in descending order. Swapping the last
+                    // slot cannot invalidate any of the remaining indices.
+                    active.RemoveAtSwapBack(item.Index);
+                    ref var c=ref ground.ElementAt(id);
+                    c.Active=c.Slow=false;
+                    Active--;
                 }
-                // A broad sheet of already molten rock changes temperature
-                // slowly. Keep its downhill transport on the original clock.
-                // Water and fresh heat inputs still force immediate exchange.
-                if (Active>2500 && dry && c.Skipped<(Active>7200 ? 4 : 2) && c.Liquid>.01f &&
-                    c.Energy==0 && c.Heat.Temperature>1170 && c.Heat.Flame==0 &&
-                    c.Steam==0 && c.Vapour==0 && basin.Water.Cells[id].Depth<=.019f &&
-                    (tick/Groups+id)%(Active>7200 ? 5 : 3)!=0)
-                {
-                    c.Skipped++;
-                    continue;
-                }
-                // Mature, dry flames on broad sheets change over seconds.
-                // Keep edges, first ignition, incoming heat and wetting at
-                // full cadence. Offset neighbours in both dimensions.
-                if (Burning>=1350 && dry && c.Skipped<2 && c.Liquid==0 &&
-                    c.Heat.Flame>.71f && c.Heat.Fuel>.12f && c.Heat.Temperature>650 &&
-                    c.Energy==0 && c.Steam==0 && c.Vapour==0 &&
-                    basin.Water.Cells[id].Depth<=.019f && (tick/Groups+id+id/N)%3!=0)
-                {
-                    c.Skipped++;
-                    continue;
-                }
-                if (UpdateCell(id)) continue;
-                active[j]=active[^1];
-                active.RemoveAt(active.Count-1);
-                ground[id].Active=false;
-                c.Slow=false;
-                Active--;
             }
             FlowStep();
             FinishMelt();
+        }
+
+        struct Exchange
+        {
+            public int Index;
+            public bool WasBurning;
+            public float Seconds;
+        }
+
+        // Integrate the common dry path together. Return only cells that need
+        // a new substrate, phase change, emission, neighbour or lifetime update.
+        [BurstCompile(CompileSynchronously=true,FloatMode=FloatMode.Strict)]
+        struct Columns : IJob
+        {
+            [ReadOnly] public NativeArray<int> Active,Roofs;
+            [ReadOnly] public NativeArray<float> Soil;
+            [ReadOnly] public NativeArray<Column> Water;
+            [ReadOnly] public NativeArray<float4> Air;
+            public NativeArray<byte> Bank;
+            public NativeList<Cell> Cells;
+            public NativeList<Exchange> Work;
+            public NativeList<int> Dirty;
+            public float AirK,Humidity;
+            public long Cycle;
+            public int Count,Flames;
+            public bool Dry,Full;
+
+            bool Wait(int id,in Cell c,bool wet)
+            {
+                if (c.Energy!=0) return false;
+                // Water reaching a hot patch interrupts passive cooling.
+                if (c.Slow && c.Liquid==0 && (c.Heat.Temperature<HeatTransfer.Boiling || !wet))
+                    return (Cycle+id)%7!=0;
+                if (!Dry || wet || c.Steam!=0 || c.Vapour!=0) return false;
+                // Melt transport runs independently of this cooling interval.
+                int period=Count>7200 ? 5 : 3;
+                if (Count>2500 && c.Skipped<period-1 && c.Liquid>.01f &&
+                    c.Heat.Temperature>1170 && c.Heat.Flame==0)
+                    return (Cycle+id)%period!=0;
+                return Flames>=1350 && c.Skipped<2 && c.Liquid==0 && c.Heat.Flame>.71f &&
+                    c.Heat.Fuel>.12f && c.Heat.Temperature>650 && (Cycle+id+id/N)%3!=0;
+            }
+
+            public void Execute()
+            {
+                for (int j=Active.Length-1;j>=0;j--)
+                {
+                    int id=Active[j];
+                    ref Cell c=ref Cells.ElementAt(id);
+                    bool wet=Water[id].Depth>.019f;
+                    if (Wait(id,in c,wet))
+                    {
+                        c.Skipped++;
+                        continue;
+                    }
+                    var item=new Exchange { Index=j,WasBurning=c.Heat.Burning };
+                    int x=id%N,z=id/N;
+                    float h=Soil[2*(x+z*Basin.GroundSide)];
+                    if (!wet && (Abs(h-c.MaterialHeight)<=.29f || c.Liquid>0))
+                    {
+                        var air=Air[Weather.Index(x-Edge,z-Edge)];
+                        float ambient=Weather.Ambient(AirK,h);
+                        float speed=math.length(air.xy);
+                        float rain=air.w>0 && Roofs[id]!=0 ? 0 : air.w;
+                        item.Seconds=AdvanceDry(id,ref c,Bank,ambient,Humidity,speed,rain);
+                        if (!item.WasBurning && c.Heat.Flame==0 && c.Lamp==0 && c.Liquid==0 &&
+                            c.Heat.Temperature<=1495 && c.Vapour==0 && c.Steam==0 && c.Quench==0 &&
+                            (Full || c.Heat.Char==0 || c.Heat.Temperature<=336) && Abs(c.Heat.Temperature-ambient)>.95f)
+                        {
+                            c.Slow=c.Heat.Temperature<486 || c.Heat.Fuel==0;
+                            if (!c.Dirty)
+                            {
+                                c.Dirty=true;
+                                Dirty.Add(id);
+                            }
+                            continue;
+                        }
+                    }
+                    Work.Add(item);
+                }
+            }
         }
 
         // Audio and rendering only need flames and incandescent pools, not
@@ -327,7 +403,7 @@ namespace EarthSandbox
             {
                 int last=emissive[^1];
                 emissive[c.Lamp-1]=last;
-                ground[last].Lamp=c.Lamp;
+                ground.ElementAt(last).Lamp=c.Lamp;
                 c.Lamp=0;
                 emissive.RemoveAt(emissive.Count-1);
             }
@@ -340,53 +416,62 @@ namespace EarthSandbox
             dirty.Add(i);
         }
 
-        bool UpdateCell(int i)
+        static float AdvanceDry(int i,ref Cell c,NativeArray<byte> bank,float ambient,float humidity,float speed,float rain)
         {
-            ref Cell c=ref ground[i];
-            float floor=Floor(i);
-            Vector3 p=Position(i,floor);
-            float ambient=weather.Ambient(p);
-            var air=weather.At(p);
-            if (air.w>0 && weather.Roofs.Outlet(i)>=0) air.w=0;
-            Vector2 wind=new Vector2(air.x,air.y);
-            float speed=wind.magnitude;
-            bool was=c.Heat.Burning;
             float input=c.Energy;
             float dt=(c.Skipped+1)*Dt;
             c.Skipped=0;
             c.Energy=0;
+            c.Frost=0;
             c.Steam=MoveTowards(c.Steam,0,Dt*1.81f);
             c.Quench=MoveTowards(c.Quench,0,dt*.172f);
+            if (dt>Dt && input!=0)
+            {
+                // A fresh ignition cannot consume the preceding idle interval.
+                HeatTransfer.Advance(ref c.Heat,0,dt-Dt,ambient,humidity,speed,rain,0,c.Heat.Fuel>0 ? 4.4f : 0);
+                dt=Dt;
+            }
+            float gone=HeatTransfer.Advance(ref c.Heat,input,dt,ambient,humidity,speed,rain,0,c.Heat.Fuel>0 ? 4.4f : 0);
+            if (gone>0) bank[i]=(byte)Min(bank[i],RoundToInt(c.Heat.Moisture*255));
+            c.Steam=Clamp01(c.Steam+gone*4);
+            return dt;
+        }
+
+        bool UpdateCell(int i,Exchange item)
+        {
+            ref Cell c=ref ground.ElementAt(i);
+            float floor=Floor(i);
+            Vector3 p=Position(i,floor);
+            float ambient=weather.Ambient(p);
+            var air=weather.At(p);
+            Vector2 wind=new Vector2(air.x,air.y);
+            float speed=wind.magnitude;
+            float dt=item.Seconds;
             if (basin.Water.Cells[i].Depth>.019f)
             {
+                float input=c.Energy;
+                dt=(c.Skipped+1)*Dt;
+                c.Skipped=0;
+                c.Energy=0;
+                c.Steam=MoveTowards(c.Steam,0,Dt*1.81f);
+                c.Quench=MoveTowards(c.Quench,0,dt*.172f);
                 WaterHeat(i,p,ref c,input,ambient,dt);
                 ambient=Max(277,ambient);
             }
             else
             {
-                c.Frost=0;
-                if (Abs(floor-c.MaterialHeight)>.29f && c.Liquid<=0)
+                if (dt==0)
                 {
                     c.Heat=Initial(i,p);
                     c.MaterialHeight=floor;
-                    dt=Dt;
+                    c.Skipped=0;
+                    if (air.w>0 && weather.Roofs.Outlet(i)>=0) air.w=0;
+                    dt=AdvanceDry(i,ref c,basin.BankWetness,ambient,weather.State.Humidity,speed,air.w);
                 }
-                if (dt>Dt && input!=0)
-                {
-                    // Integrate the waiting period first. Its duration cannot
-                    // accelerate a fire which has just been lit.
-                    HeatTransfer.Advance(ref c.Heat,0,dt-Dt,ambient,weather.State.Humidity,speed,
-                        air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
-                    dt=Dt;
-                }
-                float gone=HeatTransfer.Advance(ref c.Heat,input,dt,ambient,weather.State.Humidity,speed,
-                    air.w,0,c.Heat.Fuel>0 ? 4.4f : 0);
-                if (gone>0) basin.BankWetness[i]=(byte)Min(basin.BankWetness[i],RoundToInt(c.Heat.Moisture*255));
-                c.Steam=Clamp01(c.Steam+gone*4);
                 Pool(i,p,ref c,dt);
             }
             if (c.Vapour>0) ReleaseVapour(i,p,ref c);
-            if (was!=c.Heat.Burning)
+            if (item.WasBurning!=c.Heat.Burning)
             {
                 Burning+=c.Heat.Burning ? 1 : -1;
                 world.Events.Add(c.Heat.Burning ? Occurrence.Flame : Occurrence.Extinguish,p,Vector3.zero,.62f,
@@ -423,7 +508,7 @@ namespace EarthSandbox
                     mask&=mask-1;
                     int x=x0+(bit&7),z=z0+(bit>>3);
                     int i=x/2+N*(z/2);
-                    ref Cell c=ref ground[i];
+                    ref Cell c=ref ground.ElementAt(i);
                     if (c.Heat.Temperature<=0 || c.Liquid>0) continue;
                     float h=basin.Ground[x+z*Basin.GroundSide];
                     if (Abs(h-c.MaterialHeight)<.29f) continue;
@@ -439,14 +524,21 @@ namespace EarthSandbox
             }
         }
 
-        public void Upload()
+        [BurstCompile(CompileSynchronously=true)]
+        struct PackHeat : IJob
         {
-            if (dirty.Count>0 || changed)
+            public NativeList<Cell> Cells;
+            [ReadOnly] public NativeArray<int> Dirty;
+            public NativeArray<Color32> Pixels;
+            public NativeReference<bool> Changed;
+
+            public void Execute()
             {
-                var pixels=state.GetRawTextureData<Color32>();
-                foreach (int i in dirty)
+                bool written=false;
+                for (int j=0;j<Dirty.Length;j++)
                 {
-                    ref Cell c=ref ground[i];
+                    int i=Dirty[j];
+                    ref Cell c=ref Cells.ElementAt(i);
                     c.Dirty=false;
                     // Keep resolution near boiling, then spend the upper
                     // half of the byte on the full incandescent range.
@@ -455,13 +547,24 @@ namespace EarthSandbox
                     var next=new Color32((byte)Clamp(thermal,0,255),
                         (byte)(c.Heat.Char*255),(byte)(c.Heat.Flame*255),
                         (byte)(c.Liquid>.001f ? 136+119*c.Exposed : 118*Clamp01(c.Crust)));
-                    var prev=pixels[i];
+                    var prev=Pixels[i];
                     if (next.r==prev.r && next.g==prev.g && next.b==prev.b && next.a==prev.a) continue;
-                    pixels[i]=next;
-                    changed=true;
+                    Pixels[i]=next;
+                    written=true;
                 }
+                Changed.Value=written;
+            }
+        }
+
+        public void Upload()
+        {
+            if (dirty.Length>0 || changed)
+            {
+                new PackHeat {
+                    Cells=ground,Dirty=dirty.AsArray(),Pixels=state.GetRawTextureData<Color32>(),Changed=pixelsChanged
+                }.Run();
                 dirty.Clear();
-                if (changed) state.Apply(false,false);
+                if (changed || pixelsChanged.Value) state.Apply(false,false);
                 changed=false;
             }
             Shader.SetGlobalTexture("_ESHeat",state);

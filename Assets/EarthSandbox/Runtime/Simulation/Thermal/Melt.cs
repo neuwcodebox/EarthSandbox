@@ -230,7 +230,7 @@ namespace EarthSandbox
             for (int j=group.Count-1;j>=0;j--)
             {
                 int i=group[j];
-                ref Cell c=ref ground[i];
+                ref Cell c=ref ground.ElementAt(i);
                 if (c.Liquid>=.001f && c.Heat.Temperature>=1120 && basin.Water.Cells[i].Depth<=.019f)
                 {
                     Spill(i,ref c);
@@ -254,7 +254,7 @@ namespace EarthSandbox
             low=moved==0 ? p : Vector2.Min(low,p);
             high=moved==0 ? p : Vector2.Max(high,p);
             moved++;
-            ground[i].MaterialHeight=Floor(i);
+            ground.ElementAt(i).MaterialHeight=Floor(i);
             return amount;
         }
 
