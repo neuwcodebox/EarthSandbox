@@ -28,7 +28,7 @@ namespace EarthSandbox
         NativeList<int> dirty=new(1024,Allocator.Persistent);
         NativeList<Exchange> exchanges=new(1024,Allocator.Persistent);
         NativeReference<bool> pixelsChanged=new(Allocator.Persistent);
-        readonly List<int> emissive=new List<int>();
+        NativeList<int> emissive=new(256,Allocator.Persistent);
         NativeList<Cell> ground=new(N*N,Allocator.Persistent);
         bool changed=true;
         long lastRain=-120;
@@ -59,6 +59,7 @@ namespace EarthSandbox
             world=w;
             basin=w.Basin;
             weather=w.Weather;
+            PrepareGrain();
             ground.Resize(N*N,NativeArrayOptions.ClearMemory);
             for (int i=0;i<Groups;i++) stripes[i]=new NativeList<int>(256,Allocator.Persistent);
             state=new Texture2D(N,N,TextureFormat.RGBA32,false,true)
@@ -73,8 +74,11 @@ namespace EarthSandbox
         public void Dispose()
         {
             if (smoke.IsCreated) smoke.Dispose();
+            if (grain.IsCreated) grain.Dispose();
+            if (incident.IsCreated) incident.Dispose();
             for (int i=0;i<Groups;i++) if (stripes[i].IsCreated) stripes[i].Dispose();
             if (ground.IsCreated) ground.Dispose();
+            if (emissive.IsCreated) emissive.Dispose();
             if (exchanges.IsCreated) exchanges.Dispose();
             if (dirty.IsCreated) dirty.Dispose();
             if (pixelsChanged.IsCreated) pixelsChanged.Dispose();
@@ -84,7 +88,8 @@ namespace EarthSandbox
 
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];
-        internal IReadOnlyList<int> Emissive => emissive;
+        internal NativeArray<int> Emissive => emissive.AsArray();
+        internal NativeArray<Cell> Cells => ground.AsArray();
         internal float FlameAt(int i) => ground.ElementAt(i).Heat.Flame;
         public const int Bands=Groups;
 
@@ -92,9 +97,11 @@ namespace EarthSandbox
 
         public Vector3 Position(int i) => Position(i,Floor(i));
 
-        Vector3 Position(int i,float floor)
+        Vector3 Position(int i,float floor) => Position(i,floor,basin.Water.Cells,basin.Water.Bed);
+
+        internal static Vector3 Position(int i,float floor,NativeArray<Column> water,NativeArray<float> bed)
         {
-            if (basin.Water.Cells[i].Depth>.015f) floor=Max(floor,basin.Water.Surface(i));
+            if (water[i].Depth>.015f) floor=Max(floor,bed[i]+water[i].Depth);
             return new Vector3(i%N-Edge,floor,i/N-Edge);
         }
 
@@ -397,15 +404,14 @@ namespace EarthSandbox
             if (lit)
             {
                 emissive.Add(i);
-                c.Lamp=emissive.Count;
+                c.Lamp=emissive.Length;
             }
             else
             {
                 int last=emissive[^1];
-                emissive[c.Lamp-1]=last;
+                emissive.RemoveAtSwapBack(c.Lamp-1);
                 ground.ElementAt(last).Lamp=c.Lamp;
                 c.Lamp=0;
-                emissive.RemoveAt(emissive.Count-1);
             }
         }
 

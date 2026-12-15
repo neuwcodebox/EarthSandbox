@@ -65,35 +65,16 @@ namespace EarthSandbox
                     Temperature=p.Temperature,Fuel=p.Fuel
                 });
             }
-            // Ground incandescence is shaded directly from the temperature
-            // texture. Only the seven reflected lights and flame geometry
-            // need emitters, even over a very large pool of cooling rock.
-            var view=camera.transform.position;
-            var visible=t.Emissive;
-            for (int i=0;i<visible.Count;i++)
-            {
-                int k=visible[i];
-                if (visible.Count>1000 && t.FlameAt(k)<=.025f)
-                {
-                    float dx=k%Basin.Side-Basin.Radius-view.x;
-                    float dz=k/Basin.Side-Basin.Radius-view.z;
-                    if (dx*dx+dz*dz>55*55 && unchecked((uint)k*2654435761u)>0x20000000u) continue;
-                }
-                var c=t.Field(k);
-                emitters.Add(new FlameSource {
-                    Id=k,Ground=true,Position=t.Position(k),Flame=c.Heat.Flame,Char=c.Heat.Char,
-                    Glow=Clamp01(c.Liquid*5)*(.26f+c.Exposed*1.9f)
-                });
-            }
             int count=submerged ? 0 : t.SmokeCount;
             int lights=0;
-            if (emitters.Length>0 || count>0)
+            if (emitters.Length>0 || t.Emissive.Length>0 || count>0)
             {
                 float vertical=Tan(camera.fieldOfView*Deg2Rad*.5f);
                 new FireJob {
                     batch=batch,time=w.ScreenTime,next=next,Result=fireCount,
                     lightSources=lampData,importance=scores,SmokeCount=count,
-                    Sources=emitters.AsArray(),Puffs=t.Clouds,Ground=w.Basin.Ground,Air=w.Weather.Air,
+                    Sources=emitters,Puffs=t.Clouds,Ground=w.Basin.Ground,Air=w.Weather.Air,
+                    Sites=t.Emissive,Cells=t.Cells,Water=w.Basin.Water.Cells,Bed=w.Basin.Water.Bed,
                     Vertical=vertical,Horizontal=vertical*camera.aspect
                 }.Run();
                 var result=fireCount.Value;
@@ -165,7 +146,11 @@ namespace EarthSandbox
             public ParticleBatch batch;
             public float time,next,Vertical,Horizontal;
             public int SmokeCount;
-            [ReadOnly] public NativeArray<FlameSource> Sources;
+            public NativeList<FlameSource> Sources;
+            [ReadOnly] public NativeArray<int> Sites;
+            [ReadOnly] public NativeArray<Thermal.Cell> Cells;
+            [ReadOnly] public NativeArray<Column> Water;
+            [ReadOnly] public NativeArray<float> Bed;
             [ReadOnly] public NativeArray<Thermal.Puff> Puffs;
             [ReadOnly] public NativeArray<float> Ground;
             [ReadOnly] public NativeArray<Unity.Mathematics.float4> Air;
@@ -197,6 +182,24 @@ namespace EarthSandbox
 
             public void Execute()
             {
+                // Select the distant glow directly in the heat grid. The
+                // terrain shader still draws every patch of cooling rock.
+                for (int i=0;i<Sites.Length;i++)
+                {
+                    int k=Sites[i];
+                    var c=Cells[k];
+                    int x=k%Basin.Side,z=k/Basin.Side;
+                    if (Sites.Length>1000 && c.Heat.Flame<=.025f)
+                    {
+                        float dx=x-Basin.Radius-eye.x,dz=z-Basin.Radius-eye.z;
+                        if (dx*dx+dz*dz>55*55 && unchecked((uint)k*2654435761u)>0x20000000u) continue;
+                    }
+                    float h=Ground[2*(x+z*Basin.GroundSide)];
+                    Sources.Add(new FlameSource {
+                        Id=k,Ground=true,Position=Thermal.Position(k,h,Water,Bed),Flame=c.Heat.Flame,Char=c.Heat.Char,
+                        Glow=Clamp01(c.Liquid*5)*(.26f+c.Exposed*1.9f)
+                    });
+                }
                 Smoke();
                 for (int i=0;i<Sources.Length;i++)
                 {

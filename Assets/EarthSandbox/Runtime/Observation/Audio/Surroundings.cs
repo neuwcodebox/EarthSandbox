@@ -55,7 +55,7 @@ namespace EarthSandbox
                 if (heat.Burning>0)
                 {
                     var sources=heat.Emissive;
-                    for (int j=0;j<sources.Count;j++)
+                    for (int j=0;j<sources.Length;j++)
                     {
                         int k=sources[j];
                         float flame=heat.FlameAt(k);
