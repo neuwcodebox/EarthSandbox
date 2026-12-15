@@ -29,7 +29,7 @@ namespace EarthSandbox
         NativeList<Exchange> exchanges=new(1024,Allocator.Persistent);
         NativeReference<bool> pixelsChanged=new(Allocator.Persistent);
         NativeList<int> emissive=new(256,Allocator.Persistent);
-        NativeList<Cell> ground=new(N*N,Allocator.Persistent);
+        NativeArray<Cell> ground=new(N*N,Allocator.Persistent);
         bool changed=true;
         long lastRain=-120;
         int iceBudget;
@@ -60,7 +60,6 @@ namespace EarthSandbox
             basin=w.Basin;
             weather=w.Weather;
             PrepareGrain();
-            ground.Resize(N*N,NativeArrayOptions.ClearMemory);
             for (int i=0;i<Groups;i++) stripes[i]=new NativeList<int>(256,Allocator.Persistent);
             state=new Texture2D(N,N,TextureFormat.RGBA32,false,true)
             {
@@ -89,8 +88,8 @@ namespace EarthSandbox
         public static Vector2 Location(int i) => new Vector2(i%N-Edge,i/N-Edge);
         public Cell Field(int id) => ground[id];
         internal NativeArray<int> Emissive => emissive.AsArray();
-        internal NativeArray<Cell> Cells => ground.AsArray();
-        internal float FlameAt(int i) => ground.ElementAt(i).Heat.Flame;
+        internal NativeArray<Cell> Cells => ground;
+        internal float FlameAt(int i) => ground[i].Heat.Flame;
         public const int Bands=Groups;
 
         float Floor(int i) => basin.Ground[2*(i%N+(i/N)*Basin.GroundSide)];
@@ -138,7 +137,7 @@ namespace EarthSandbox
 
         ref Cell Wake(int i)
         {
-            ref Cell c=ref ground.ElementAt(i);
+            ref Cell c=ref ground.AsSpan()[i];
             if (c.Active) return ref c;
             if (c.Heat.Temperature<=0)
             {
@@ -305,7 +304,7 @@ namespace EarthSandbox
                     // Work was collected in descending order. Swapping the last
                     // slot cannot invalidate any of the remaining indices.
                     active.RemoveAtSwapBack(item.Index);
-                    ref var c=ref ground.ElementAt(id);
+                    ref var c=ref ground.AsSpan()[id];
                     c.Active=c.Slow=false;
                     Active--;
                 }
@@ -331,7 +330,7 @@ namespace EarthSandbox
             [ReadOnly] public NativeArray<Column> Water;
             [ReadOnly] public NativeArray<float4> Air;
             public NativeArray<byte> Bank;
-            public NativeList<Cell> Cells;
+            public NativeArray<Cell> Cells;
             public NativeList<Exchange> Work;
             public NativeList<int> Dirty;
             public float AirK,Humidity;
@@ -360,7 +359,7 @@ namespace EarthSandbox
                 for (int j=Active.Length-1;j>=0;j--)
                 {
                     int id=Active[j];
-                    ref Cell c=ref Cells.ElementAt(id);
+                    ref Cell c=ref Cells.AsSpan()[id];
                     bool wet=Water[id].Depth>.019f;
                     if (Wait(id,in c,wet))
                     {
@@ -410,7 +409,7 @@ namespace EarthSandbox
             {
                 int last=emissive[^1];
                 emissive.RemoveAtSwapBack(c.Lamp-1);
-                ground.ElementAt(last).Lamp=c.Lamp;
+                ground.AsSpan()[last].Lamp=c.Lamp;
                 c.Lamp=0;
             }
         }
@@ -445,7 +444,7 @@ namespace EarthSandbox
 
         bool UpdateCell(int i,Exchange item)
         {
-            ref Cell c=ref ground.ElementAt(i);
+            ref Cell c=ref ground.AsSpan()[i];
             float floor=Floor(i);
             Vector3 p=Position(i,floor);
             float ambient=weather.Ambient(p);
@@ -514,7 +513,7 @@ namespace EarthSandbox
                     mask&=mask-1;
                     int x=x0+(bit&7),z=z0+(bit>>3);
                     int i=x/2+N*(z/2);
-                    ref Cell c=ref ground.ElementAt(i);
+                    ref Cell c=ref ground.AsSpan()[i];
                     if (c.Heat.Temperature<=0 || c.Liquid>0) continue;
                     float h=basin.Ground[x+z*Basin.GroundSide];
                     if (Abs(h-c.MaterialHeight)<.29f) continue;
@@ -533,7 +532,7 @@ namespace EarthSandbox
         [BurstCompile(CompileSynchronously=true)]
         struct PackHeat : IJob
         {
-            public NativeList<Cell> Cells;
+            public NativeArray<Cell> Cells;
             [ReadOnly] public NativeArray<int> Dirty;
             public NativeArray<Color32> Pixels;
             public NativeReference<bool> Changed;
@@ -544,7 +543,7 @@ namespace EarthSandbox
                 for (int j=0;j<Dirty.Length;j++)
                 {
                     int i=Dirty[j];
-                    ref Cell c=ref Cells.ElementAt(i);
+                    ref Cell c=ref Cells.AsSpan()[i];
                     c.Dirty=false;
                     // Keep resolution near boiling, then spend the upper
                     // half of the byte on the full incandescent range.

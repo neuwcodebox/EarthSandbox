@@ -154,7 +154,7 @@ namespace EarthSandbox
             for(int x=1-r;x<r;x++)
             {
                 int i=Clamp(cx+x,0,N-1)+N*Clamp(cz+z,0,N-1);
-                ref var c=ref ground.ElementAt(i);
+                ref var c=ref ground.AsSpan()[i];
                 if(c.RainPending==0) rainCells.Add(i);
                 c.RainPending+=weight*(r-Abs(x))*(r-Abs(z));
             }
@@ -168,7 +168,7 @@ namespace EarthSandbox
             for(int k=rainCells.Count-1;k>=0;k--)
             {
                 int i=rainCells[k];
-                ref float remaining=ref ground.ElementAt(i).RainPending;
+                ref float remaining=ref ground.AsSpan()[i].RainPending;
                 float dose=Min(remaining,Clamp(remaining*.032f,.00024f,.009f));
                 var col=water[i];
                 col.Depth+=dose;

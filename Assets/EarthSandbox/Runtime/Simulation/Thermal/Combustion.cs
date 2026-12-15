@@ -210,7 +210,7 @@ namespace EarthSandbox
             {
                 if ((u|v)==0 || x+u<1 || z+v<1 || x+u>N-2 || z+v>N-2) continue;
                 int n=i+v*N+u;
-                ref var neighbour=ref ground.ElementAt(n);
+                ref var neighbour=ref ground.AsSpan()[n];
                 if (neighbour.Heat.Temperature+Max(0,neighbour.Energy)>=Min(1080,c.Heat.Temperature-16)) continue;
                 float rise=Floor(n)-p.y;
                 if (Abs(rise)>1.96f) continue;

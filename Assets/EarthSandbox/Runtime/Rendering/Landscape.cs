@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
@@ -44,6 +45,8 @@ namespace EarthSandbox
         NativeArray<EntityId> changed;
         NativeArray<LandVertex> scratch;
         NativeArray<float3> limits;
+        const int TileBatch=24,VerticesPerTile=(Detail+1)*(Detail+1);
+        NativeArray<int> drawing;
 
         [StructLayout(LayoutKind.Sequential)]
         struct LandVertex
@@ -63,16 +66,18 @@ namespace EarthSandbox
             basin = world.Basin;
             surface = new NativeArray<float>(basin.Ground,Allocator.Persistent);
             changed = new NativeArray<EntityId>(colliders.Length,Allocator.Persistent);
-            scratch = new NativeArray<LandVertex>((Detail + 1) * (Detail + 1), Allocator.Persistent);
-            limits = new NativeArray<float3>(1,Allocator.Persistent);
+            scratch = new NativeArray<LandVertex>(VerticesPerTile*TileBatch, Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            limits = new NativeArray<float3>(TileBatch,Allocator.Persistent);
+            drawing = new NativeArray<int>(TileBatch,Allocator.Persistent);
             points = new NativeArray<float3>((Extent + 1) * (Extent + 1), Allocator.Persistent);
             for (int t = 0; t < dirty.Length; t++)
             {
                 Mesh mesh = meshes[t] = new Mesh { name = "Land" };
-                mesh.SetVertexBufferParams(scratch.Length, Layout);
-                Rebuild(t, true);
-                Attach(world.Root.transform, mesh, ground);
+                mesh.SetVertexBufferParams(VerticesPerTile, Layout);
+                dirty[t]=true;
             }
+            Rebuild(true);
+            for (int t=0;t<dirty.Length;t++) Attach(world.Root.transform,meshes[t],ground);
             for (int t = 0; t < colliders.Length; t++)
             {
                 Mesh mesh = physical[t] = new Mesh { name = "Bed" };
@@ -265,13 +270,9 @@ namespace EarthSandbox
                 BakeContacts();
                 Commit();
             }
+            Rebuild(false);
             for (int i = 0; i < dirty.Length; ++i)
             {
-                if (dirty[i])
-                {
-                    Rebuild(i, false);
-                    dirty[i] = false;
-                }
                 // Approximate midpoint error from the largest second difference.
                 // Zoom, a nearby cut or a cliff restores the dense surface. Give
                 // transitions a band so camera shake cannot toggle a whole tile.
@@ -313,37 +314,63 @@ namespace EarthSandbox
             }
         }
 
-        void Rebuild(int t, bool first)
+        internal int TriangleCount
         {
-            new UpdateTile
+            get
             {
-                X = t % Tiles * Detail, Z = t / Tiles * Detail,
-                Heights = surface, Initial = basin.Original, Vertices = scratch, Limits=limits
-            }.Run();
+                int count=0;
+                for (int i=0;i<level.Length;i++) count+=levels[level[i]].Length/3;
+                return count;
+            }
+        }
 
-            var mesh = meshes[t];
-            mesh.SetVertexBufferData(scratch, 0, 0, scratch.Length, 0, MeshUpdateFlags.DontRecalculateBounds);
-            if (first) mesh.SetIndices(levels[0],MeshTopology.Triangles,0,false);
-            var extent=limits[0];
-            curvature[t]=extent.z;
-            const float width=Detail*Basin.Interval;
-            centres[t]=new Vector3((t%Tiles+.5f)*width-Basin.Radius,(extent.x+extent.y)*.5f,
-                (t/Tiles+.5f)*width-Basin.Radius);
-            mesh.bounds=new Bounds(centres[t],new Vector3(width+.2f,extent.y-extent.x+.2f,width+.2f));
+        // Each worker owns one slice of a bounded staging buffer. Reuse the
+        // same buffer even when the whole valley changes in one update.
+        void Rebuild(bool first)
+        {
+            var job=new UpdateTile { Drawing=drawing,Heights=surface,Initial=basin.Original,Vertices=scratch,Limits=limits };
+            int next=0;
+            while (next<dirty.Length)
+            {
+                int count=0;
+                for (;next<dirty.Length && count<TileBatch;next++)
+                {
+                    if (!dirty[next]) continue;
+                    dirty[next]=false;
+                    drawing[count++]=next;
+                }
+                if (count==0) break;
+                if (count<4) job.Run(count);
+                else job.Schedule(count,1).Complete();
+                for (int slot=0;slot<count;slot++)
+                {
+                    int t=drawing[slot];
+                    var mesh=meshes[t];
+                    mesh.SetVertexBufferData(scratch,slot*VerticesPerTile,0,VerticesPerTile,0,MeshUpdateFlags.DontRecalculateBounds);
+                    if (first) mesh.SetIndices(levels[0],MeshTopology.Triangles,0,false);
+                    var extent=limits[slot];
+                    curvature[t]=extent.z;
+                    const float width=Detail*Basin.Interval;
+                    centres[t]=new Vector3((t%Tiles+.5f)*width-Basin.Radius,(extent.x+extent.y)*.5f,
+                        (t/Tiles+.5f)*width-Basin.Radius);
+                    mesh.bounds=new Bounds(centres[t],new Vector3(width+.2f,extent.y-extent.x+.2f,width+.2f));
+                }
+            }
         }
 
         [BurstCompile(CompileSynchronously = true)]
-        struct UpdateTile : IJob
+        struct UpdateTile : IJobParallelFor
         {
-            public int X, Z;
+            [ReadOnly] public NativeArray<int> Drawing;
             [ReadOnly] public NativeArray<float> Heights, Initial;
-            [WriteOnly] public NativeArray<LandVertex> Vertices;
+            [WriteOnly,NativeDisableParallelForRestriction] public NativeArray<LandVertex> Vertices;
             [WriteOnly] public NativeArray<float3> Limits;
-            public void Execute()
+            public void Execute(int slot)
             {
                 const int n = Basin.GroundSide;
+                int tile=Drawing[slot],X=tile%Tiles*Detail,Z=tile/Tiles*Detail;
                 float low=float.MaxValue,high=float.MinValue,rough=0;
-                for (int z = Z, k = 0; z <= Z + Detail; ++z)
+                for (int z = Z, k = slot*VerticesPerTile; z <= Z + Detail; ++z)
                 for (int x = X; x <= X + Detail; ++x, ++k)
                 {
                     int i = x + z * n;
@@ -361,7 +388,7 @@ namespace EarthSandbox
                         Detail = new float2(Initial[i], clamp(1 - .45f * bowl, .38f, 1))
                     };
                 }
-                Limits[0]=new float3(low,high,rough);
+                Limits[slot]=new float3(low,high,rough);
             }
         }
 
@@ -420,6 +447,7 @@ namespace EarthSandbox
             foreach (Mesh mesh in physical) if (mesh) Object.Destroy(mesh);
             if (scratch.IsCreated) scratch.Dispose();
             if (limits.IsCreated) limits.Dispose();
+            if (drawing.IsCreated) drawing.Dispose();
             foreach (Mesh mesh in meshes) if (mesh) Object.Destroy(mesh);
         }
     }

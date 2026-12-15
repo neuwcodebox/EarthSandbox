@@ -125,6 +125,7 @@ namespace EarthSandbox
             var lens = game.Eye.Lens;
             var world = game.World;
             Note($"display={Screen.width}x{Screen.height} render={lens.scaledPixelWidth}x{lens.scaledPixelHeight} seed={game.Options.Seed} start={boot:F4}s first={Time.realtimeSinceStartupAsDouble:F4}s world={world.ConstructionMs:F2}ms trees={world.Forest.Trees.Count} pieces={world.Pieces.Count}");
+            Note($"workers={Unity.Jobs.LowLevel.Unsafe.JobsUtility.JobWorkerCount} logical={SystemInfo.processorCount}");
             double initial = world.Basin.Water.Volume();
             double at = world.Basin.SpringVolume + world.Basin.Water.BoundaryVolume + world.Weather.RainVolume;
             string scenario=mode;
@@ -940,6 +941,7 @@ namespace EarthSandbox
             int p99 = Mathf.Clamp(Mathf.CeilToInt(.99f*count)-1,0,count-1);
             Note($"tick={start}..{game.World.Tick} samples={count} seconds={wall:F4} fps={count/wall:F2} p99={durations[p99]:F3}ms max={durations[count-1]:F3}ms speed={(game.World.Tick-start)/(60*wall):F5} limited={limited}");
             Note($"peakAwake={awake} peakQuads={quads} peakFire={burning} peakSmoke={smoke}");
+            Note($"landTriangles={game.World.Land.TriangleCount}");
             Note($"timings={valid} cpu={main/valid:F3} render={draw/valid:F3} wait={wait/valid:F3} gpu={gpu/Math.Max(1,gpuValid):F3} ms gpuSamples={gpuValid} allocatedMiB={ram>>20}");
             if (load!=null) File.WriteAllText(Path.Combine(path,"load.csv"),load.ToString(),Encoding.UTF8);
             File.WriteAllText(Path.Combine(path,"frames.csv"),csv.ToString(),Encoding.UTF8);
