@@ -131,6 +131,7 @@ namespace EarthSandbox
 
         internal const int BatchAt=520;
         bool pendingStep;
+        internal bool WaitingForContact => pendingStep;
         internal float Before(float dt)
         {
             var edits=world.Terrain;

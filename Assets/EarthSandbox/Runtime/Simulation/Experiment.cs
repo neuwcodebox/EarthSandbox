@@ -81,6 +81,7 @@ namespace EarthSandbox
         internal Swell VisibleSea => Offshore(ScreenTime);
         public Swell Incoming => Offshore(Seconds);
         float SeaAngle => Basin.Shape.ThroughRiver ? 0 : Basin.Shape.Phase.y;
+        Swell? pendingFlow;
 
         public void Step(long tick)
         {
@@ -112,9 +113,26 @@ namespace EarthSandbox
             // contact callback records hits only. Publish the new displacement
             // after both solves, before entry, aeration and gauge readings.
             bool together=contactStep>0 && Dynamics.Load>=Dynamics.BatchAt;
+            // With many active bodies the displacement already remains fixed
+            // between contact solves. Advance the same interval in the water
+            // solver. It still substeps for depth, and long waves keep 60 Hz.
+            var incoming=Incoming;
+            float flowStep=dt;
+            if (pendingFlow.HasValue)
+            {
+                // A wave launched this tick must not act on the previous one.
+                if (incoming.LongHead>0) Basin.Flow(dt,pendingFlow.Value);
+                else
+                {
+                    flowStep=2*dt;
+                    incoming=Offshore(Seconds-.5f*dt);
+                }
+                pendingFlow=null;
+            }
+            if (Dynamics.WaitingForContact && incoming.LongHead==0) pendingFlow=incoming;
             if (together)
             {
-                var flow=Basin.ScheduleFlow(dt,Incoming);
+                var flow=Basin.ScheduleFlow(flowStep,incoming);
                 Unity.Jobs.JobHandle.ScheduleBatchedJobs();
                 try { Physics.Simulate(contactStep); }
                 finally { Basin.Water.Finish(flow); }
@@ -124,7 +142,7 @@ namespace EarthSandbox
             if (contactStep>0) Dynamics.After(contactStep);
             Weather.Roofs.Refresh(Pieces);
             Costs?.Mark(Stage.Contacts);
-            if (!together) Basin.Flow(dt,Incoming);
+            if (!together && !pendingFlow.HasValue) Basin.Flow(flowStep,incoming);
             Aeration.Step(tick,Events,start);
             Gauges.Capture(this);
             Costs?.Mark(Stage.Flow);
