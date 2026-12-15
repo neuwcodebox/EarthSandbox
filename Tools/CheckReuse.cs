@@ -311,10 +311,13 @@ public static class CheckReuse
             var ray=new Ray(eye,point-eye);
             if (tool.Trace(ray).Part!=board) continue;
             tool.Handle(ray,false,true,false);
-            tool.Handle(new Ray(eye,point+Vector3.up*lift-eye),false,false,true);
+            var pull=new Ray(eye,point+Vector3.up*lift-eye);
+            tool.Handle(pull,false,false,false);
+            for (int tick=0;tick<15;tick++) g.AdvanceOne();
+            tool.Handle(pull,false,false,true);
             grabbed=true;
         }
-        if (!grabbed || w.Actions.Pending!=1) throw new Exception("Hand did not reach the board");
+        if (!grabbed || w.Actions.Pending!=0) throw new Exception("Hand did not reach the board");
         return $"tug #{id} from {board.Position:F4}, {board.Body.linearVelocity.magnitude:F4} m/s";
     }
 

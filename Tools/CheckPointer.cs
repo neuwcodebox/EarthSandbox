@@ -73,9 +73,9 @@ public static class CheckPointer
         input.Select(Tool.Hand);
         input.Handle(click,false,true,false);
         if (input.Hover.Part!=block) throw new Exception("Missed attached block");
+        g.AdvanceOne();
         input.Handle(click,false,false,true);
-        int taps=w.Actions.Pending;
-        w.Actions.CancelPending();
+        if (block.Mobile || w.Actions.Pending!=0 || w.Actions.Active!=0) throw new Exception("Tap moved the rock");
         Examples.Begin(g,Example.Immersion);
         g.AdvanceOne();
         var log=w.Actions.LastPlacement;
@@ -87,26 +87,41 @@ public static class CheckPointer
         if (input.Hover.Part!=log) throw new Exception("Missed log");
         var first=input.Proposed.Point;
         var grip=log.Node.InverseTransformPoint(first);
-        for (int i=0;i<69;i++) g.AdvanceOne();
-        var expected=log.Node.TransformPoint(grip);
         input.Handle(finish,false,false,false);
-        float drift=Vector3.Distance(input.Proposed.Point,expected);
         var goal=input.Proposed.Direction;
         input.Handle(finish,false,false,true);
-        if (w.Actions.Pending!=1) throw new Exception("Lost release");
-        Intervention force=default;
-        foreach (var command in w.Actions.Queued) force=command;
+        if (w.Actions.Active!=0 || w.Actions.Pending!=0) throw new Exception("Paused drag left an input");
+        input.Handle(start,false,true,false);
+        input.Handle(finish,false,false,false);
+        for (int i=0;i<22;i++) g.AdvanceOne();
+        var mid=log.Node.TransformPoint(grip);
+        if (mid.x-first.x<.4f) throw new Exception("Log did not move before release");
+        input.Handle(start,false,false,false);
+        for (int i=0;i<69;i++) g.AdvanceOne();
+        var expected=log.Node.TransformPoint(grip);
+        input.Handle(start,false,false,false);
+        float drift=Vector3.Distance(input.Proposed.Point,expected);
+        float error=Vector3.Distance(expected,first);
+        if (error>.5f || w.Actions.Active!=1) throw new Exception($"Missed return {error:F4}");
+        input.Handle(start,false,false,true);
+        float vy=log.Body.linearVelocity.y;
+        if (w.Actions.Pending!=0 || w.Actions.Active!=0) throw new Exception("Grip still active");
         g.AdvanceOne();
-        float error=Vector3.Distance(force.Point,expected);
+        float dv=log.Body.linearVelocity.y-vy;
+        if (Mathf.Abs(dv+9.81f/60)>.01f) throw new Exception($"Release impulse {dv:F5}");
         var at=new Ray(log.Position+Vector3.up*5,Vector3.down);
         input.Handle(at,false,true,false);
         if (input.Hover.Part!=log) throw new Exception("Missed rising log");
+        input.Handle(finish,false,false,false);
+        input.Cancel();
+        if (w.Actions.Active!=0 || w.Actions.Pending!=0) throw new Exception("Cancelled grip");
+        input.Handle(at,false,true,false);
         w.Actions.Submit(new Intervention(Tool.Cut,log.Position,.5f) { Target=log.Id, Direction=log.Node.up });
         g.AdvanceOne();
         input.Handle(finish,false,false,true);
-        string result=$"click={taps}, travel={Vector3.Distance(first,expected):F5}, preview={drift:F6}, command={error:F6}, split={log.Removed}, pending={w.Actions.Pending}";
-        if (force.Tool!=Tool.Hand || force.Target!=log.Id || force.Direction!=goal || drift>.001f || error>.001f ||
-            !log.Removed || w.Actions.Pending!=0 || input.Dragging || taps!=0) throw new Exception(result);
+        string result=$"drag={mid.x-first.x:F4}/{goal.x-first.x:F4}, preview={drift:F6}, return={error:F4}, dv={dv:F4}, split={log.Removed}, pending={w.Actions.Pending}";
+        if (drift>.001f || !log.Removed || w.Actions.Pending!=0 || w.Actions.Active!=0 || input.Dragging)
+            throw new Exception(result);
         return result;
     }
 }

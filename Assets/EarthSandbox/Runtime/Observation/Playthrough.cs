@@ -580,24 +580,21 @@ namespace EarthSandbox
             for (int i=1;i<=69;i++)
             {
                 yield return Tap(Key.Period);
-                Require(m.Dragging && m.Proposed.Target==log.Id && w.Actions.Pending==0,"Unexpected force");
+                Require(m.Dragging && m.Proposed.Target==log.Id && w.Actions.Pending==0 && w.Actions.Active==1,
+                    "Expected one live grip");
                 error=Mathf.Max(error,Vector3.Distance(log.Node.TransformPoint(local),m.Proposed.Point));
                 if (i==40 || i==69) yield return Shot("Held"+i);
             }
             var expected=log.Node.TransformPoint(local);
+            Require(Vector3.Distance(expected,goal)<.5f*Vector3.Distance(start,goal),"Grip did not follow the pointer");
             InputSystem.QueueStateEvent(pointer,new MouseState { position=b });
             yield return null;
-            Require(!m.Dragging && w.Actions.Pending==1,"Release did not submit once");
-            Intervention hand=default;
-            foreach (var action in w.Actions.Queued) hand=action;
-            yield return Tap(Key.Period);
-            Require(w.Actions.Active>0 && log.Mobile,"Release did not start pulling");
-            error=Mathf.Max(error,Vector3.Distance(expected,hand.Point));
+            Require(!m.Dragging && w.Actions.Pending==0 && w.Actions.Active==0,"Release left a force");
             Note($"grip tick={w.Tick} log={log.Id} travel={Vector3.Distance(start,expected):F5} m maxError={error:F6} m depth={depth:F3}..{nextDepth:F3} m");
-            Require(hand.Tool==Tool.Hand && hand.Target==log.Id && hand.Direction==goal && error<.001f,
-                "Hand input and preview differ");
+            Require(error<.001f,"Hand input and preview differ");
+            float speed=log.Body.linearVelocity.y;
             for (int i=0;i<16;i++) yield return Tap(Key.Period);
-            Require(w.Actions.Pending==0 && w.Actions.Active==0,"Pull never finished");
+            Require(log.Body.linearVelocity.y<speed,"Gravity did not resume after release");
             yield return Shot("Release");
         }
 

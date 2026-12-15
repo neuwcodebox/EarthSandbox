@@ -124,11 +124,11 @@ namespace EarthSandbox
                     else World.Weather.Set(new Vector2(-12,5),.94f,.91f);
                 }
                 if (k.spaceKey.wasPressedThisFrame) TogglePause();
-                if (k.periodKey.wasPressedThisFrame) AdvanceOne();
             }
             Eye.Present(World.Motion.Back);
             if (!modal) Input.Read(!Application.isFocused || Hud.PointerBlocked);
             else if (Input.Dragging) Input.Cancel();
+            if (!modal && k!=null && k.periodKey.wasPressedThisFrame) AdvanceOne();
             World.Costs?.Begin();
             Clock.Advance(elapsed, simulate);
             // Paint before binding the slow-motion transform on the same renderer.
@@ -137,6 +137,7 @@ namespace EarthSandbox
             World.Motion.Show(World,Clock.DisplayBack);
             Eye.Constrain(World,true);
             Eye.Present(World.Motion.Back);
+            Input.DrawGrip();
             World.Surface.Prepare(World.Tick,World.Motion.Back);
             World.Costs?.Mark(Stage.Surface);
             try

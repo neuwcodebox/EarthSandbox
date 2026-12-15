@@ -57,12 +57,14 @@ public static class CheckFracture
         var eye=at+Vector3.back*6;
         g.Eye.SetView(eye,at);
         controller.Handle(new Ray(eye,at-eye),false,true,false);
-        controller.Handle(new Ray(eye,at+Vector3.up*3-eye),false,false,true);
-        if (w.Actions.Pending!=1) throw new Exception("Missing hand action");
+        var lift=new Ray(eye,at+Vector3.up*3-eye);
+        controller.Handle(lift,false,false,false);
         for (int i=0;i<15;i++) g.AdvanceOne();
         float dy=p.Position.y-at.y;
         float rise=p.Body.linearVelocity.y;
-        if (dy<.3f || w.Actions.Active>0) throw new Exception($"No pull or hand stuck {dy}");
+        if (dy<.3f || rise<=0) throw new Exception($"No lift during drag {dy}");
+        controller.Handle(lift,false,false,true);
+        if (w.Actions.Active!=0 || w.Actions.Pending!=0) throw new Exception("Hand stuck after release");
         for (int i=0;i<90;i++) g.AdvanceOne();
         if (p.Body.linearVelocity.y>=rise) throw new Exception("No gravity after release");
         return $"hand 0.25s dy {dy:F3}m rise {rise:F3} m/s, 1.75s y {p.Position.y-at.y:F3} m";
@@ -151,16 +153,19 @@ public static class CheckFracture
         var input=g.Input;
         input.Select(Tool.Hand);
         input.Settings.Power=2;
-        input.Settings.Seconds=.38f;
         for (int i=0;i<12 && input.Trace(new Ray(eye,point-eye)).Part!=p;i++)
             eye=point+Quaternion.Euler(0,30,0)*(eye-point);
         if (input.Trace(new Ray(eye,point-eye)).Part!=p) throw new Exception("No free line to this trunk");
+        float before=w.Basin.Height(bottom.x,bottom.z);
         g.Eye.SetView(eye,bottom+Vector3.up,48);
         input.Handle(new Ray(eye,point-eye),false,true,false);
-        input.Handle(new Ray(eye,point-eye+new Vector3(-1.8f,2.58f,0)),false,false,true);
-        if (w.Actions.Pending!=1) throw new Exception("Missing hand gesture");
+        var pull=new Ray(eye,point-eye+new Vector3(-1.8f,2.58f,0));
+        input.Handle(pull,false,false,false);
+        for (int i=0;i<23;i++) g.AdvanceOne();
+        input.Handle(pull,false,false,true);
+        if (!p.Mobile && !p.Removed) throw new Exception("Missing hand gesture");
         input.Select(Tool.Inspect);
-        return $"pull tree #{p.Id} at {bottom}, before {w.Basin.Height(bottom.x,bottom.z):F4}, eye {eye}";
+        return $"pull tree #{p.Id} at {bottom}, before {before:F4}, eye {eye}";
     }
 
     public static string Gale() => Blow(-1);

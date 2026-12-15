@@ -77,11 +77,22 @@ namespace EarthSandbox
             (uint)(placements+scheduled))%12);
         public IReadOnlyCollection<Intervention> Queued => waiting;
         public int Pending => waiting.Count + world.Fracture.Pending;
-        public int Active => running.Count;
+        public int Active => running.Count+(grip.HasValue ? 1 : 0);
+        Intervention? grip;
         public Piece LastPlacement { get; private set; }
         public double WaterAdded { get; private set; }
 
         public Actions(Experiment world) => this.world=world;
+
+        // One live constraint, independent of the queue of timed interventions.
+        // A frame can span several physics steps, or none while paused.
+        internal void Hold(Intervention action,Vector3 localPoint)
+        {
+            action.Point=localPoint;
+            grip=action;
+        }
+
+        internal void LetGo() => grip=null;
 
         public bool Submit(Intervention action)
         {
@@ -138,6 +149,16 @@ namespace EarthSandbox
         {
             while (waiting.Count>0) Apply(waiting.Dequeue());
             world.Fracture.Step();
+            if (grip is Intervention hand)
+            {
+                var target=world.Pieces[hand.Target];
+                if (target==null || target.Removed) LetGo();
+                else
+                {
+                    world.Dynamics.Release(target);
+                    Pull(hand,dt);
+                }
+            }
             for (int i=running.Count-1;i>=0;i--)
             {
                 var a=running[i];

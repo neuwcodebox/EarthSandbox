@@ -30,7 +30,7 @@ namespace EarthSandbox
         public static ToolSettings[] Palette() => new[]
         {
             new ToolSettings("관찰"),
-            new ToolSettings("손",1,.3f,5,1,.12f,16,"배",.24f),
+            new ToolSettings("손",1,.3f,5,1,.12f,16,"배"),
             new ToolSettings("바위",.91f,.06f,12,5,.05f,160),
             new ToolSettings("통나무",1.8f,.48f,16,5,.05f,160) { Tilt=74 },
             new ToolSettings("깎기",3.1f,.48f,112,3.8f,.12f,70),
@@ -107,6 +107,7 @@ namespace EarthSandbox
 
         public void Cancel()
         {
+            if (Dragging && Current==Tool.Hand) game.World.Actions.LetGo();
             Dragging=false;
             path.Clear();
             anchor=default;
@@ -189,7 +190,11 @@ namespace EarthSandbox
         {
             var mouse=Mouse.current;
             var key=Keyboard.current;
-            if (mouse==null || key==null) return;
+            if (mouse==null || key==null)
+            {
+                if (Dragging) Cancel();
+                return;
+            }
             if (key.escapeKey.wasPressedThisFrame)
             {
                 if (Dragging) Cancel();
@@ -224,7 +229,7 @@ namespace EarthSandbox
                 mouse.leftButton.wasReleasedThisFrame,key.altKey.isPressed);
         }
 
-        /// <summary>Pointer down only starts a draft. Releasing over the UI or off the map never submits it.</summary>
+        /// <summary>The hand follows a held pointer. Other tools commit a draft on release.</summary>
         public void Handle(Ray ray,bool blocked,bool down,bool up,bool belowSurface=false)
         {
             preview.Clear();
@@ -234,9 +239,10 @@ namespace EarthSandbox
                 if (up || Dragging) Cancel();
                 return;
             }
-            Hover=Trace(ray,belowSurface);
+            if (Current!=Tool.Hand || !Dragging || down) Hover=Trace(ray,belowSurface);
             if (down && Hover.Valid)
             {
+                if (Current==Tool.Hand && Hover.Part==null) return;
                 anchor=Hover;
                 if (Current==Tool.Hand && anchor.Part!=null)
                     localGrip=anchor.Part.Node.InverseTransformPoint(anchor.Point);
@@ -257,8 +263,7 @@ namespace EarthSandbox
             }
             if (Dragging && Current==Tool.Hand && anchor.Part!=null)
             {
-                // The pointer stays at the chosen depth while the material under
-                // the grip can translate and rotate before release.
+                // The pointer stays at the chosen depth while the grip follows the body.
                 var part=anchor.Part;
                 if (part.Removed || !part.Node) { Cancel(); return; }
                 anchor=new AimPoint(part.Node.TransformPoint(localGrip),anchor.Normal,part,false);
@@ -267,7 +272,7 @@ namespace EarthSandbox
             }
             if (!Hover.Valid)
             {
-                if (up) Cancel();
+                if (up || Dragging && Current==Tool.Hand) Cancel();
                 return;
             }
             if (Dragging && (Current==Tool.Dig || Current==Tool.Raise || Current==Tool.Cut))
@@ -279,22 +284,46 @@ namespace EarthSandbox
             }
             Proposed=Propose();
             if (Current==Tool.Tsunami) Route=Surge.Plan(game.World.Basin,Proposed);
-            if (!Hidden && Current!=Tool.Inspect)
+            if (!Hidden && Current!=Tool.Inspect && !(Dragging && Current==Tool.Hand))
             {
                 var guide=Dragging && Settings.Speed>0 && (Current==Tool.Stone || Current==Tool.Log) ? anchor : Hover;
                 preview.Show(game.World,Proposed,guide,Dragging,path,Route);
             }
-            if (!up || !Dragging) return;
-            // A tap on an attached piece must not pull it out of its supports.
-            if (Current==Tool.Hand && anchor.Part is { Mobile:false } &&
-                (Hover.Point-anchor.Point).sqrMagnitude<.0005f*.0005f) { Cancel(); return; }
+            if (!Dragging) return;
+            if (Current==Tool.Hand)
+            {
+                if (up || !Proposed.Valid) { Cancel(); return; }
+                // Don't detach a support on a click, even if a step happens
+                // before release. A free body can be caught in mid-flight.
+                if (anchor.Part.Mobile || (Hover.Point-anchor.Point).sqrMagnitude>=.0005f*.0005f)
+                {
+                    game.World.Actions.Hold(Proposed,localGrip);
+                    Selection=anchor;
+                }
+                else game.World.Actions.LetGo();
+                return;
+            }
+            if (!up) return;
             if (Current==Tool.Inspect) Selection=Hover;
-            else if (Proposed.Valid && (Current!=Tool.Hand && Current!=Tool.Cut || Proposed.Target>=0 || Current==Tool.Cut && Proposed.Path!=null))
+            else if (Proposed.Valid && (Current!=Tool.Cut || Proposed.Target>=0 || Proposed.Path!=null))
             {
                 game.World.Actions.Submit(Proposed);
                 if (anchor.Part!=null) Selection=anchor;
             }
             Cancel();
+        }
+
+        // Draw once the physics steps and slow-motion interpolation have
+        // finished, so the tether starts on this frame's visible surface.
+        internal void DrawGrip()
+        {
+            if (Current!=Tool.Hand || !Dragging) return;
+            var part=anchor.Part;
+            if (part.Removed || !part.Node) { Cancel(); return; }
+            var hand=Proposed;
+            hand.Point=part.Node.TransformPoint(localGrip);
+            Proposed=hand;
+            if (!Hidden) preview.Show(game.World,hand,Hover,true,path);
         }
 
         Intervention Propose()
