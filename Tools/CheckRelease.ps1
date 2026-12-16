@@ -14,7 +14,7 @@ $modes=if ($Group -eq 'Impacts') {
 } elseif ($timed) {
     'quiet mixed rock wildfire melt entry big maximum bigForest bigLake burstLoad burstTrain quake pines weather cabin storm coast'
 } else {
-    'works away climate rapid live blastUI pose basin window focus cycles grip slow'
+    'works away climate rapid live blastUI pose basin window focus cycles grip slow faultUI disasterUI'
 }
 foreach ($mode in $modes.Split(' ')) {
     if (!$ReportOnly) {
@@ -29,6 +29,14 @@ foreach ($mode in $modes.Split(' ')) {
     }
     if (!$timed) {
         if ($report -notmatch 'focused=True frames=\d+ pointer=True keyboard=True') { throw "Input unavailable in $dir" }
+        if ($mode -in 'works','away') {
+            $trace=Join-Path $dir 'outcome.txt'
+            # Matching hashes alone cannot distinguish a complete pair from two empty traces.
+            if (!(Select-String -LiteralPath $trace -Pattern '^\w+ \d+ -?\d+ -?\d+ ' -Quiet) -or
+                !(Select-String -LiteralPath $trace -Pattern '^\d+ \w+ \w+ ' -Quiet)) {
+                throw "Missing events or supports in $trace"
+            }
+        }
         if ($mode -eq 'cycles' -and ([regex]::Matches($report,'(?m)^cycle=').Count -ne 8)) { throw 'Incomplete cycles' }
         "$mode OK"
         continue

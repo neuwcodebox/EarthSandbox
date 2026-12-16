@@ -179,16 +179,16 @@ Windows PowerShell에서 [CheckReopen.ps1](../Tools/CheckReopen.ps1)에 `-Editor
 
 ### 실행본 회귀 시험
 
-PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순서대로 실행한다. 기존 측정 자료를 읽을 때는 `-Build EarthSandbox-Live -Group Impacts -ReportOnly`를 쓴다. [CheckRelease](../Tools/CheckRelease.ps1)는 [CheckPlayer](../Tools/CheckPlayer.ps1)로 매 조건마다 별도 데스크톱에 새 창을 띄운다. 1920×1080, 최초 시드 1729가 기준이며 실제 키보드나 시스템 포인터는 움직이지 않는다. 게임 내부 입력 장치에 상태 이벤트를 보낸다. 평소처럼 화면에 그리는 창에서 실행되며 출력 소리는 마지막에 음소거한다.
+PowerShell 7에서 프로젝트 루트를 기준으로 다음 두 그룹을 순서대로 실행한다. [CheckRelease](../Tools/CheckRelease.ps1)는 [CheckPlayer](../Tools/CheckPlayer.ps1)로 매 조건마다 별도 데스크톱에 새 창을 띄운다. 1920×1080, 최초 시드 1729가 기준이며 실제 키보드나 시스템 포인터는 움직이지 않는다. 게임 내부 입력 장치에 상태 이벤트를 보낸다. 평소처럼 화면에 그리는 창에서 실행되며 출력 소리는 마지막에 음소거한다.
 
 ```powershell
 .\Tools\CheckRelease.ps1 -Build EarthSandbox-Play -Group Play
 .\Tools\CheckRelease.ps1 -Build EarthSandbox-Play -Group Impacts
 ```
 
-- `Play`는 [조작](../Assets/EarthSandbox/Runtime/Observation/Playthrough.cs)에서 입력·물리·화면 상태를 검사한다. 카메라 대조 두 건의 사건과 지지 기록, 연속 8회 초기화 결과도 확인한다. `window`에서는 화면을 숨긴 상태로 초기화한 뒤 B로 바로 연 실험 창을 검사한다. `slow`에서는 수중 입수를 1/32배속으로 관찰하고 초기화한 첫 입력으로 대기 진입까지 연결한다.
+- `Play`는 [조작](../Assets/EarthSandbox/Runtime/Observation/Playthrough.cs) 15건에서 입력·물리·화면 상태를 검사한다. 두 시점의 기록에 사건과 지지 상태가 모두 있는지 확인하고 파일 전체를 대조한다. `cycles`는 시드를 번갈아 8회 초기화한다. `window`는 화면을 숨긴 상태로 초기화한 뒤 B로 바로 연 실험 창을 검사한다. `slow`는 수중 입수를 1/32배속으로 관찰하고 초기화한 첫 입력으로 대기 진입까지 연결한다. `faultUI`와 `disasterUI`는 단층 설정과 해일·산사태·회오리·화산의 도구 선택 및 입력을 검사한다.
 - `Impacts`는 평상시, [큰 천체](PERFORMANCE.md#p8-큰-천체의-지속-부하) 네 조건과 연속 충돌, 직접 폭발 한 건과 여덟 건을 비교한다. `Performance`는 비·바람·지진·해안·화재 등으로 비교 범위를 넓힐 때 쓴다. 성능 시험은 화면을 저장하지 않고 프레임 시간과 진행률, 메모리를 잰다. `-ReportOnly`를 붙이면 실행 없이 기존 파일로 다시 집계한다. 원본과 별도로 압축을 풀어 실행할 때에는 위 `-Build` 값을 검증 폴더 이름으로 바꾼다.
-- 해상도 변경은 위 두 그룹과 분리한다. `CheckPlayer.ps1 -Build EarthSandbox -Test window -Isolated -Width 1280 -Height 720 -Label small`처럼 각 해상도를 다른 이름으로 기록한다. `-Test display -Isolated`로 창과 전체 화면을 바꾸고 마지막에 `-Test window -Isolated -DefaultSize -Label default`로 새 프로세스의 해상도를 확인한다. 화면 설정은 같은 Windows 사용자에 저장된다.
+- 해상도 변경은 위 두 그룹과 분리한다. `.\Tools\CheckPlayer.ps1 -Build EarthSandbox-Play -Test window -Isolated -Width 1280 -Height 720 -Label small`처럼 각 해상도를 다른 이름으로 기록한다. `-Test display -Isolated`로 창과 전체 화면을 바꾸고 마지막에 `-Test window -Isolated -DefaultSize -Label default`로 새 프로세스의 해상도를 확인한다. 화면 설정은 같은 Windows 사용자에 저장된다.
 
 ### 첫 실행본과 개선 판정
 
