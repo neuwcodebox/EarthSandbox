@@ -1,5 +1,8 @@
 # Run in PowerShell 7 after a clean Windows x64 Player build.
-param([ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Build = 'EarthSandbox-Play')
+param(
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Build = 'EarthSandbox-Play',
+    [switch]$GuideOnly
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $builds = Join-Path $root 'Builds'
@@ -15,9 +18,15 @@ foreach ($name in 'EarthSandbox.exe','UnityPlayer.dll','EarthSandbox_Data/level0
 
 # The guide shipped alongside the executable follows the controls in README.
 $readme = Get-Content -LiteralPath (Join-Path $root 'README.md') -Raw -Encoding utf8
-$guide = ($readme -split '(?m)^## Unity')[0].Trim() -replace '\[([^\]]+)\]\(docs/[^)]+\)','$1'
+$guide = ($readme -split '(?m)^## Unity')[0].Trim()
+$screens = Join-Path $source 'docs/screenshots'
+New-Item -ItemType Directory -Path $screens -Force | Out-Null
+foreach ($image in [regex]::Matches($guide, '!\[[^\[\]\r\n]*\]\((docs/screenshots/[\w-]+\.webp)\)')) {
+    Copy-Item -LiteralPath (Join-Path $root $image.Groups[1].Value) -Destination $screens
+}
 $guide += "`n`n## 글꼴과 현장 녹음 자료`n`n저작자와 사용 조건은 $notices 폴더에서 확인할 수 있습니다.`n"
 Set-Content -LiteralPath (Join-Path $source 'README.md') -Value $guide -Encoding utf8NoBOM
+if ($GuideOnly) { return }
 $files = Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object {
     $_.FullName -notmatch '_BackUpThisFolder_ButDontShipItWithYourGame[\\/]' -and $_.Extension -ne '.pdb'
 }
